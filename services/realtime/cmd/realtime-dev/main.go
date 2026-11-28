@@ -1,8 +1,10 @@
-// Command realtime runs the interview room WebSocket and voice SFU server.
+// Command realtime-dev runs the interview room WebSocket and voice SFU server
+// with development fakes and a browser test page.
 package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"flag"
 	"log/slog"
@@ -19,18 +21,16 @@ import (
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/signaling"
 )
 
+//go:embed index.html
+var indexPage []byte
+
 func main() {
 	httpAddr := flag.String("http", "127.0.0.1:8080", "HTTP listen address")
 	voiceUDPAddr := flag.String("voice_udp", "127.0.0.1:50000", "voice UDP listen address")
 	originsFlag := flag.String("origins", "", "comma-separated allowed WebSocket origin patterns")
-	dev := flag.Bool("dev", false, "use development ticket verifier and fixed participant list")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if !*dev {
-		logger.Error("core ticket verifier and participant store are not implemented yet; pass -dev for local development")
-		os.Exit(1)
-	}
 
 	var originPatterns []string
 	if *originsFlag != "" {
@@ -42,7 +42,7 @@ func main() {
 	}
 
 	if err := run(logger, *httpAddr, *voiceUDPAddr, originPatterns); err != nil {
-		logger.Error("realtime server failed", "err", err)
+		logger.Error("realtime-dev server failed", "err", err)
 		os.Exit(1)
 	}
 }
@@ -69,6 +69,11 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr string, originPatterns []st
 
 	mux := http.NewServeMux()
 	mux.Handle("/ws", roomSrv)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// Best-effort write to the HTTP client; nothing to recover if the connection drops.
+		_, _ = w.Write(indexPage)
+	})
 	httpSrv := &http.Server{
 		Addr:              httpAddr,
 		Handler:           mux,
@@ -77,7 +82,7 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr string, originPatterns []st
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("realtime server listening", "http", httpAddr, "voiceUdp", udpConn.LocalAddr().String(), "dev", true)
+		logger.Info("realtime-dev server listening", "http", httpAddr, "voiceUdp", udpConn.LocalAddr().String())
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -88,7 +93,7 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr string, originPatterns []st
 	select {
 	case serveErr = <-errCh:
 	case <-ctx.Done():
-		logger.Info("shutting down realtime server")
+		logger.Info("shutting down realtime-dev server")
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
