@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<!--
+  실시간 서버 계약 검증용 개발 페이지이자 프론트엔드 참고용 레퍼런스 클라이언트다.
+  프로덕션 UI가 아니다. 면접방(docs/design/room.md)과 음성 통화(docs/design/voice.md)
+  시그널링·RTCPeerConnection 흐름을 최소 Vanilla JS로 구현한다.
+-->
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Realtime Dev Test Page</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 16px; line-height: 1.4; color: #111; }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    h2 { font-size: 14px; margin: 0 0 8px; }
+    section { border: 1px solid #ccc; padding: 10px 12px; margin-bottom: 12px; border-radius: 4px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+    button, select, input { font: inherit; padding: 4px 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid #ddd; padding: 4px 6px; text-align: left; }
+    th { background: #f5f5f5; }
+    .speaking { background: #dcfce7; font-weight: 600; }
+    .reconnecting { color: #b45309; }
+    .muted { color: #b91c1c; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    #log { height: 260px; overflow-y: auto; background: #111; color: #e5e7eb; padding: 8px; white-space: pre-wrap; word-break: break-all; }
+    #audios { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+    .audio-item { border: 1px solid #ddd; padding: 4px 6px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Realtime Dev Test Page</h1>
+
+  <section>
+    <h2>1. 방 연결</h2>
+    <div class="row">
+      <label for="memberSelect">회원 ID:</label>
+      <select id="memberSelect">
+        <option value="m1">m1 (면접관1)</option>
+        <option value="m2">m2 (면접관2)</option>
+        <option value="m3">m3 (면접자1)</option>
+        <option value="m4">m4 (면접자2)</option>
+      </select>
+      <button id="btnJoinRoom">방 입장</button>
+      <button id="btnLeaveRoom">방 퇴장</button>
+      <button id="btnForceCloseWS">WS 강제 끊기</button>
+      <button id="btnReconnectWS">WS 재연결</button>
+    </div>
+    <div class="mono" id="connStatus">WS: closed | participantId: - | PC: none</div>
+  </section>
+
+  <section>
+    <h2>2. 참가자 목록</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>participantId</th>
+          <th>nickname</th>
+          <th>role</th>
+          <th>state</th>
+          <th>muted</th>
+          <th>발화 / audioLevel</th>
+        </tr>
+      </thead>
+      <tbody id="participantsBody">
+        <tr><td colspan="6">입장 전</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>3. 음성 제어</h2>
+    <div class="row">
+      <button id="btnJoinVoice">음성 입장</button>
+      <button id="btnToggleMute">음소거: OFF</button>
+      <button id="btnRestartIce">ICE 재시작</button>
+      <label><input type="checkbox" id="chkHoldAnswer" /> answer 보류</label>
+      <button id="btnSendHeldAnswer" disabled>보류한 answer 보내기</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. 오디오 · 발화 · 통계</h2>
+    <div class="row">
+      <label for="thresholdInput">발화 기준 음량 (0~1):</label>
+      <input id="thresholdInput" type="number" step="0.005" min="0" max="1" value="0.02" style="width: 80px;" />
+      <span class="mono" id="selectedPath">경로: -</span>
+    </div>
+    <div class="mono" id="statsSummary">송신: - | 수신: -</div>
+    <div id="audios"></div>
+  </section>
+
+  <section>
+    <div class="row" style="justify-content: space-between;">
+      <h2 style="margin: 0;">5. 시그널링 · 종료 코드 로그</h2>
+      <button id="btnClearLog">로그 지우기</button>
+    </div>
+    <div id="log" class="mono"></div>
+  </section>
+
+  <script>
+    (() => {
+      const INTERVIEW_ID = "dev-interview";
+      const SPEAK_START_MS = 100;
+      const SPEAK_END_MS = 500;
+
+      const memberSelect = document.getElementById("memberSelect");
+      const btnJoinRoom = document.getElementById("btnJoinRoom");
+      const btnLeaveRoom = document.getElementById("btnLeaveRoom");
+      const btnForceCloseWS = document.getElementById("btnForceCloseWS");
+      const btnReconnectWS = document.getElementById("btnReconnectWS");
+      const btnJoinVoice = document.getElementById("btnJoinVoice");
+      const btnToggleMute = document.getElementById("btnToggleMute");
+      const btnRestartIce = document.getElementById("btnRestartIce");
+      const chkHoldAnswer = document.getElementById("chkHoldAnswer");
+      const btnSendHeldAnswer = document.getElementById("btnSendHeldAnswer");
+      const thresholdInput = document.getElementById("thresholdInput");
+      const connStatusEl = document.getElementById("connStatus");
+      const participantsBody = document.getElementById("participantsBody");
+      const selectedPathEl = document.getElementById("selectedPath");
+      const statsSummaryEl = document.getElementById("statsSummary");
+      const audiosEl = document.getElementById("audios");
+      const logEl = document.getElementById("log");
+      const btnClearLog = document.getElementById("btnClearLog");
+
+      let ws = null;
+      let pc = null;
+      let localStream = null;
+      let myParticipantId = "";
+      let localMuted = false;
+      let participants = [];
+      const mutedByParticipant = new Map();
+      const receiversByParticipant = new Map();
+      const audioElementsByStreamId = new Map();
+      const speakingByParticipant = new Map();
+      let offerQueue = Promise.resolve();
+      let heldAnswer = null;
+
+      function nowStamp() {
+        const d = new Date();
+        const pad = (n, w = 2) => String(n).padStart(w, "0");
+        return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+      }
+
+      function appendLog(line) {
+        logEl.textContent += `[${nowStamp()}] ${line}\n`;
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      function summarizeSDP(sdp) {
+        const match = typeof sdp === "string" ? sdp.match(/a=ice-ufrag:([^\r\n]+)/) : null;
+        return {
+          sdpLen: typeof sdp === "string" ? sdp.length : 0,
+          iceUfrag: match ? match[1] : "-",
+        };
+      }
+
+      function summarizeMessage(msg) {
+        if (!msg || typeof msg !== "object") return String(msg);
+        if (msg.type === "voice.offer" || msg.type === "voice.answer") {
+          const p = msg.payload || {};
+          const sdpInfo = summarizeSDP(p.sdp);
+          return JSON.stringify({
+            type: msg.type,
+            payload: {
+              offerId: p.offerId,
+              sdpLen: sdpInfo.sdpLen,
+              iceUfrag: sdpInfo.iceUfrag,
+            },
+          });
+        }
+        return JSON.stringify(msg);
+      }
+
+      function updateStatus() {
+        const wsState = ws ? ["CONNECTING", "OPEN", "CLOSING", "CLOSED"][ws.readyState] : "closed";
+        const pcState = pc
+          ? `${pc.connectionState} / ice:${pc.iceConnectionState} / sig:${pc.signalingState}`
+          : "none";
+        connStatusEl.textContent = `WS: ${wsState} | participantId: ${myParticipantId || "-"} | PC: ${pcState}`;
+        btnToggleMute.textContent = `음소거: ${localMuted ? "ON" : "OFF"}`;
+        btnSendHeldAnswer.disabled = !heldAnswer;
+      }
+
+      function renderParticipants() {
+        if (participants.length === 0) {
+          participantsBody.innerHTML = '<tr><td colspan="6">참가자 없음</td></tr>';
+          return;
+        }
+        participantsBody.innerHTML = "";
+        for (const p of participants) {
+          const tr = document.createElement("tr");
+          const isMe = p.participantId === myParticipantId;
+          const isMuted = isMe ? localMuted : Boolean(mutedByParticipant.get(p.participantId));
+          const speakInfo = speakingByParticipant.get(p.participantId);
+          const speakText = isMe
+            ? "(나)"
+            : speakInfo
+              ? `${speakInfo.speaking ? "SPEAKING" : "silent"} (${speakInfo.level.toFixed(4)})`
+              : "-";
+
+          if (!isMe && speakInfo && speakInfo.speaking) {
+            tr.classList.add("speaking");
+          }
+
+          const cells = [
+            isMe ? `${p.participantId} (나)` : p.participantId,
+            p.nickname,
+            p.role,
+            p.state,
+            isMuted ? "MUTED" : "unmuted",
+            speakText,
+          ];
+          cells.forEach((text, idx) => {
+            const td = document.createElement("td");
+            td.textContent = text;
+            if (idx === 3 && p.state === "RECONNECTING") td.classList.add("reconnecting");
+            if (idx === 4 && isMuted) td.classList.add("muted");
+            tr.appendChild(td);
+          });
+          participantsBody.appendChild(tr);
+        }
+      }
+
+      function sendJSON(msg) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          appendLog(`SEND skipped (WS not open): ${summarizeMessage(msg)}`);
+          return false;
+        }
+        ws.send(JSON.stringify(msg));
+        appendLog(`SEND ${summarizeMessage(msg)}`);
+        return true;
+      }
+
+      function closePC(reason) {
+        if (pc) {
+          pc.ontrack = null;
+          pc.onicecandidate = null;
+          pc.onconnectionstatechange = null;
+          pc.oniceconnectionstatechange = null;
+          pc.onsignalingstatechange = null;
+          pc.close();
+          pc = null;
+          appendLog(`PC closed (${reason})`);
+        }
+        heldAnswer = null;
+        offerQueue = Promise.resolve();
+        receiversByParticipant.clear();
+        speakingByParticipant.clear();
+        for (const el of audioElementsByStreamId.values()) {
+          el.srcObject = null;
+          el.parentElement?.remove();
+        }
+        audioElementsByStreamId.clear();
+        selectedPathEl.textContent = "경로: -";
+        statsSummaryEl.textContent = "송신: - | 수신: -";
+        updateStatus();
+        renderParticipants();
+      }
+
+      function connectWS({ keepPC }) {
+        if (!keepPC) {
+          closePC("new room join");
+          localMuted = false;
+          mutedByParticipant.clear();
+          participants = [];
+          myParticipantId = "";
+        }
+        if (ws) {
+          const old = ws;
+          ws = null;
+          old.onclose = null;
+          old.onmessage = null;
+          old.onerror = null;
+          old.close();
+        }
+
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const memberId = memberSelect.value;
+        const url = `${proto}//${location.host}/ws?ticket=${encodeURIComponent(memberId)}`;
+        appendLog(`WS connecting ${url} (keepPC=${keepPC})`);
+
+        const socket = new WebSocket(url);
+        ws = socket;
+        updateStatus();
+
+        socket.onopen = () => {
+          if (ws !== socket) return;
+          appendLog("WS open");
+          updateStatus();
+          sendJSON({ type: "room.join", payload: { interviewId: INTERVIEW_ID } });
+        };
+
+        socket.onmessage = (event) => {
+          if (ws !== socket) return;
+          let msg;
+          try {
+            msg = JSON.parse(event.data);
+          } catch (err) {
+            appendLog(`RECV invalid JSON: ${event.data}`);
+            return;
+          }
+          appendLog(`RECV ${summarizeMessage(msg)}`);
+          handleMessage(msg);
+        };
+
+        socket.onerror = () => {
+          if (ws !== socket) return;
+          appendLog("WS error");
+        };
+
+        socket.onclose = (event) => {
+          if (ws === socket) {
+            ws = null;
+          }
+          appendLog(`WS close code=${event.code} reason=${event.reason || "(empty)"}`);
+          if (event.code === 4009) {
+            appendLog("4009 REPLACED: closing RTCPeerConnection and not reconnecting");
+            closePC("4009 REPLACED");
+          }
+          updateStatus();
+        };
+      }
+
+      function handleMessage(msg) {
+        const p = msg.payload || {};
+        switch (msg.type) {
+          case "room.joined":
+            myParticipantId = p.participantId || "";
+            updateStatus();
+            renderParticipants();
+            break;
+
+          case "room.participants": {
+            participants = Array.isArray(p.participants) ? p.participants : [];
+            const activeIds = new Set(participants.map((item) => item.participantId));
+            for (const id of mutedByParticipant.keys()) {
+              if (!activeIds.has(id)) mutedByParticipant.delete(id);
+            }
+            renderParticipants();
+            break;
+          }
+
+          case "voice.muted":
+            if (p.participantId) {
+              mutedByParticipant.set(p.participantId, Boolean(p.muted));
+              renderParticipants();
+            }
+            break;
+
+          case "voice.offer":
+            offerQueue = offerQueue
+              .then(() => handleOffer(p))
+              .catch((err) => appendLog(`OFFER handling error: ${err.name}: ${err.message}`));
+            break;
+
+          default:
+            break;
+        }
+      }
+
+      async function handleOffer(payload) {
+        if (!pc) {
+          appendLog(`OFFER ignored (no RTCPeerConnection) offerId=${payload.offerId}`);
+          return;
+        }
+        const currentPC = pc;
+        await currentPC.setRemoteDescription({ type: "offer", sdp: payload.sdp });
+
+        const hasAudioSender = currentPC.getSenders().some((s) => s.track && s.track.kind === "audio");
+        if (!hasAudioSender && localStream) {
+          for (const track of localStream.getAudioTracks()) {
+            currentPC.addTrack(track, localStream);
+          }
+        }
+
+        const answer = await currentPC.createAnswer();
+        await currentPC.setLocalDescription(answer);
+        const answerPayload = {
+          offerId: payload.offerId,
+          sdp: currentPC.localDescription.sdp,
+        };
+
+        if (chkHoldAnswer.checked) {
+          heldAnswer = answerPayload;
+          appendLog(`ANSWER held offerId=${payload.offerId}`);
+          updateStatus();
+          return;
+        }
+        sendJSON({ type: "voice.answer", payload: answerPayload });
+      }
+
+      function logCandidate(candJSON) {
+        const candStr = candJSON.candidate || "";
+        if (candStr === "") {
+          appendLog("ICE candidate: end-of-candidates (empty string)");
+          return;
+        }
+        const parts = candStr.split(" ");
+        const addr = parts[4] || "-";
+        const typMatch = candStr.match(/\btyp\s+(\S+)/);
+        const typ = typMatch ? typMatch[1] : "-";
+        const isMDNS = addr.endsWith(".local");
+        appendLog(`ICE candidate: typ=${typ} addr=${addr} mDNS(.local)=${isMDNS}`);
+      }
+
+      function attachRemoteAudio(stream) {
+        const streamId = stream.id;
+        let audio = audioElementsByStreamId.get(streamId);
+        if (!audio) {
+          const wrap = document.createElement("div");
+          wrap.className = "audio-item mono";
+          const label = document.createElement("div");
+          label.textContent = `stream: ${streamId}`;
+          audio = document.createElement("audio");
+          audio.autoplay = true;
+          audio.playsInline = true;
+          audio.controls = true;
+          wrap.appendChild(label);
+          wrap.appendChild(audio);
+          audiosEl.appendChild(wrap);
+          audioElementsByStreamId.set(streamId, audio);
+
+          stream.addEventListener("removetrack", (e) => {
+            const mapped = receiversByParticipant.get(streamId);
+            if (mapped && mapped.track === e.track) {
+              receiversByParticipant.delete(streamId);
+              speakingByParticipant.delete(streamId);
+              appendLog(`TRACK removed stream=${streamId}`);
+              renderParticipants();
+            }
+          });
+        }
+        if (audio.srcObject !== stream) {
+          audio.srcObject = stream;
+        }
+      }
+
+      async function joinVoice() {
+        if (!localStream) {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          appendLog("Microphone permission granted");
+        }
+        closePC("voice.join");
+        localMuted = false;
+
+        const nextPC = new RTCPeerConnection();
+        pc = nextPC;
+        updateStatus();
+
+        nextPC.onconnectionstatechange = () => {
+          appendLog(`PC connectionState=${nextPC.connectionState}`);
+          updateStatus();
+        };
+        nextPC.oniceconnectionstatechange = () => {
+          appendLog(`PC iceConnectionState=${nextPC.iceConnectionState}`);
+          updateStatus();
+        };
+        nextPC.onsignalingstatechange = () => {
+          updateStatus();
+        };
+
+        nextPC.ontrack = (event) => {
+          const stream = event.streams[0];
+          if (!stream) return;
+          const participantId = stream.id;
+          receiversByParticipant.set(participantId, event.receiver);
+          attachRemoteAudio(stream);
+          appendLog(`TRACK attached participantId=${participantId} trackId=${event.track.id}`);
+        };
+
+        nextPC.onicecandidate = (event) => {
+          if (event.candidate === null) {
+            appendLog("ICE onicecandidate: null event (ignored per W3C)");
+            return;
+          }
+          const candJSON = event.candidate.toJSON();
+          logCandidate(candJSON);
+          sendJSON({ type: "voice.candidate", payload: candJSON });
+        };
+
+        sendJSON({ type: "voice.join" });
+      }
+
+      // 100ms 주기: getSynchronizationSources()로 발화 판정
+      setInterval(() => {
+        if (receiversByParticipant.size === 0) return;
+        const threshold = Number(thresholdInput.value) || 0;
+        const now = performance.now();
+
+        for (const [participantId, receiver] of receiversByParticipant.entries()) {
+          const sources = typeof receiver.getSynchronizationSources === "function"
+            ? receiver.getSynchronizationSources()
+            : [];
+          let latest = null;
+          for (const s of sources) {
+            if (!latest || s.timestamp > latest.timestamp) latest = s;
+          }
+
+          let state = speakingByParticipant.get(participantId);
+          if (!state) {
+            state = {
+              speaking: false,
+              level: 0,
+              lastTimestamp: -1,
+              aboveSince: null,
+              belowSince: null,
+            };
+            speakingByParticipant.set(participantId, state);
+          }
+
+          const updated = latest && latest.timestamp !== state.lastTimestamp;
+          const level = updated && typeof latest.audioLevel === "number" ? latest.audioLevel : 0;
+          if (updated) {
+            state.lastTimestamp = latest.timestamp;
+          }
+          state.level = level;
+
+          if (level > threshold) {
+            state.belowSince = null;
+            if (state.aboveSince === null) state.aboveSince = now;
+            if (!state.speaking && now - state.aboveSince >= SPEAK_START_MS) {
+              state.speaking = true;
+            }
+          } else {
+            state.aboveSince = null;
+            if (state.belowSince === null) state.belowSince = now;
+            if (state.speaking && now - state.belowSince >= SPEAK_END_MS) {
+              state.speaking = false;
+            }
+          }
+        }
+        renderParticipants();
+      }, 100);
+
+      // 1초 주기: pc.getStats()로 선택된 경로 및 송수신 통계 표시
+      setInterval(async () => {
+        if (!pc) return;
+        const currentPC = pc;
+        try {
+          const stats = await currentPC.getStats();
+          let selectedPairId = "";
+          let bytesSent = 0;
+
+          stats.forEach((report) => {
+            if (report.type === "transport" && report.selectedCandidatePairId) {
+              selectedPairId = report.selectedCandidatePairId;
+            }
+            if (report.type === "outbound-rtp" && report.kind === "audio") {
+              bytesSent += report.bytesSent || 0;
+            }
+          });
+
+          if (selectedPairId) {
+            const pair = stats.get(selectedPairId);
+            const localCand = pair ? stats.get(pair.localCandidateId) : null;
+            const remoteCand = pair ? stats.get(pair.remoteCandidateId) : null;
+            const fmt = (c) => c ? `${c.candidateType}/${c.protocol}/${c.address || c.ip || "-"}:${c.port || "-"}` : "-";
+            selectedPathEl.textContent = `경로: local(${fmt(localCand)}) <-> remote(${fmt(remoteCand)})`;
+          } else {
+            selectedPathEl.textContent = "경로: (미선택)";
+          }
+
+          const recvParts = [];
+          for (const [participantId, receiver] of receiversByParticipant.entries()) {
+            const rStats = await receiver.getStats();
+            rStats.forEach((report) => {
+              if (report.type === "inbound-rtp" && report.kind === "audio") {
+                recvParts.push(`${participantId}: ${report.bytesReceived || 0}B (lost=${report.packetsLost || 0})`);
+              }
+            });
+          }
+          statsSummaryEl.textContent = `송신: ${bytesSent}B | 수신: ${recvParts.length ? recvParts.join(", ") : "-"}`;
+        } catch (err) {
+          appendLog(`getStats error: ${err.message}`);
+        }
+      }, 1000);
+
+      btnJoinRoom.addEventListener("click", () => connectWS({ keepPC: false }));
+      btnLeaveRoom.addEventListener("click", () => {
+        sendJSON({ type: "room.leave" });
+        closePC("room.leave");
+      });
+      btnForceCloseWS.addEventListener("click", () => {
+        if (!ws) {
+          appendLog("WS 강제 끊기: 열려 있는 WS 없음");
+          return;
+        }
+        appendLog("WS 강제 끊기 (PC 유지)");
+        ws.close();
+      });
+      btnReconnectWS.addEventListener("click", () => connectWS({ keepPC: true }));
+      btnJoinVoice.addEventListener("click", () => {
+        joinVoice().catch((err) => appendLog(`음성 입장 실패: ${err.name}: ${err.message}`));
+      });
+      btnToggleMute.addEventListener("click", () => {
+        localMuted = !localMuted;
+        sendJSON({ type: "voice.setMuted", payload: { muted: localMuted } });
+        updateStatus();
+        renderParticipants();
+      });
+      btnRestartIce.addEventListener("click", () => {
+        sendJSON({ type: "voice.restartIce" });
+      });
+      btnSendHeldAnswer.addEventListener("click", () => {
+        if (!heldAnswer) return;
+        const payload = heldAnswer;
+        heldAnswer = null;
+        sendJSON({ type: "voice.answer", payload });
+        updateStatus();
+      });
+      btnClearLog.addEventListener("click", () => {
+        logEl.textContent = "";
+      });
+
+      updateStatus();
+    })();
+  </script>
+</body>
+</html>
