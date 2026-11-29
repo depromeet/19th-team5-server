@@ -90,11 +90,12 @@ go run ./cmd/realtime-dev
 
 - `-http` (기본 `127.0.0.1:8080`): HTTP/WebSocket 리슨 주소 (`/`, `/ws?ticket=<회원 ID>`)
 - `-voice_udp` (기본 `127.0.0.1:50000`): 음성 UDP 리슨 주소
+- `-voice_tcp` (기본 `127.0.0.1:50000`): 음성 ICE-TCP 리슨 주소
 - `-origins` (기본 비어 있음): 쉼표로 구분된 허용 WebSocket Origin 패턴
 
 ### 브라우저 E2E 테스트
 
-설치된 Google Chrome을 격리된 컨텍스트(시크릿)와 가짜 오디오 스트림으로 실행해 4인 순차·동시 통화, 음소거, WS 재연결, ICE 재시작, `answer-timeout`, `4009 REPLACED`, 퇴장 후 재입장 시나리오를 자동 검증한다.
+설치된 Google Chrome을 격리된 컨텍스트(시크릿)와 가짜 오디오 스트림으로 실행해 4인 순차·동시 통화, 음소거, WS 재연결, ICE 재시작, `answer-timeout`, `4009 REPLACED`, 퇴장 후 재입장, UDP 차단 시 ICE-TCP 폴백 시나리오를 자동 검증한다.
 
 ```bash
 cd services/realtime/test/e2e

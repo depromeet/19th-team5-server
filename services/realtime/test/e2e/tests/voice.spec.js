@@ -225,4 +225,95 @@ test.describe("realtime-dev 브라우저 음성 통화 E2E", () => {
       await expect(m2.logBox).not.toContainText("OFFER handling error");
     });
   });
+
+  test("UDP 후보 차단 시 ICE-TCP 경로로 연결·오디오 수신 및 ICE 재시작 유지", async ({ room }) => {
+    // offer SDP의 UDP 후보와 송신 voice.candidate의 UDP 후보를 모두 차단해
+    // prflx/udp 학습 우회 없이 ICE-TCP(host/tcp) 경로만 열려 있는 상태를 만든다.
+    const blockUDPCandidates = () => {
+      const origSetRemote = RTCPeerConnection.prototype.setRemoteDescription;
+      RTCPeerConnection.prototype.setRemoteDescription = function (desc) {
+        if (desc && desc.type === "offer" && typeof desc.sdp === "string") {
+          const filtered = desc.sdp
+            .split("\r\n")
+            .filter((line) => !/^a=candidate:\S+\s+\d+\s+udp\s+/i.test(line))
+            .join("\r\n");
+          return origSetRemote.call(this, { type: desc.type, sdp: filtered });
+        }
+        return origSetRemote.call(this, desc);
+      };
+
+      const origSend = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === "string") {
+          try {
+            const msg = JSON.parse(data);
+            if (
+              msg.type === "voice.candidate" &&
+              typeof msg.payload?.candidate === "string" &&
+              /^candidate:\S+\s+\d+\s+udp\s+/i.test(msg.payload.candidate)
+            ) {
+              return;
+            }
+            if (msg.type === "voice.answer" && typeof msg.payload?.sdp === "string") {
+              msg.payload.sdp = msg.payload.sdp
+                .split("\r\n")
+                .filter((line) => !/^a=candidate:\S+\s+\d+\s+udp\s+/i.test(line))
+                .join("\r\n");
+              return origSend.call(this, JSON.stringify(msg));
+            }
+          } catch {
+            // JSON이 아닌 프레임은 그대로 보낸다.
+          }
+        }
+        return origSend.call(this, data);
+      };
+    };
+
+    const m1 = await room.openClient("m1", { initScript: blockUDPCandidates });
+    const m2 = await room.openClient("m2", { initScript: blockUDPCandidates });
+    await m1.joinRoom();
+    await m2.joinRoom();
+
+    for (const c of [m1, m2]) {
+      await expect.poll(async () => {
+        const list = await c.participants();
+        return list.length === 2 && list.every((p) => p.state === "CONNECTED");
+      }).toBe(true);
+    }
+
+    await m1.joinVoice();
+    await m2.joinVoice();
+
+    const list = await m1.participants();
+    const p1 = list.find((p) => p.nickname === "면접관1")?.participantId;
+    const p2 = list.find((p) => p.nickname === "면접관2")?.participantId;
+
+    await test.step("양쪽 모두 remote(host/tcp/127.0.0.1:) 경로로 연결 및 양방향 오디오 수신", async () => {
+      for (const c of [m1, m2]) {
+        await expect(c.connStatus).toContainText("PC: connected");
+        await expect(c.selectedPath).toContainText("remote(host/tcp/127.0.0.1:");
+        await expect(c.logBox).not.toContainText("OFFER handling error");
+      }
+      await expect.poll(() => m1.recvBytes(p2)).toBeGreaterThan(0);
+      await expect.poll(() => m2.recvBytes(p1)).toBeGreaterThan(0);
+    });
+
+    await test.step("TCP 경로에서 ICE 재시작 후에도 host/tcp 유지 및 오디오 지속 수신", async () => {
+      const beforeLog = await m1.logBox.textContent();
+      const ufragsBefore = [...beforeLog.matchAll(/"iceUfrag":"([^"]+)"/g)].map((m) => m[1]);
+      const lastUfragBefore = ufragsBefore.at(-1);
+
+      await m1.restartIce();
+      await expect.poll(async () => {
+        const logText = await m1.logBox.textContent();
+        const ufrags = [...logText.matchAll(/"iceUfrag":"([^"]+)"/g)].map((m) => m[1]);
+        return ufrags.length > ufragsBefore.length && ufrags.at(-1) !== lastUfragBefore;
+      }).toBe(true);
+
+      await expect(m1.selectedPath).toContainText("remote(host/tcp/127.0.0.1:");
+      const beforeBytes = await m1.recvBytes(p2);
+      await expect.poll(() => m1.recvBytes(p2)).toBeGreaterThan(beforeBytes);
+      await expect(m1.logBox).not.toContainText("OFFER handling error");
+    });
+  });
 });

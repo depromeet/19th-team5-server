@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const HTTP_PORT = 18080;
 const VOICE_UDP_PORT = 50080;
+const VOICE_TCP_PORT = 50080;
 
 export default defineConfig({
   testDir: "./tests",
@@ -38,7 +39,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `go run ./cmd/realtime-dev -http 127.0.0.1:${HTTP_PORT} -voice_udp 127.0.0.1:${VOICE_UDP_PORT}`,
+    command: `go run ./cmd/realtime-dev -http 127.0.0.1:${HTTP_PORT} -voice_udp 127.0.0.1:${VOICE_UDP_PORT} -voice_tcp 127.0.0.1:${VOICE_TCP_PORT}`,
     cwd: "../..",
     url: `http://localhost:${HTTP_PORT}`,
     reuseExistingServer: false,

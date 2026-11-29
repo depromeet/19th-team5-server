@@ -21,22 +21,23 @@ var opus = webrtc.RTPCodecCapability{
 	SDPFmtpLine: "useinbandfec=1;usedtx=1",
 }
 
-// Driver opens connections that all carry voice on one UDP port.
+// Driver opens connections that carry voice on one UDP port and one TCP port.
 type Driver struct {
-	api *webrtc.API
-	mux ice.UDPMux
+	api    *webrtc.API
+	udpMux ice.UDPMux
+	tcpMux ice.TCPMux
 }
 
-// NewDriver returns a Driver that carries voice on packetConn. The Driver takes
-// ownership of packetConn, and the caller must call [Driver.Close] to release
-// it.
-func NewDriver(packetConn net.PacketConn) *Driver {
-	return newDriver(packetConn, webrtc.SettingEngine{})
+// NewDriver returns a Driver that carries voice on packetConn and listener.
+// The Driver takes ownership of packetConn and listener, and the caller must
+// call [Driver.Close] to release them.
+func NewDriver(packetConn net.PacketConn, listener net.Listener) *Driver {
+	return newDriver(packetConn, listener, webrtc.SettingEngine{})
 }
 
 // newDriver is [NewDriver] with the settings in s, which lets tests shorten the
 // ICE timeouts.
-func newDriver(packetConn net.PacketConn, s webrtc.SettingEngine) *Driver {
+func newDriver(packetConn net.PacketConn, listener net.Listener, s webrtc.SettingEngine) *Driver {
 	var m webrtc.MediaEngine
 	// RegisterCodec fails only for an unknown kind or a payload type that
 	// another codec has.
@@ -48,18 +49,54 @@ func newDriver(packetConn net.PacketConn, s webrtc.SettingEngine) *Driver {
 	// than recvonly or sendonly.
 	_ = m.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: sdp.AudioLevelURI}, webrtc.RTPCodecTypeAudio)
 
-	mux := webrtc.NewICEUDPMux(nil, packetConn)
-	s.SetICEUDPMux(mux)
-	// The mux offers only the address that packetConn is bound to, so this
-	// matters only when packetConn is bound to a loopback address.
-	s.SetIncludeLoopbackCandidate(true)
+	udpMux := webrtc.NewICEUDPMux(nil, packetConn)
+	s.SetICEUDPMux(udpMux)
+	tcpMux := webrtc.NewICETCPMux(nil, listener, 8)
+	s.SetICETCPMux(tcpMux)
+	s.SetNetworkTypes(networkTypes(packetConn.LocalAddr(), listener.Addr()))
+	// Include loopback candidates only when bound to a loopback address, so
+	// binding to 0.0.0.0 does not advertise 127.0.0.1 to remote clients.
+	if addrIP(packetConn.LocalAddr()).IsLoopback() || addrIP(listener.Addr()).IsLoopback() {
+		s.SetIncludeLoopbackCandidate(true)
+	}
 	// Signaling closes the connections. Otherwise Pion closes one when the
 	// client closes its side, and later calls on it fail.
 	s.DisableCloseByDTLS(true)
 
 	return &Driver{
-		api: webrtc.NewAPI(webrtc.WithMediaEngine(&m), webrtc.WithSettingEngine(s)),
-		mux: mux,
+		api:    webrtc.NewAPI(webrtc.WithMediaEngine(&m), webrtc.WithSettingEngine(s)),
+		udpMux: udpMux,
+		tcpMux: tcpMux,
+	}
+}
+
+// networkTypes returns the ICE network types for udpAddr and tcpAddr. An IPv4
+// socket enables only v4 so Pion does not gather unreachable IPv6 passive TCP
+// candidates on 0.0.0.0; IPv6 (including dual-stack) or unknown addresses keep
+// both v4 and v6 enabled.
+func networkTypes(udpAddr, tcpAddr net.Addr) []webrtc.NetworkType {
+	var types []webrtc.NetworkType
+	if addrIP(udpAddr).To4() != nil {
+		types = append(types, webrtc.NetworkTypeUDP4)
+	} else {
+		types = append(types, webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6)
+	}
+	if addrIP(tcpAddr).To4() != nil {
+		types = append(types, webrtc.NetworkTypeTCP4)
+	} else {
+		types = append(types, webrtc.NetworkTypeTCP4, webrtc.NetworkTypeTCP6)
+	}
+	return types
+}
+
+func addrIP(addr net.Addr) net.IP {
+	switch a := addr.(type) {
+	case *net.UDPAddr:
+		return a.IP
+	case *net.TCPAddr:
+		return a.IP
+	default:
+		return nil
 	}
 }
 
@@ -107,10 +144,10 @@ func (d *Driver) Open(_ context.Context, participantID string, onFailed func()) 
 	return c, nil
 }
 
-// Close closes the UDP port. The connections that d opened stop carrying
-// voice.
+// Close closes the UDP and TCP ports. The connections that d opened stop
+// carrying voice.
 func (d *Driver) Close() error {
-	return d.mux.Close()
+	return errors.Join(d.udpMux.Close(), d.tcpMux.Close())
 }
 
 // conn ignores the contexts passed to its methods. CreateOffer waits until ICE
