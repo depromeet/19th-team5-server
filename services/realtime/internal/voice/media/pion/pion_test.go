@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -40,8 +41,8 @@ func (c *blockableConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	return c.PacketConn.WriteTo(p, addr)
 }
 
-// newTestDriver returns a Driver on udp, whose connections fail one second
-// after udp is blocked.
+// newTestDriver returns a Driver on udp and a TCP listener, whose connections
+// fail one second after udp is blocked.
 func newTestDriver(ctx context.Context, t *testing.T) (d *Driver, udp *blockableConn) {
 	t.Helper()
 	var lc net.ListenConfig
@@ -49,12 +50,19 @@ func newTestDriver(ctx context.Context, t *testing.T) (d *Driver, udp *blockable
 	if err != nil {
 		t.Fatalf("ListenPacket() failed: %v", err)
 	}
+	tcp, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		if closeErr := packetConn.Close(); closeErr != nil {
+			t.Errorf("packetConn.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
 	udp = &blockableConn{PacketConn: packetConn}
 	var s webrtc.SettingEngine
 	// The server checks the path every 100ms, so a connection that is not
 	// blocked never goes a second without hearing from its client.
 	s.SetICETimeouts(500*time.Millisecond, 500*time.Millisecond, 100*time.Millisecond)
-	d = newDriver(udp, s)
+	d = newDriver(udp, tcp, s)
 	closeOnCleanup(t, d)
 	return d, udp
 }
@@ -70,7 +78,7 @@ func closeOnCleanup(t *testing.T, d *Driver) {
 }
 
 // newClient returns a client that, like a browser, supports the audio level
-// extension.
+// extension and active ICE-TCP.
 func newClient(t *testing.T) *webrtc.PeerConnection {
 	t.Helper()
 	var m webrtc.MediaEngine
@@ -81,12 +89,14 @@ func newClient(t *testing.T) *webrtc.PeerConnection {
 	// or sendonly.
 	_ = m.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: sdp.AudioLevelURI}, webrtc.RTPCodecTypeAudio)
 	var s webrtc.SettingEngine
+	s.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeTCP4})
 	s.SetIncludeLoopbackCandidate(true)
 	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(&m), webrtc.WithSettingEngine(s)).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatalf("NewPeerConnection() failed: %v", err)
 	}
 	t.Cleanup(func() {
+		t.Helper()
 		if err := pc.Close(); err != nil {
 			t.Errorf("client Close() failed: %v", err)
 		}
@@ -101,7 +111,14 @@ func TestConnect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListenPacket() failed: %v", err)
 	}
-	d := NewDriver(udp)
+	tcp, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		if closeErr := udp.Close(); closeErr != nil {
+			t.Errorf("udp.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
+	d := NewDriver(udp, tcp)
 	closeOnCleanup(t, d)
 	c, err := d.Open(ctx, "p1", func() {})
 	if err != nil {
@@ -121,6 +138,7 @@ func TestConnect(t *testing.T) {
 	for _, want := range []string{
 		"a=fmtp:111 useinbandfec=1;usedtx=1",
 		fmt.Sprintf("127.0.0.1 %d typ host", udp.LocalAddr().(*net.UDPAddr).Port),
+		fmt.Sprintf("127.0.0.1 %d typ host tcptype passive", tcp.Addr().(*net.TCPAddr).Port),
 	} {
 		if !strings.Contains(offer, want) {
 			t.Errorf("CreateOffer() = %q, want it to contain %q", offer, want)
@@ -128,19 +146,127 @@ func TestConnect(t *testing.T) {
 	}
 }
 
+func TestConnectTCP(t *testing.T) {
+	ctx := t.Context()
+	var lc net.ListenConfig
+	packetConn, err := lc.ListenPacket(ctx, "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ListenPacket() failed: %v", err)
+	}
+	tcp, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		if closeErr := packetConn.Close(); closeErr != nil {
+			t.Errorf("packetConn.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
+	udp := &blockableConn{PacketConn: packetConn}
+	udp.blocked.Store(true)
+	// Use NewDriver's production ICE timeouts: Pion learns the client's active
+	// TCP endpoint as a prflx candidate and waits defaultPrflxAcceptanceMinWait
+	// (1s) before nominating it, which exceeds newTestDriver's 1s fail timeout.
+	d := NewDriver(udp, tcp)
+	closeOnCleanup(t, d)
+
+	c, err := d.Open(ctx, "p1", func() {})
+	if err != nil {
+		t.Fatalf("Open() failed: %v", err)
+	}
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Errorf("Close() failed: %v", err)
+		}
+	}()
+
+	if _, err := connect(ctx, c, newClient(t)); err != nil {
+		t.Fatalf("connect() with UDP blocked failed: %v", err)
+	}
+}
+
+func TestOfferOmitsLoopbackOnUnspecified(t *testing.T) {
+	ctx := t.Context()
+	var lc net.ListenConfig
+	udp, err := lc.ListenPacket(ctx, "udp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatalf("ListenPacket() failed: %v", err)
+	}
+	tcp, err := lc.Listen(ctx, "tcp4", "0.0.0.0:0")
+	if err != nil {
+		if closeErr := udp.Close(); closeErr != nil {
+			t.Errorf("udp.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
+	d := NewDriver(udp, tcp)
+	closeOnCleanup(t, d)
+
+	c, err := d.Open(ctx, "p1", func() {})
+	if err != nil {
+		t.Fatalf("Open() failed: %v", err)
+	}
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Errorf("Close() failed: %v", err)
+		}
+	}()
+
+	offer, err := c.CreateOffer(ctx)
+	if err != nil {
+		t.Fatalf("CreateOffer() failed: %v", err)
+	}
+	if strings.Contains(offer, "127.0.0.1") {
+		t.Errorf("CreateOffer() on 0.0.0.0 contains loopback candidate 127.0.0.1:\n%s", offer)
+	}
+}
+
+func TestNetworkTypes(t *testing.T) {
+	tests := []struct {
+		name    string
+		udpAddr net.Addr
+		tcpAddr net.Addr
+		want    []webrtc.NetworkType
+	}{
+		{
+			name:    "ipv4",
+			udpAddr: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000},
+			tcpAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000},
+			want:    []webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeTCP4},
+		},
+		{
+			name:    "unknown",
+			udpAddr: &net.UnixAddr{Name: "u"},
+			tcpAddr: &net.UnixAddr{Name: "t"},
+			want:    []webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6, webrtc.NetworkTypeTCP4, webrtc.NetworkTypeTCP6},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := networkTypes(tc.udpAddr, tc.tcpAddr)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("networkTypes(%v, %v) mismatch (-want +got):\n%s", tc.udpAddr, tc.tcpAddr, diff)
+			}
+		})
+	}
+}
+
 // connect answers the offer of c on client and waits until they are connected,
 // or returns an error after 10 seconds. It returns the offer.
 func connect(ctx context.Context, c media.Conn, client *webrtc.PeerConnection) (string, error) {
 	connected := make(chan struct{})
+	var connectedOnce sync.Once
 	client.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
 		if s == webrtc.PeerConnectionStateConnected {
-			close(connected)
+			connectedOnce.Do(func() { close(connected) })
 		}
 	})
-	candidates := make(chan webrtc.ICECandidateInit, 10)
+	candidates := make(chan webrtc.ICECandidateInit, 16)
 	client.OnICECandidate(func(cand *webrtc.ICECandidate) {
-		if cand != nil {
-			candidates <- cand.ToJSON()
+		if cand == nil {
+			return
+		}
+		select {
+		case candidates <- cand.ToJSON():
+		default:
 		}
 	})
 	offer, err := c.CreateOffer(ctx)
@@ -161,19 +287,17 @@ func connect(ctx context.Context, c media.Conn, client *webrtc.PeerConnection) (
 		return "", fmt.Errorf("ApplyAnswer: %w", err)
 	}
 	timeout := time.After(10 * time.Second)
-	select {
-	case cand := <-candidates:
-		if err := c.AddCandidate(ctx, media.Candidate(cand)); err != nil {
-			return "", fmt.Errorf("AddCandidate: %w", err)
+	for {
+		select {
+		case cand := <-candidates:
+			if err := c.AddCandidate(ctx, media.Candidate(cand)); err != nil {
+				return "", fmt.Errorf("AddCandidate: %w", err)
+			}
+		case <-connected:
+			return offer, nil
+		case <-timeout:
+			return "", errors.New("client did not connect within 10s")
 		}
-	case <-timeout:
-		return "", errors.New("client gathered no candidate within 10s")
-	}
-	select {
-	case <-connected:
-		return offer, nil
-	case <-timeout:
-		return "", errors.New("client did not connect within 10s")
 	}
 }
 
