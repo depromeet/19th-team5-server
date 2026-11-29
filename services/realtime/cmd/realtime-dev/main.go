@@ -27,6 +27,7 @@ var indexPage []byte
 func main() {
 	httpAddr := flag.String("http", "127.0.0.1:8080", "HTTP listen address")
 	voiceUDPAddr := flag.String("voice_udp", "127.0.0.1:50000", "voice UDP listen address")
+	voiceTCPAddr := flag.String("voice_tcp", "127.0.0.1:50000", "voice TCP listen address")
 	originsFlag := flag.String("origins", "", "comma-separated allowed WebSocket origin patterns")
 	flag.Parse()
 
@@ -41,13 +42,13 @@ func main() {
 		}
 	}
 
-	if err := run(logger, *httpAddr, *voiceUDPAddr, originPatterns); err != nil {
+	if err := run(logger, *httpAddr, *voiceUDPAddr, *voiceTCPAddr, originPatterns); err != nil {
 		logger.Error("realtime-dev server failed", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger, httpAddr, voiceUDPAddr string, originPatterns []string) error {
+func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, originPatterns []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -56,7 +57,11 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr string, originPatterns []st
 	if err != nil {
 		return err
 	}
-	driver := pion.NewDriver(udpConn)
+	tcpListener, err := lc.Listen(ctx, "tcp4", voiceTCPAddr)
+	if err != nil {
+		return errors.Join(err, udpConn.Close())
+	}
+	driver := pion.NewDriver(udpConn, tcpListener)
 	voiceSrv := signaling.NewServer(driver, logger)
 
 	roomSrv := room.NewServer(devTicketVerifier{}, devParticipantStore{}, room.Options{
@@ -82,7 +87,7 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr string, originPatterns []st
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("realtime-dev server listening", "http", httpAddr, "voiceUdp", udpConn.LocalAddr().String())
+		logger.Info("realtime-dev server listening", "http", httpAddr, "voiceUdp", udpConn.LocalAddr().String(), "voiceTcp", tcpListener.Addr().String())
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

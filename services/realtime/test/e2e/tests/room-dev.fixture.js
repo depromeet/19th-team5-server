@@ -107,10 +107,13 @@ export const test = base.extend({
     /** @type {RoomDevPage[]} */
     const clients = [];
 
-    const openClient = async (memberId) => {
+    const openClient = async (memberId, { initScript } = {}) => {
       // 각 클라이언트는 완전히 격리된 임시 컨텍스트(시크릿)에서 동작한다.
       const context = await browser.newContext({ permissions: ["microphone"] });
       const page = await context.newPage();
+      if (initScript) {
+        await page.addInitScript(initScript);
+      }
       await page.goto("/");
       const client = new RoomDevPage(memberId, context, page);
       clients.push(client);
