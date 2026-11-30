@@ -161,8 +161,8 @@ func TestServerJoinDisconnectReconnectAndShutdown(t *testing.T) {
 	}
 	wantReconnecting := participantsPayload{
 		Participants: []participantPayload{
-			{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, State: StateReconnecting},
-			{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, State: StateConnected},
+			{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateReconnecting},
+			{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected},
 		},
 	}
 	if diff := cmp.Diff(wantReconnecting, parts); diff != "" {

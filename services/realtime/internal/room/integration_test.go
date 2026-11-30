@@ -19,6 +19,7 @@ import (
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media/pion"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/protocol"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/signaling"
+	"github.com/google/go-cmp/cmp"
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 )
@@ -39,20 +40,30 @@ func (s staticStore) Participants(_ context.Context, _ string) ([]room.Member, e
 	return s, nil
 }
 
+type wsParticipant struct {
+	ParticipantID string     `json:"participantId"`
+	Nickname      string     `json:"nickname"`
+	Role          room.Role  `json:"role"`
+	Avatar        string     `json:"avatar"`
+	State         room.State `json:"state"`
+	Ready         bool       `json:"ready"`
+}
+
 type wsVoiceClient struct {
 	t      *testing.T
 	ticket string
 	wsURL  string
 
-	mu    sync.Mutex
-	ws    *websocket.Conn
-	pid   string
-	pc    *webrtc.PeerConnection
-	mic   *webrtc.TrackLocalStaticRTP
-	micOn bool
-	stop  chan struct{}
-	heard map[string]time.Time
-	wg    sync.WaitGroup
+	mu           sync.Mutex
+	ws           *websocket.Conn
+	pid          string
+	participants []wsParticipant
+	pc           *webrtc.PeerConnection
+	mic          *webrtc.TrackLocalStaticRTP
+	micOn        bool
+	stop         chan struct{}
+	heard        map[string]time.Time
+	wg           sync.WaitGroup
 }
 
 func newWSVoiceClient(t *testing.T, baseURL, ticket string) *wsVoiceClient {
@@ -169,6 +180,16 @@ func (c *wsVoiceClient) readLoop(ctx context.Context, ws *websocket.Conn, joined
 				sentJoined = true
 				joinedCh <- p.ParticipantID
 			}
+		case "room.participants":
+			var p struct {
+				Participants []wsParticipant `json:"participants"`
+			}
+			if err := json.Unmarshal(env.Payload, &p); err != nil {
+				continue
+			}
+			c.mu.Lock()
+			c.participants = p.Participants
+			c.mu.Unlock()
 		case "voice.offer":
 			c.handleOffer(ctx, env.Payload)
 		}
@@ -226,6 +247,22 @@ func (c *wsVoiceClient) sendJSONLocked(ctx context.Context, typ string, payload 
 		return err
 	}
 	return c.ws.Write(ctx, websocket.MessageText, data)
+}
+
+func (c *wsVoiceClient) waitParticipants(want []wsParticipant) error {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c.mu.Lock()
+		got := c.participants
+		c.mu.Unlock()
+		if cmp.Equal(want, got) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s participants diff (-want +got):\n%s", c.ticket, cmp.Diff(want, got))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (c *wsVoiceClient) waitHearing(streamID string, since time.Time) error {
@@ -289,8 +326,8 @@ func TestRoomAndVoiceOverWebSocket(t *testing.T) {
 	roomSrv := room.NewServer(
 		mapVerifier{"t1": "m1", "t2": "m2"},
 		staticStore{
-			{MemberID: "m1", Nickname: "Alice", Role: room.RoleInterviewer},
-			{MemberID: "m2", Nickname: "Bob", Role: room.RoleInterviewee},
+			{MemberID: "m1", Nickname: "Alice", Role: room.RoleInterviewer, Avatar: "boy"},
+			{MemberID: "m2", Nickname: "Bob", Role: room.RoleInterviewee, Avatar: "girl"},
 		},
 		room.Options{
 			Logger: slog.New(slog.DiscardHandler),
@@ -321,6 +358,17 @@ func TestRoomAndVoiceOverWebSocket(t *testing.T) {
 	pid2, err := c2.connectAndJoinRoom(ctx, "interview-1")
 	if err != nil {
 		t.Fatalf("c2 join room failed: %v", err)
+	}
+
+	if err := c1.sendJSON(ctx, "room.setReady", map[string]bool{"ready": true}); err != nil {
+		t.Fatalf("c1 send room.setReady failed: %v", err)
+	}
+	wantParticipants := []wsParticipant{
+		{ParticipantID: pid1, Nickname: "Alice", Role: room.RoleInterviewer, Avatar: "boy", State: room.StateConnected, Ready: true},
+		{ParticipantID: pid2, Nickname: "Bob", Role: room.RoleInterviewee, Avatar: "girl", State: room.StateConnected, Ready: false},
+	}
+	if err := c2.waitParticipants(wantParticipants); err != nil {
+		t.Fatalf("c2 waitParticipants: %v", err)
 	}
 
 	start := time.Now()
