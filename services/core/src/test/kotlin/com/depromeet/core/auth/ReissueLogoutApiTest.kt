@@ -263,17 +263,18 @@ class ReissueLogoutApiTest {
             val token = signupAndGetCookie()
             val start = CountDownLatch(1)
             val pool = Executors.newFixedThreadPool(2)
-            try {
-                val jobs =
-                    listOf(
-                        pool.submit { start.await().also { reissue(token) } },
-                        pool.submit { start.await().also { logout(token) } },
-                    )
-                start.countDown()
-                jobs.forEach { it.get(30, TimeUnit.SECONDS) }
-            } finally {
-                pool.shutdownNow()
-            }
+            val (reissueStatus, logoutStatus) =
+                try {
+                    val reissueJob = pool.submit(Callable { start.await().let { reissue(token).andReturn().response.status } })
+                    val logoutJob = pool.submit(Callable { start.await().let { logout(token).andReturn().response.status } })
+                    start.countDown()
+                    reissueJob.get(30, TimeUnit.SECONDS) to logoutJob.get(30, TimeUnit.SECONDS)
+                } finally {
+                    pool.shutdownNow()
+                }
+            // 재발급이 먼저면 200, 로그아웃이 먼저면 폐기된 토큰이라 401이다. 500 같은 다른 응답은 실패다
+            assertThat(reissueStatus).describedAs("반복 %d회차 재발급 응답", it + 1).isIn(200, 401)
+            assertThat(logoutStatus).describedAs("반복 %d회차 로그아웃 응답", it + 1).isEqualTo(204)
             assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_token WHERE revoked_at IS NULL", Int::class.java))
                 .describedAs("반복 %d회차", it + 1)
                 .isZero()
