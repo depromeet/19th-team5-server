@@ -52,4 +52,13 @@ class RefreshToken(
     @Enumerated(EnumType.STRING)
     var revokeReason: RevokeReason? = null
         protected set
+
+    fun revoke(
+        reason: RevokeReason,
+        now: Instant,
+    ) {
+        check(revokedAt == null) { "이미 폐기된 토큰입니다: $id" }
+        revokedAt = now
+        revokeReason = reason
+    }
 }

@@ -35,17 +35,18 @@ class RefreshTokenIssuer(
     fun issueNewFamily(memberId: Long): IssuedRefreshToken {
         val now = clock.instant()
         val family = familyRepository.save(RefreshTokenFamily(memberId, now))
-        return issue(family.id!!, memberId, now)
+        return issue(family.id!!, memberId, now, expiresAt = now.plus(properties.ttl))
     }
 
-    private fun issue(
+    /** 같은 묶음에 다음 토큰을 발급한다. 호출하는 쪽의 트랜잭션 안에서 저장된다 */
+    fun issue(
         familyId: UUID,
         memberId: Long,
         now: Instant,
+        expiresAt: Instant,
     ): IssuedRefreshToken {
         val bytes = ByteArray(TOKEN_BYTES).also(random::nextBytes)
         val value = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-        val expiresAt = now.plus(properties.ttl)
         tokenRepository.save(RefreshToken(familyId, memberId, hash(value), expiresAt, now))
         return IssuedRefreshToken(value, expiresAt)
     }

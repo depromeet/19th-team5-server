@@ -21,6 +21,8 @@ class ErrorCodeSpecTest {
             // 인증
             "INVALID_CREDENTIALS" to 401,
             "DUPLICATE_EMAIL" to 409,
+            "REFRESH_TOKEN_INVALID" to 401,
+            "REFRESH_IN_PROGRESS" to 409,
         )
 
     @Test
