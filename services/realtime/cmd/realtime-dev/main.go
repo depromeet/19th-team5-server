@@ -128,9 +128,9 @@ type devParticipantStore struct{}
 
 func (devParticipantStore) Participants(_ context.Context, _ string) ([]room.Member, error) {
 	return []room.Member{
-		{MemberID: "m1", Nickname: "면접관1", Role: room.RoleInterviewer},
-		{MemberID: "m2", Nickname: "면접관2", Role: room.RoleInterviewer},
-		{MemberID: "m3", Nickname: "면접자1", Role: room.RoleInterviewee},
-		{MemberID: "m4", Nickname: "면접자2", Role: room.RoleInterviewee},
+		{MemberID: "m1", Nickname: "면접관1", Role: room.RoleInterviewer, Avatar: "boy"},
+		{MemberID: "m2", Nickname: "면접관2", Role: room.RoleInterviewer, Avatar: "girl"},
+		{MemberID: "m3", Nickname: "면접자1", Role: room.RoleInterviewee, Avatar: "boy"},
+		{MemberID: "m4", Nickname: "면접자2", Role: room.RoleInterviewee, Avatar: "girl"},
 	}, nil
 }
