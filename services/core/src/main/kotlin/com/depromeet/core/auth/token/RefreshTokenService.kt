@@ -40,8 +40,9 @@ class RefreshTokenService(
      */
     @Transactional
     fun rotate(value: String): RotationResult {
-        val now = clock.instant()
         val token = tokenRepository.findByTokenHashForUpdate(RefreshTokenIssuer.hash(value)) ?: throw invalid()
+        // 시각은 잠금을 얻은 뒤에 읽는다. 잠금을 기다리는 사이 만료된 토큰을 교체하지 않기 위해서다
+        val now = clock.instant()
 
         val revokedAt = token.revokedAt
         if (revokedAt != null) {

@@ -3,6 +3,7 @@ package com.depromeet.core.auth
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.token.RefreshTokenIssuer
 import com.zaxxer.hikari.HikariDataSource
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.springframework.beans.factory.annotation.Autowired
@@ -49,14 +50,22 @@ class ConnectionPoolExperimentTest {
     @Value("\${local.server.port}")
     var port: Int = 0
 
+    private val httpExecutor = Executors.newFixedThreadPool(64)
+
     private val http: HttpClient =
         HttpClient
             .newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
-            .executor(Executors.newFixedThreadPool(64))
+            .executor(httpExecutor)
             .build()
 
     private val label = System.getenv("POOL_EXPERIMENT_LABEL") ?: "before"
+
+    @AfterEach
+    fun closeHttp() {
+        http.close()
+        httpExecutor.shutdownNow()
+    }
 
     @Test
     fun `재사용 감지 동시 요청이 커넥션 풀에 주는 영향`() {
@@ -122,32 +131,39 @@ class ConnectionPoolExperimentTest {
 
         // 요청마다 스레드 하나. 공용 풀을 쓰면 동시에 다 출발하지 못한다
         val callers = Executors.newFixedThreadPool(n + 1)
-        val ready = CountDownLatch(n + 1)
-        val gate = CountDownLatch(1)
-        val reuse =
-            stolen.map { token ->
+        val reuseResults: List<Timed>
+        val loginResult: Timed
+        val wallMs: Long
+        // 요청이 실패해도 샘플러와 호출 스레드는 정리한다
+        try {
+            val ready = CountDownLatch(n + 1)
+            val gate = CountDownLatch(1)
+            val reuse =
+                stolen.map { token ->
+                    CompletableFuture.supplyAsync({
+                        ready.countDown()
+                        gate.await()
+                        timed { post("/api/v1/auth/reissue", cookie = token) }
+                    }, callers)
+                }
+            val login =
                 CompletableFuture.supplyAsync({
                     ready.countDown()
                     gate.await()
-                    timed { post("/api/v1/auth/reissue", cookie = token) }
+                    Thread.sleep(300)
+                    timed { post("/api/v1/auth/login", body = """{"email":"bystander@example.com","password":"abcd1234"}""") }
                 }, callers)
-            }
-        val login =
-            CompletableFuture.supplyAsync({
-                ready.countDown()
-                gate.await()
-                Thread.sleep(300)
-                timed { post("/api/v1/auth/login", body = """{"email":"bystander@example.com","password":"abcd1234"}""") }
-            }, callers)
-        ready.await()
-        gate.countDown()
+            ready.await()
+            gate.countDown()
 
-        val reuseResults = reuse.map { it.join() }
-        val loginResult = login.join()
-        val wallMs = elapsedMs(start)
-        sampling.set(false)
-        sampler.join()
-        callers.shutdown()
+            reuseResults = reuse.map { it.join() }
+            loginResult = login.join()
+            wallMs = elapsedMs(start)
+        } finally {
+            sampling.set(false)
+            sampler.join()
+            callers.shutdownNow()
+        }
 
         val statuses =
             reuseResults
