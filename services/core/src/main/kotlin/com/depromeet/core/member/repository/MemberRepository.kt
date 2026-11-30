@@ -1,0 +1,80 @@
+package com.depromeet.core.member.repository
+
+import com.depromeet.core.member.domain.CareerLevel
+import com.depromeet.core.member.domain.Member
+import com.depromeet.core.member.domain.MemberStatus
+import jakarta.persistence.LockModeType
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+
+interface MemberRepository : JpaRepository<Member, Long> {
+    fun findByEmail(email: String): Member?
+
+    /** 비밀번호 변경·탈퇴끼리 겹칠 때 해시 확인용. 재발급은 회원 행을 잠그지 않는다 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Member m where m.id = :id")
+    fun findByIdForUpdate(id: Long): Member?
+
+    /**
+     * 프로필이 비어 있을 때만 세 값을 한 번에 저장한다 (ADR-0022).
+     * 동시에 두 요청이 와도 두 번째 UPDATE는 커밋된 첫 값을 보고 0을 돌려준다. 잠그지 않아도 한 번만 저장된다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query(
+        """
+        update Member m
+        set m.nickname = :nickname, m.avatarId = :avatarId, m.careerLevel = :careerLevel, m.updatedAt = :now
+        where m.id = :id and m.nickname is null and m.status <> com.depromeet.core.member.domain.MemberStatus.WITHDRAWN
+        """,
+    )
+    fun onboard(
+        id: Long,
+        nickname: String,
+        avatarId: Short,
+        careerLevel: CareerLevel,
+        now: Instant,
+    ): Int
+
+    /**
+     * 아바타 컬럼만 바꾼다. 엔티티를 읽고 고쳐 저장하면 Hibernate가 모든 컬럼을 읽은 값으로 다시 써서,
+     * 그 사이 커밋된 비밀번호 변경을 되돌리거나 탈퇴한 회원을 되살린다.
+     * 온보딩을 마쳤고 탈퇴하지 않은 회원만 바뀐다. 아니면 0을 돌려준다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query(
+        """
+        update Member m set m.avatarId = :avatarId, m.updatedAt = :now
+        where m.id = :id and m.nickname is not null and m.status <> com.depromeet.core.member.domain.MemberStatus.WITHDRAWN
+        """,
+    )
+    fun changeAvatar(
+        id: Long,
+        avatarId: Short,
+        now: Instant,
+    ): Int
+
+    /**
+     * 검증에 쓴 해시가 아직 그대로일 때만 바꾼다 (ADR-0012).
+     * 그 사이 비밀번호가 바뀌었으면 0을 돌려주고 아무것도 바꾸지 않는다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query(
+        """
+        update Member m set m.passwordHash = :newHash, m.updatedAt = :now
+        where m.id = :id and m.passwordHash = :oldHash
+        """,
+    )
+    fun updatePasswordHashIfUnchanged(
+        id: Long,
+        oldHash: String,
+        newHash: String,
+        now: Instant,
+    ): Int
+}
