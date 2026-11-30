@@ -26,7 +26,6 @@ sealed interface RotationResult {
 @Service
 class RefreshTokenService(
     private val tokenRepository: RefreshTokenRepository,
-    private val familyRepository: RefreshTokenFamilyRepository,
     private val issuer: RefreshTokenIssuer,
     private val properties: RefreshTokenProperties,
     private val clock: Clock,
@@ -72,22 +71,6 @@ class RefreshTokenService(
     fun logout(value: String) {
         val token = tokenRepository.findByTokenHashForUpdate(RefreshTokenIssuer.hash(value)) ?: return
         tokenRepository.revokeAliveInFamily(token.familyId, RevokeReason.LOGOUT, clock.instant())
-    }
-
-    /**
-     * 비밀번호 변경. 그 회원의 살아 있는 토큰을 모두 폐기한다. 호출하는 쪽 트랜잭션에서 돈다.
-     * 같은 순간 다른 기기의 재발급이 저장한 새 토큰은 놓칠 수 있다. 막지 않기로 했다
-     * (docs/design/member.md 「알려진 한계: 재발급과 동시에 올 때」).
-     */
-    fun revokeAllOf(
-        memberId: Long,
-        reason: RevokeReason,
-    ): Int = tokenRepository.revokeAliveByMember(memberId, reason, clock.instant())
-
-    /** 탈퇴. 토큰도 접속 기록이라 폐기 표시 대신 행을 지운다 (ADR-0024). 외래 키 때문에 토큰 → 묶음 순서다 */
-    fun deleteAllOf(memberId: Long) {
-        tokenRepository.deleteByMemberId(memberId)
-        familyRepository.deleteByMemberId(memberId)
     }
 
     private fun invalid() = BusinessException(ErrorCode.REFRESH_TOKEN_INVALID)

@@ -1,4 +1,4 @@
-package com.depromeet.core.member.domain
+package com.depromeet.core.member
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.params.ParameterizedTest
