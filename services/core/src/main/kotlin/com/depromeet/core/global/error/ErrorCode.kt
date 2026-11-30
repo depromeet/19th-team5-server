@@ -25,9 +25,4 @@ enum class ErrorCode(
     DUPLICATE_EMAIL(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     REFRESH_IN_PROGRESS(HttpStatus.CONFLICT, "다른 탭에서 방금 재발급했습니다. 다시 시도해 주세요."),
-
-    // 회원 (docs/design/member.md 「API」)
-    PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
-    ALREADY_ONBOARDED(HttpStatus.CONFLICT, "이미 프로필을 정했습니다."),
-    NOT_ONBOARDED(HttpStatus.CONFLICT, "먼저 프로필을 정해 주세요."),
 }
