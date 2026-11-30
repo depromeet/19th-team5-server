@@ -235,7 +235,7 @@ stateDiagram-v2
 
 | 종류 | 무엇을 보나 | 어떻게 | 파일 |
 | --- | --- | --- | --- |
-| 단위 | 닉네임 규칙 | 입력 문자열 → 통과/거절. DB 없이 돈다 | `member/NicknamePolicyTest.kt` |
+| 단위 | 닉네임 규칙 | 입력 문자열 → 통과/거절. DB 없이 돈다 | `member/domain/NicknamePolicyTest.kt` |
 | 스키마 | V2 제약 | JDBC로 제약을 어기는 행을 직접 넣어 실패하는지 본다 | `member/MemberSchemaTest.kt` |
 | API | 5개 API의 상태 코드, 응답, DB에 남은 행 | MockMvc로 회원가입 → 액세스 토큰 → 회원 API 순서로 부른다 | `member/MemberApiTest.kt` |
 | 동시성 | 온보딩 중복 | 스레드 여러 개를 한꺼번에 출발시킨다 | `member/MemberApiTest.kt` |

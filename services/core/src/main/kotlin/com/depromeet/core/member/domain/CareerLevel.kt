@@ -1,4 +1,4 @@
-package com.depromeet.core.member
+package com.depromeet.core.member.domain
 
 /**
  * 온보딩에서 사용자가 고른 경력 칸. 이름에 경계를 넣어 기준이 바뀌어도 저장된 값의 뜻이 그대로다 (ADR-0023).

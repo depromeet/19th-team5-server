@@ -9,8 +9,8 @@ import com.depromeet.core.auth.token.RevokeReason
 import com.depromeet.core.auth.token.RotationResult
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
-import com.depromeet.core.member.Member
-import com.depromeet.core.member.MemberService
+import com.depromeet.core.member.domain.Member
+import com.depromeet.core.member.service.MemberService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate

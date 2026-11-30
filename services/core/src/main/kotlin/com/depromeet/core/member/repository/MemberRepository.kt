@@ -1,5 +1,8 @@
-package com.depromeet.core.member
+package com.depromeet.core.member.repository
 
+import com.depromeet.core.member.domain.CareerLevel
+import com.depromeet.core.member.domain.Member
+import com.depromeet.core.member.domain.MemberStatus
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
@@ -26,7 +29,7 @@ interface MemberRepository : JpaRepository<Member, Long> {
         """
         update Member m
         set m.nickname = :nickname, m.avatarId = :avatarId, m.careerLevel = :careerLevel, m.updatedAt = :now
-        where m.id = :id and m.nickname is null and m.status <> com.depromeet.core.member.MemberStatus.WITHDRAWN
+        where m.id = :id and m.nickname is null and m.status <> com.depromeet.core.member.domain.MemberStatus.WITHDRAWN
         """,
     )
     fun onboard(
@@ -47,7 +50,7 @@ interface MemberRepository : JpaRepository<Member, Long> {
     @Query(
         """
         update Member m set m.avatarId = :avatarId, m.updatedAt = :now
-        where m.id = :id and m.nickname is not null and m.status <> com.depromeet.core.member.MemberStatus.WITHDRAWN
+        where m.id = :id and m.nickname is not null and m.status <> com.depromeet.core.member.domain.MemberStatus.WITHDRAWN
         """,
     )
     fun changeAvatar(

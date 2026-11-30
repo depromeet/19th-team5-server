@@ -1,9 +1,9 @@
 package com.depromeet.core.member.web
 
-import com.depromeet.core.member.CareerLevel
-import com.depromeet.core.member.Member
-import com.depromeet.core.member.MemberRole
-import com.depromeet.core.member.MemberStatus
+import com.depromeet.core.member.domain.CareerLevel
+import com.depromeet.core.member.domain.Member
+import com.depromeet.core.member.domain.MemberRole
+import com.depromeet.core.member.domain.MemberStatus
 import java.time.Instant
 
 /** 본인에게만 주는 응답이다. 다른 참가자에게는 닉네임과 아바타만 보인다 */

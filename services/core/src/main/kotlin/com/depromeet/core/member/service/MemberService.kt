@@ -1,7 +1,14 @@
-package com.depromeet.core.member
+package com.depromeet.core.member.service
 
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.member.domain.Avatar
+import com.depromeet.core.member.domain.CareerLevel
+import com.depromeet.core.member.domain.Member
+import com.depromeet.core.member.domain.MemberStatus
+import com.depromeet.core.member.domain.NicknamePolicy
+import com.depromeet.core.member.domain.PasswordPolicy
+import com.depromeet.core.member.repository.MemberRepository
 import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
