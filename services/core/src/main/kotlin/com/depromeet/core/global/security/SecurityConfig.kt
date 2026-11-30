@@ -73,7 +73,8 @@ class SecurityConfig(
         }
 
     companion object {
-        /** 액세스 토큰 없이 부르는 인증 API. 재발급·로그아웃은 만들 때 추가한다 */
-        val TOKENLESS_PATHS = listOf("/api/v1/auth/signup", "/api/v1/auth/login")
+        /** 액세스 토큰 없이 부르는 인증 API. 재발급·로그아웃은 리프레시 쿠키만 본다 */
+        val TOKENLESS_PATHS =
+            listOf("/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/reissue", "/api/v1/auth/logout")
     }
 }
