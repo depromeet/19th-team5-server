@@ -25,7 +25,7 @@ import java.util.UUID
  * 액세스 토큰 발급과 검증. 검증 순서와 거절 항목은 docs/design/auth.md "토큰 검증"과 ADR-0003을 따른다.
  */
 class AccessTokenTest {
-    private val properties = JwtProperties(issuer = "https://api.test", audience = "https://api.test")
+    private val properties = JwtProperties(issuer = "https://api.test", audience = "https://api.test", wsTicketAudience = "wss://rt.test")
     private val key = TestKeys.rsa("2026-11-key1")
     private val keys = SigningKeys(listOf(key), signingKid = "2026-11-key1")
     private val config = JwtConfig()
