@@ -10,6 +10,8 @@ import java.time.Duration
  * @property audience `aud`. 액세스 토큰을 받는 core 주소
  * @property clientId `client_id`. 클라이언트가 웹 하나라 고정값
  * @property accessTokenTtl 수명 30분 (ADR-0001)
+ * @property wsTicketAudience WebSocket 티켓의 `aud`. realtime 주소 (ADR-0007)
+ * @property wsTicketTtl WebSocket 티켓 수명 30초 (ADR-0007)
  */
 @ConfigurationProperties("auth.jwt")
 data class JwtProperties(
@@ -17,4 +19,6 @@ data class JwtProperties(
     val audience: String,
     val clientId: String = "web",
     val accessTokenTtl: Duration = Duration.ofMinutes(30),
+    val wsTicketAudience: String,
+    val wsTicketTtl: Duration = Duration.ofSeconds(30),
 )

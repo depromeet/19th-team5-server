@@ -19,3 +19,5 @@ auth:
   jwt:
     issuer: http://localhost:8080
     audience: http://localhost:8080
+    # realtime 주소. realtime이 검증하는 aud와 같아야 한다
+    ws-ticket-audience: ws://localhost:8081
