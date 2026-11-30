@@ -36,6 +36,12 @@
 
 - DB가 필요한 테스트는 Testcontainers로 PostgreSQL을 띄우므로 Docker가 켜져 있어야 한다
 
+## 실험
+
+core 코드로 잰 실험은 `docs/experiments/`에 남긴다. 실험 코드는 환경 변수를 줄 때만 돌아서 평소 테스트에는 영향이 없다.
+
+- [재사용 감지가 커넥션 풀을 바닥내는지](docs/experiments/2026-11-30-refresh-reuse-connection-pool.md) (2026-11-30)
+
 ## 코드 스타일
 
 [Kotlin 공식 코딩 컨벤션](https://kotlinlang.org/docs/coding-conventions.html)을 따르고, Spotless + ktlint로 자동 정리한다.
