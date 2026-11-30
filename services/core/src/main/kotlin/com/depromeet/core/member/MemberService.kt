@@ -67,6 +67,9 @@ class MemberService(
         return member
     }
 
+    /** 탈퇴하지 않은 회원. 재발급 때 토큰 주인이 아직 쓸 수 있는 계정인지 본다 */
+    fun findActive(id: Long): Member? = memberRepository.findById(id).orElse(null)?.takeIf { it.status != MemberStatus.WITHDRAWN }
+
     private fun violates(
         e: Throwable,
         constraint: String,

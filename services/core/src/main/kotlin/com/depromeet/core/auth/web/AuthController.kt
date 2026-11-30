@@ -2,6 +2,9 @@ package com.depromeet.core.auth.web
 
 import com.depromeet.core.auth.AuthService
 import com.depromeet.core.auth.AuthTokens
+import com.depromeet.core.global.error.BusinessException
+import com.depromeet.core.global.error.ErrorCode
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
@@ -32,6 +35,23 @@ class AuthController(
     fun login(
         @Valid @RequestBody request: LoginRequest,
     ): ResponseEntity<TokenResponse> = respond(HttpStatus.OK, authService.login(request.email!!, request.password!!))
+
+    /** 요청 본문 없음. 리프레시 쿠키가 자동으로 실린다 */
+    @PostMapping("/reissue")
+    fun reissue(request: HttpServletRequest): ResponseEntity<TokenResponse> {
+        val refreshToken = refreshTokenCookie.read(request) ?: throw BusinessException(ErrorCode.REFRESH_TOKEN_INVALID)
+        return respond(HttpStatus.OK, authService.reissue(refreshToken))
+    }
+
+    /** 이미 로그아웃된 상태(쿠키 없음, 폐기된 토큰)여도 204 */
+    @PostMapping("/logout")
+    fun logout(request: HttpServletRequest): ResponseEntity<Void> {
+        authService.logout(refreshTokenCookie.read(request))
+        return ResponseEntity
+            .noContent()
+            .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.clear().toString())
+            .build()
+    }
 
     private fun respond(
         status: HttpStatus,
