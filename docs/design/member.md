@@ -123,6 +123,7 @@ stateDiagram-v2
   - 「차분한 수달」, 「ㅋㅋ」, 「노을!」, 「수달🦦」, 「👨‍👩‍👧」 통과. 앞뒤 공백, 연속 공백, 전각 공백, 탭, 빈 글자(U+3164), U+200B, U+202E, 한자는 400 `INVALID_REQUEST`. 앞뒤 공백은 지워 주지 않고 거절한다
   - 글자 수는 서버 `BreakIterator`, 프론트 `Intl.Segmenter`로 센다. 「👨‍👩‍👧」는 1자다. 프론트가 `.length`로 세면 「수달🦦」이 4자로 보인다
   - 보이는 글자 하나는 코드 포인트 10개 이하. ZWJ로 이모지를 끝없이 이어 「1자」로 만드는 것을 막는다
+  - ZWJ, U+FE0F, 태그 문자(U+E0020~E007F), 키캡(U+20E3) 같은 이모지 조합 문자는 이모지로 시작하는 글자 안에서만 받는다. 「노」 뒤에 붙이면 보이지 않는 문자가 되므로 거절한다
 - 「랜덤으로 뽑기」는 프론트가 만든다. 서버는 받은 닉네임을 같은 규칙으로 검사할 뿐이다
 - 이미 온보딩한 회원이면 409 `ALREADY_ONBOARDED`. 값이 같아도 409다
 - 동시에 두 번 보내도 한 번만 저장한다. 저장은 `UPDATE member SET ... WHERE id = ? AND nickname IS NULL`이고, 바뀐 행이 0이면 409
@@ -138,6 +139,8 @@ stateDiagram-v2
 
 - `PATCH /api/v1/members/me`는 `avatarId`만 받는다. `nickname`, `careerLevel`이 오면 400 `INVALID_REQUEST`
 - 온보딩 전이면 409 `NOT_ONBOARDED`. 프로필 세 값이 함께 있다는 제약을 지키기 위해서다
+- 저장은 `UPDATE member SET avatar_id = ?, updated_at = ? WHERE id = ? AND nickname IS NOT NULL AND status <> 'WITHDRAWN'`로 아바타 컬럼만 쓴다. 바뀐 행이 0이면 다시 읽어 탈퇴면 401, 온보딩 전이면 409
+  - 엔티티를 읽고 고쳐 저장하면 Hibernate가 모든 컬럼을 읽은 값으로 다시 쓴다. 읽은 뒤 쓰기 전에 비밀번호 변경이나 탈퇴가 커밋되면 옛 해시와 `ACTIVE`가 되돌아온다. 잠금 없이 이 경로를 없애려고 조건부 UPDATE를 쓴다 ([ADR-0026](../adr/0026-member-change-avatar-by-conditional-update.md))
 
 ### 비밀번호 변경
 
@@ -230,12 +233,14 @@ stateDiagram-v2
 
 모든 테스트는 Testcontainers로 띄운 실제 PostgreSQL에서 돈다. 조건부 UPDATE, CHECK 제약, NULL 유니크 동작은 DB가 하는 일이라 가짜 DB로는 확인할 수 없다. 각 테스트 전에 `member`, `refresh_token`, `refresh_token_family`를 비운다.
 
-| 종류 | 무엇을 보나 | 어떻게 |
-| --- | --- | --- |
-| 단위 | 닉네임 규칙 | 입력 문자열 → 통과/거절. DB 없이 돈다 |
-| 스키마 | V2 제약 | JDBC로 제약을 어기는 행을 직접 넣어 실패하는지 본다 |
-| API | 5개 API의 상태 코드, 응답, DB에 남은 행 | MockMvc로 회원가입 → 액세스 토큰 → 회원 API 순서로 부른다 |
-| 동시성 | 온보딩 중복 | 스레드 여러 개를 한꺼번에 출발시킨다 |
+| 종류 | 무엇을 보나 | 어떻게 | 파일 |
+| --- | --- | --- | --- |
+| 단위 | 닉네임 규칙 | 입력 문자열 → 통과/거절. DB 없이 돈다 | `member/NicknamePolicyTest.kt` |
+| 스키마 | V2 제약 | JDBC로 제약을 어기는 행을 직접 넣어 실패하는지 본다 | `member/MemberSchemaTest.kt` |
+| API | 5개 API의 상태 코드, 응답, DB에 남은 행 | MockMvc로 회원가입 → 액세스 토큰 → 회원 API 순서로 부른다 | `member/MemberApiTest.kt` |
+| 동시성 | 온보딩 중복 | 스레드 여러 개를 한꺼번에 출발시킨다 | `member/MemberApiTest.kt` |
+
+실행: `services/core`에서 `./gradlew test` (Docker 필요). 회원만 돌릴 때는 `./gradlew test --tests 'com.depromeet.core.member.*'`.
 
 ### 닉네임 규칙 (단위)
 
@@ -246,6 +251,7 @@ stateDiagram-v2
 | ` 노을`, `노을 `, `차분한␣␣수달`, 전각 공백(U+3000), NBSP(U+00A0), 탭, 줄바꿈 | 거절 |
 | U+3164(빈 글자), U+200B, U+202E, `á`(a + U+0301), `日本` | 거절 |
 | `👨` 8개를 ZWJ로 이은 것 (보이는 글자 1자, 코드 포인트 15개) | 거절 |
+| `노` 뒤에 ZWJ, U+FE0F, 태그 문자, 키캡(U+20E3)을 붙인 것 | 거절 |
 
 ### 스키마
 
@@ -255,30 +261,39 @@ stateDiagram-v2
 | `avatar_id = 3`, `career_level = 'NEW'`, `warning_count = -1` | 각 CHECK 위반 |
 | `status = 'ACTIVE'`인데 `email` NULL | `ck_member_credentials` 위반 |
 | `status = 'WITHDRAWN'`, `email` NULL인 행 두 개 | 통과 (`uk_member_email`은 NULL끼리 겹쳐도 된다) |
+| 코드 포인트 61개짜리 닉네임 | 거절 (`VARCHAR(60)`) |
 
 ### API
 
 | API | 경우 | 기대 |
 | --- | --- | --- |
+| 5개 API | 액세스 토큰 없음 | 401 `INVALID_TOKEN` |
 | 내 정보 | 온보딩 전 / 후 | 200, 프로필 null / 값 있음 |
 | 온보딩 | 정상 | 200, DB에 세 값 저장 |
+| 온보딩 | 「ㅋㅋ」, 이모지 닉네임 | 200, 보낸 문자열 그대로 저장 |
 | 온보딩 | 필드 하나 빠짐, 닉네임 거절 입력, `avatarId: 3`, `careerLevel: "NEW"` | 400 `INVALID_REQUEST` |
 | 온보딩 | 두 번째 요청 | 409 `ALREADY_ONBOARDED`, 첫 값 그대로 |
 | 아바타 변경 | 정상 / 온보딩 전 | 200 / 409 `NOT_ONBOARDED` |
+| 아바타 변경 | `Content-Type: application/merge-patch+json` | 200 (`application/json`과 같다) |
 | 아바타 변경 | `nickname`이나 `careerLevel`이 같이 옴 | 400, DB 그대로 |
-| 비밀번호 변경 | 정상 | 200, 새 비밀번호로 로그인 됨, 옛 비밀번호 401, 다른 기기의 리프레시 토큰으로 재발급 401 |
+| 아바타 변경 | `avatarId`가 `3`, `null`, `"1"`, `1.5`, 빈 본문 `{}` | 400 `INVALID_REQUEST` |
+| 비밀번호 변경 | 정상 | 200, 새 액세스 토큰과 새 리프레시 쿠키, 다른 기기의 리프레시 토큰으로 재발급 401 (폐기 이유 `PASSWORD_CHANGED`) |
+| 비밀번호 변경 | 바꾼 뒤 로그인 | 새 비밀번호 200, 옛 비밀번호 401 |
 | 비밀번호 변경 | 현재 비밀번호 틀림, 72바이트 넘는 현재 비밀번호 | 400 `PASSWORD_MISMATCH` (500이 아니다) |
 | 비밀번호 변경 | 새 비밀번호가 규칙 밖 | 400 `INVALID_PASSWORD_FORMAT` |
 | 탈퇴 | 정상 | 204, 쿠키 삭제, `member` 개인정보 컬럼 모두 NULL, 토큰·묶음 행 0개 |
-| 탈퇴 | 비밀번호 틀림 | 400 `PASSWORD_MISMATCH`, 아무것도 안 바뀜 |
+| 탈퇴 | 비밀번호 틀림, 72바이트 넘는 비밀번호 | 400 `PASSWORD_MISMATCH`, 아무것도 안 바뀜 |
+| 탈퇴 | 비밀번호 필드 없음 | 400 `INVALID_REQUEST` |
 | 탈퇴 뒤 | 같은 액세스 토큰으로 5개 API | 모두 401 `INVALID_TOKEN` |
 | 탈퇴 뒤 | 로그인 / 옛 리프레시 쿠키로 재발급 | 401 `INVALID_CREDENTIALS` / 401 `REFRESH_TOKEN_INVALID` |
 | 탈퇴 뒤 | 같은 이메일로 회원가입 | 201, 새 `id`, 경고 0 |
-| 이용 제한 회원 | 5개 API | 온보딩 완료 회원과 같다 |
+| 이용 제한 회원 | 탈퇴 | 204 (제한 중에도 탈퇴할 수 있다) |
 
 ### 동시성
 
 **온보딩 중복**: 스레드 8개가 같은 토큰으로 온보딩을 동시에 보낸다(`CountDownLatch`로 한꺼번에 출발). 200이 정확히 1개, 나머지는 409, DB에는 200을 받은 요청의 값이 있다.
+
+**아바타 변경과 비밀번호 변경·탈퇴**: 다른 연결이 회원 행을 `FOR UPDATE`로 잡은 채 아바타 변경을 보낸다. 요청이 잠금에서 기다리는 동안 그 연결이 `password_hash`를 바꾸거나 탈퇴 처리를 하고 커밋한다. 바꾼 해시가 남고 아바타만 바뀌어야 한다(200). 탈퇴면 401이고 `WITHDRAWN`이 그대로여야 한다.
 
 재발급과 비밀번호 변경·탈퇴의 경합은 막지 않으므로(「알려진 한계」) 테스트하지 않는다.
 
@@ -288,5 +303,6 @@ stateDiagram-v2
 - [ADR-0023: 경력 구분은 경계를 이름에 넣은 값으로 저장한다](../adr/0023-member-name-career-level-by-range.md)
 - [ADR-0024: 탈퇴하면 회원 행은 남기고 개인정보를 즉시 지운다](../adr/0024-member-erase-personal-data-on-withdrawal.md)
 - [ADR-0025: 닉네임은 허용 목록으로 받고 보이는 글자로 센다](../adr/0025-member-nickname-allowlist-count-graphemes.md)
+- [ADR-0026: 아바타 변경은 조건부 UPDATE로 아바타 컬럼만 쓴다](../adr/0026-member-change-avatar-by-conditional-update.md)
 - [ADR-0005: 로그아웃은 리프레시 토큰만 폐기한다](../adr/0005-auth-logout-without-blacklist.md)
 - [ADR-0012: 비밀번호 해시 앞에 알고리즘 이름표를 붙인다](../adr/0012-auth-prefix-password-hash.md)
