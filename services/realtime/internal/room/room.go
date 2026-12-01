@@ -67,6 +67,20 @@ type VoiceRoom interface {
 // delivers a serialized voice.* message to participantID without blocking.
 type VoiceRoomFactory func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom
 
+// SpaceRoom handles space.* avatar synchronization messages for one interview room.
+type SpaceRoom interface {
+	// Join registers participantID and sends the current avatar snapshot without blocking.
+	Join(ctx context.Context, participantID string)
+	// Receive handles a serialized space.* message from participantID without blocking.
+	Receive(ctx context.Context, participantID string, data []byte)
+	// Leave removes participantID's avatar state.
+	Leave(ctx context.Context, participantID string)
+}
+
+// SpaceRoomFactory creates a [SpaceRoom] for a new interview room. send
+// delivers a serialized space.* message to participantID without blocking.
+type SpaceRoomFactory func(send func(ctx context.Context, participantID string, msg []byte)) SpaceRoom
+
 const (
 	defaultGracePeriod         = 30 * time.Second
 	defaultParticipantsTimeout = 5 * time.Second
@@ -275,6 +289,10 @@ func (s *session) handleMessage(ctx context.Context, data []byte) {
 			s.handleVoice(ctx, data)
 			return
 		}
+		if strings.HasPrefix(typ, "space.") && s.hub.newSpaceRoom != nil {
+			s.handleSpace(ctx, data)
+			return
+		}
 		s.sendError(&parseError{cause: causeUnknownType, field: "/type"})
 	}
 }
@@ -291,6 +309,20 @@ func (s *session) handleVoice(ctx context.Context, data []byte) {
 
 	voiceCtx := context.WithoutCancel(ctx)
 	r.post(func() { r.handleVoiceMessage(voiceCtx, s.memberID, s.conn, data) })
+}
+
+func (s *session) handleSpace(ctx context.Context, data []byte) {
+	s.mu.Lock()
+	if s.state != sessionJoined {
+		s.mu.Unlock()
+		s.sendError(&parseError{cause: causeNotJoined})
+		return
+	}
+	r := s.room
+	s.mu.Unlock()
+
+	spaceCtx := context.WithoutCancel(ctx)
+	r.post(func() { r.handleSpaceMessage(spaceCtx, s.memberID, s.conn, data) })
 }
 
 func (s *session) handleJoin(ctx context.Context, payload jsontext.Value) {
@@ -381,6 +413,7 @@ func (s *session) sendError(e *parseError) {
 type hub struct {
 	store               ParticipantStore
 	newVoiceRoom        VoiceRoomFactory
+	newSpaceRoom        SpaceRoomFactory
 	logger              *slog.Logger
 	gracePeriod         time.Duration
 	participantsTimeout time.Duration
@@ -496,6 +529,7 @@ type room struct {
 	nextPID       int
 	participants  map[string]*participant
 	voice         VoiceRoom
+	space         SpaceRoom
 }
 
 type participant struct {
@@ -523,6 +557,9 @@ func newRoom(h *hub, interviewID string) *room {
 	if h.newVoiceRoom != nil {
 		r.voice = h.newVoiceRoom(r.sendToParticipant)
 	}
+	if h.newSpaceRoom != nil {
+		r.space = h.newSpaceRoom(r.sendToParticipant)
+	}
 	return r
 }
 
@@ -546,6 +583,14 @@ func (r *room) handleVoiceMessage(ctx context.Context, memberID string, c conn, 
 		return
 	}
 	r.voice.Receive(ctx, p.pid, data)
+}
+
+func (r *room) handleSpaceMessage(ctx context.Context, memberID string, c conn, data []byte) {
+	p, ok := r.participants[memberID]
+	if !ok || p.conn != c || r.space == nil {
+		return
+	}
+	r.space.Receive(ctx, p.pid, data)
 }
 
 func (r *room) post(f func()) {
@@ -660,6 +705,9 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 	if reconnected && r.voice != nil {
 		r.voice.Reconnect(ctx, pid)
 	}
+	if r.space != nil {
+		r.space.Join(ctx, pid)
+	}
 }
 
 func (r *room) handleDisconnect(ctx context.Context, memberID string, c conn) {
@@ -696,6 +744,9 @@ func (r *room) handleGraceExpired(ctx context.Context, memberID string, gen int)
 	if r.voice != nil {
 		r.voice.Leave(ctx, p.pid)
 	}
+	if r.space != nil {
+		r.space.Leave(ctx, p.pid)
+	}
 	r.broadcastParticipants(ctx)
 	if len(r.participants) == 0 {
 		r.hub.removeIfEmpty(r)
@@ -710,6 +761,9 @@ func (r *room) handleLeave(ctx context.Context, memberID string, c conn) {
 	delete(r.participants, memberID)
 	if r.voice != nil {
 		r.voice.Leave(ctx, p.pid)
+	}
+	if r.space != nil {
+		r.space.Leave(ctx, p.pid)
 	}
 	c.close(closeNormal, "")
 	r.broadcastParticipants(ctx)
@@ -778,6 +832,9 @@ func (r *room) shutdown(ctx context.Context) {
 		}
 		if r.voice != nil {
 			r.voice.Leave(ctx, p.pid)
+		}
+		if r.space != nil {
+			r.space.Leave(ctx, p.pid)
 		}
 	}
 	clear(r.participants)

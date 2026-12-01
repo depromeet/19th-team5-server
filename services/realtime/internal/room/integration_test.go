@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/space"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media/pion"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/protocol"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/signaling"
@@ -384,5 +385,124 @@ func TestRoomAndVoiceOverWebSocket(t *testing.T) {
 	}
 	if err := c2.waitHearing(pid1, start); err != nil {
 		t.Fatalf("c2 waitHearing(%s): %v", pid1, err)
+	}
+}
+
+func TestSpaceSyncOverWebSocket(t *testing.T) {
+	ctx := t.Context()
+
+	roomSrv := room.NewServer(
+		mapVerifier{"t1": "m1", "t2": "m2"},
+		staticStore{
+			{MemberID: "m1", Nickname: "Alice", Role: room.RoleInterviewer, Avatar: "boy"},
+			{MemberID: "m2", Nickname: "Bob", Role: room.RoleInterviewee, Avatar: "girl"},
+		},
+		room.Options{
+			Logger: slog.New(slog.DiscardHandler),
+			NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
+				return space.NewRoom(send, slog.New(slog.DiscardHandler))
+			},
+		},
+	)
+	ts := httptest.NewServer(roomSrv)
+	t.Cleanup(func() {
+		// Best-effort server shutdown during test cleanup.
+		_ = roomSrv.Shutdown(context.WithoutCancel(ctx))
+		ts.Close()
+	})
+
+	wsURL := func(ticket string) string {
+		return "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws?ticket=" + ticket
+	}
+	dial := func(ticket string) *websocket.Conn {
+		t.Helper()
+		ws, resp, err := websocket.Dial(ctx, wsURL(ticket), nil)
+		if resp != nil && resp.Body != nil {
+			// Best-effort close of the upgrade response body.
+			_ = resp.Body.Close()
+		}
+		if err != nil {
+			t.Fatalf("dial %s: %v", ticket, err)
+		}
+		t.Cleanup(func() {
+			// Best-effort socket close during test cleanup.
+			_ = ws.CloseNow()
+		})
+		return ws
+	}
+	readType := func(ws *websocket.Conn, wantType string) jsontext.Value {
+		t.Helper()
+		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		for {
+			_, data, err := ws.Read(readCtx)
+			if err != nil {
+				t.Fatalf("read waiting for %s: %v", wantType, err)
+			}
+			var env struct {
+				Type    string         `json:"type"`
+				Payload jsontext.Value `json:"payload"`
+			}
+			if err := json.Unmarshal(data, &env); err != nil {
+				t.Fatalf("unmarshal %q: %v", data, err)
+			}
+			if env.Type == wantType {
+				return env.Payload
+			}
+		}
+	}
+
+	type spaceAvatar struct {
+		ParticipantID string  `json:"participantId"`
+		X             float64 `json:"x"`
+		Z             float64 `json:"z"`
+		YawRad        float64 `json:"yawRad"`
+		Pose          string  `json:"pose"`
+	}
+	type spaceState struct {
+		Avatars []spaceAvatar `json:"avatars"`
+	}
+
+	ws1 := dial("t1")
+	if err := ws1.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
+		t.Fatalf("ws1 room.join: %v", err)
+	}
+	var gotState spaceState
+	if err := json.Unmarshal(readType(ws1, "space.state"), &gotState); err != nil {
+		t.Fatalf("unmarshal ws1 space.state: %v", err)
+	}
+	if diff := cmp.Diff(spaceState{Avatars: []spaceAvatar{}}, gotState); diff != "" {
+		t.Fatalf("ws1 initial space.state diff (-want +got):\n%s", diff)
+	}
+
+	if err := ws1.Write(ctx, websocket.MessageText, []byte(`{"type":"space.move","payload":{"x":2.5,"z":-1,"yawRad":1.5,"pose":"STAND"}}`)); err != nil {
+		t.Fatalf("ws1 space.move: %v", err)
+	}
+
+	ws2 := dial("t2")
+	if err := ws2.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
+		t.Fatalf("ws2 room.join: %v", err)
+	}
+	gotState = spaceState{}
+	if err := json.Unmarshal(readType(ws2, "space.state"), &gotState); err != nil {
+		t.Fatalf("unmarshal ws2 space.state: %v", err)
+	}
+	wantState := spaceState{
+		Avatars: []spaceAvatar{{ParticipantID: "p1", X: 2.5, Z: -1, YawRad: 1.5, Pose: "STAND"}},
+	}
+	if diff := cmp.Diff(wantState, gotState); diff != "" {
+		t.Fatalf("ws2 space.state diff (-want +got):\n%s", diff)
+	}
+
+	if err := ws2.Write(ctx, websocket.MessageText, []byte(`{"type":"space.move","payload":{"x":-3,"z":4,"yawRad":0,"pose":"SIT"}}`)); err != nil {
+		t.Fatalf("ws2 space.move: %v", err)
+	}
+	var gotMoved spaceAvatar
+	if err := json.Unmarshal(readType(ws1, "space.moved"), &gotMoved); err != nil {
+		t.Fatalf("unmarshal ws1 space.moved: %v", err)
+	}
+	wantMoved := spaceAvatar{ParticipantID: "p2", X: -3, Z: 4, YawRad: 0, Pose: "SIT"}
+	if diff := cmp.Diff(wantMoved, gotMoved); diff != "" {
+		t.Errorf("ws1 space.moved diff (-want +got):\n%s", diff)
 	}
 }
