@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/space"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media/pion"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/signaling"
 )
@@ -69,6 +70,9 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 		OriginPatterns: originPatterns,
 		NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
 			return voiceSrv.NewRoom(send)
+		},
+		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
+			return space.NewRoom(send, logger)
 		},
 	})
 
