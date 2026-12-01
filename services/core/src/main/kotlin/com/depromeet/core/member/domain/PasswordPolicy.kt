@@ -1,4 +1,4 @@
-package com.depromeet.core.member
+package com.depromeet.core.member.domain
 
 /**
  * 비밀번호 규칙. 명세: 8~64자, 영문·숫자 포함.

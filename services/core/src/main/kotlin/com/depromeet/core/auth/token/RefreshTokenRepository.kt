@@ -34,6 +34,28 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, Long> {
         reason: RevokeReason,
         now: Instant,
     ): Int
+
+    /** 회원의 살아 있는 토큰을 모두 폐기한다. 이미 폐기된 행의 사유와 시각은 그대로 둔다 */
+    @Modifying
+    @Query(
+        """
+        update RefreshToken t set t.revokedAt = :now, t.revokeReason = :reason
+        where t.memberId = :memberId and t.revokedAt is null
+        """,
+    )
+    fun revokeAliveByMember(
+        memberId: Long,
+        reason: RevokeReason,
+        now: Instant,
+    ): Int
+
+    @Modifying
+    @Query("delete from RefreshToken t where t.memberId = :memberId")
+    fun deleteByMemberId(memberId: Long): Int
 }
 
-interface RefreshTokenFamilyRepository : JpaRepository<RefreshTokenFamily, UUID>
+interface RefreshTokenFamilyRepository : JpaRepository<RefreshTokenFamily, UUID> {
+    @Modifying
+    @Query("delete from RefreshTokenFamily f where f.memberId = :memberId")
+    fun deleteByMemberId(memberId: Long): Int
+}
