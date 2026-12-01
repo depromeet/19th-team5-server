@@ -282,6 +282,20 @@ class MemberApiTest {
         assertThat(row["email"]).isNull()
     }
 
+    @Test
+    fun `온보딩이 저장을 기다리는 사이 탈퇴하면 409가 아니라 401 INVALID_TOKEN`() {
+        val token = signupAndGetAccessToken()
+
+        val result =
+            whileRowLocked("UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL") {
+                onboard(token, onboardingBody()).andReturn()
+            }
+
+        assertThat(result.response.status).isEqualTo(401)
+        assertThat(result.response.contentAsString).contains("INVALID_TOKEN")
+        assertThat(jdbc.queryForObject("SELECT nickname FROM member", String::class.java)).isNull()
+    }
+
     // 로그인과 겹칠 때 (ADR-0027)
 
     @Test

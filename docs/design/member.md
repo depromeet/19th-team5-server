@@ -126,7 +126,7 @@ stateDiagram-v2
   - ZWJ, U+FE0F, 태그 문자(U+E0020~E007F), 키캡(U+20E3) 같은 이모지 조합 문자는 이모지로 시작하는 글자 안에서만 받는다. 「노」 뒤에 붙이면 보이지 않는 문자가 되므로 거절한다
 - 「랜덤으로 뽑기」는 프론트가 만든다. 서버는 받은 닉네임을 같은 규칙으로 검사할 뿐이다
 - 이미 온보딩한 회원이면 409 `ALREADY_ONBOARDED`. 값이 같아도 409다
-- 동시에 두 번 보내도 한 번만 저장한다. 저장은 `UPDATE member SET ... WHERE id = ? AND nickname IS NULL`이고, 바뀐 행이 0이면 409
+- 동시에 두 번 보내도 한 번만 저장한다. 저장은 `UPDATE member SET ... WHERE id = ? AND nickname IS NULL AND status <> 'WITHDRAWN'`이고, 바뀐 행이 0이면 다시 읽어 탈퇴면 401 `INVALID_TOKEN`, 아니면 409
 - 온보딩 전 회원이 다른 API(예약 등)를 쓸 수 있는지는 예약 설계에서 정한다 (예약 명세 논의 10)
 
 ### 내 정보
@@ -139,7 +139,8 @@ stateDiagram-v2
 
 - `PATCH /api/v1/members/me`는 `avatarId`만 받는다. `nickname`, `careerLevel`이 오면 400 `INVALID_REQUEST`
 - 온보딩 전이면 409 `NOT_ONBOARDED`. 프로필 세 값이 함께 있다는 제약을 지키기 위해서다
-- 저장은 `UPDATE member SET avatar_id = ?, updated_at = ? WHERE id = ? AND nickname IS NOT NULL AND status <> 'WITHDRAWN'`로 아바타 컬럼만 쓴다. 바뀐 행이 0이면 다시 읽어 탈퇴면 401, 온보딩 전이면 409
+- 저장은 `UPDATE member SET avatar_id = ?, updated_at = ? WHERE id = ? AND nickname IS NOT NULL AND status <> 'WITHDRAWN'`로 아바타 컬럼만 쓴다. 바뀐 행이 0이면 다시 읽어 탈퇴면 401, 아니면 409
+  - 다시 읽을 때는 온보딩돼 있을 수 있다. UPDATE와 다시 읽기 사이에 온보딩이 커밋된 경우다. 409를 주고, 다시 보내면 성공한다
   - 엔티티를 읽고 고쳐 저장하면 Hibernate가 모든 컬럼을 읽은 값으로 다시 쓴다. 읽은 뒤 쓰기 전에 비밀번호 변경이나 탈퇴가 커밋되면 옛 해시와 `ACTIVE`가 되돌아온다. 잠금 없이 이 경로를 없애려고 조건부 UPDATE를 쓴다 ([ADR-0026](../adr/0026-member-change-avatar-by-conditional-update.md))
 
 ### 비밀번호 변경
@@ -237,6 +238,7 @@ stateDiagram-v2
 | 종류 | 무엇을 보나 | 어떻게 | 파일 |
 | --- | --- | --- | --- |
 | 단위 | 닉네임 규칙 | 입력 문자열 → 통과/거절. DB 없이 돈다 | `member/domain/NicknamePolicyTest.kt` |
+| 단위 | DB 잠금으로 순서를 만들 수 없는 경합 | 저장소를 가짜로 바꿔 「UPDATE 0행 → 그 사이 커밋 → 다시 읽기」 순서를 만든다 | `member/service/MemberServiceRaceTest.kt` |
 | 스키마 | V2 제약 | JDBC로 제약을 어기는 행을 직접 넣어 실패하는지 본다 | `member/MemberSchemaTest.kt` |
 | API | 5개 API의 상태 코드, 응답, DB에 남은 행 | MockMvc로 회원가입 → 액세스 토큰 → 회원 API 순서로 부른다 | `member/MemberApiTest.kt` |
 | 동시성 | 온보딩 중복, 아바타 변경·로그인과 비밀번호 변경·탈퇴의 경합 | 스레드 여러 개를 한꺼번에 출발시킨다 / 다른 연결이 회원 행을 잠근 사이에 요청을 보낸다 | `member/MemberApiTest.kt` |
@@ -295,6 +297,10 @@ stateDiagram-v2
 **온보딩 중복**: 스레드 8개가 같은 토큰으로 온보딩을 동시에 보낸다(`CountDownLatch`로 한꺼번에 출발). 200이 정확히 1개, 나머지는 409, DB에는 200을 받은 요청의 값이 있다.
 
 **로그인과 비밀번호 변경·탈퇴** (ADR-0027): 같은 방법으로 회원 행을 잡은 채 로그인을 보낸다. 로그인은 비밀번호를 확인한 뒤 잠금에서 기다린다. 그 사이 해시를 바꾸거나 탈퇴 처리를 하고 커밋하면 로그인은 401 `INVALID_CREDENTIALS`이고, 살아 있는 리프레시 토큰·묶음 수가 늘지 않아야 한다. 옛 해시를 다시 저장하는 로그인(rehash)이 거절되지 않는 것은 `auth/AuthApiTest.kt`가 본다.
+
+**온보딩과 탈퇴**: 회원 행을 잡은 채 온보딩을 보낸다. 온보딩의 조건부 UPDATE가 잠금을 기다리는 사이 탈퇴 처리를 커밋하면 401 `INVALID_TOKEN`이고 닉네임은 NULL로 남아야 한다.
+
+**아바타 변경과 온보딩**: 아바타 UPDATE는 온보딩 전 행을 조건 불일치로 보고 잠금을 기다리지 않아, 잠금으로는 순서를 만들 수 없다. `MemberServiceRaceTest`가 「0행 → 다시 읽으니 온보딩됨」을 만들어 500이 아니라 409 `NOT_ONBOARDED`인지 본다.
 
 **아바타 변경과 비밀번호 변경·탈퇴**: 다른 연결이 회원 행을 `FOR UPDATE`로 잡은 채 아바타 변경을 보낸다. 요청이 잠금에서 기다리는 동안 그 연결이 `password_hash`를 바꾸거나 탈퇴 처리를 하고 커밋한다. 바꾼 해시가 남고 아바타만 바뀌어야 한다(200). 탈퇴면 401이고 `WITHDRAWN`이 그대로여야 한다.
 

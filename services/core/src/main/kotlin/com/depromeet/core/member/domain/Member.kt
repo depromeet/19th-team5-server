@@ -69,9 +69,6 @@ class Member(
     var updatedAt: Instant = now
         protected set
 
-    val isOnboarded: Boolean
-        get() = nickname != null
-
     fun changePasswordHash(
         passwordHash: String,
         now: Instant,

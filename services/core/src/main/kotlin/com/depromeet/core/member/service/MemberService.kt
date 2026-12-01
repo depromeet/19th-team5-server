@@ -122,13 +122,18 @@ class MemberService(
         if (!NicknamePolicy.isValid(nickname) || !Avatar.isValid(avatarId)) throw BusinessException(ErrorCode.INVALID_REQUEST)
         getActive(id)
         val updated = memberRepository.onboard(id, nickname, avatarId.toShort(), careerLevel, clock.instant())
-        if (updated == 0) throw BusinessException(ErrorCode.ALREADY_ONBOARDED)
+        if (updated == 0) {
+            // 0행은 이미 온보딩했거나, 위 확인 뒤에 탈퇴가 커밋된 경우다. 다시 읽어 탈퇴면 401로 가린다
+            getActive(id)
+            throw BusinessException(ErrorCode.ALREADY_ONBOARDED)
+        }
         return getActive(id)
     }
 
     /**
      * 온보딩 전에는 바꿀 수 없다. 프로필 세 값이 함께 있다는 제약(ck_member_profile)을 지키려고.
      * 조건부 UPDATE로 아바타 컬럼만 쓴다. 0행이면 탈퇴(401)인지 온보딩 전(409)인지 다시 읽어 가린다.
+     * 다시 읽을 때 온보딩돼 있을 수 있다. UPDATE와 다시 읽기 사이에 온보딩이 커밋된 경우라 409를 주고, 다시 보내면 성공한다.
      */
     fun changeAvatar(
         id: Long,
@@ -136,8 +141,7 @@ class MemberService(
     ): Member {
         if (!Avatar.isValid(avatarId)) throw BusinessException(ErrorCode.INVALID_REQUEST)
         if (memberRepository.changeAvatar(id, avatarId.toShort(), clock.instant()) == 0) {
-            val member = getActive(id)
-            check(!member.isOnboarded) { "온보딩한 회원의 아바타가 바뀌지 않았다: memberId=$id" }
+            getActive(id)
             throw BusinessException(ErrorCode.NOT_ONBOARDED)
         }
         return getActive(id)
