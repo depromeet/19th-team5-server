@@ -746,3 +746,122 @@ func TestRoomSetReady(t *testing.T) {
 		}
 	})
 }
+
+type fakeSpaceRoom struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (s *fakeSpaceRoom) record(e string) {
+	s.mu.Lock()
+	s.events = append(s.events, e)
+	s.mu.Unlock()
+}
+
+func (s *fakeSpaceRoom) Join(_ context.Context, pid string) {
+	s.record("join:" + pid)
+}
+
+func (s *fakeSpaceRoom) Receive(_ context.Context, pid string, data []byte) {
+	s.record("recv:" + pid + ":" + string(data))
+}
+
+func (s *fakeSpaceRoom) Leave(_ context.Context, pid string) {
+	s.record("leave:" + pid)
+}
+
+func (s *fakeSpaceRoom) snapshot() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.events))
+	copy(out, s.events)
+	return out
+}
+
+func TestSpaceRoutingAndLifecycle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := &fakeStore{members: []Member{
+			{MemberID: "m1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy"},
+			{MemberID: "m2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl"},
+			{MemberID: "m3", Nickname: "Carol", Role: RoleInterviewee, Avatar: "boy"},
+		}}
+		h := newHub(store, slog.New(slog.DiscardHandler))
+		var sr *fakeSpaceRoom
+		h.newSpaceRoom = func(_ func(ctx context.Context, participantID string, msg []byte)) SpaceRoom {
+			sr = &fakeSpaceRoom{}
+			return sr
+		}
+
+		moveMsg := `{"type":"space.move","payload":{"x":1,"z":2,"yawRad":0,"pose":"STAND"}}`
+
+		// Before join: space.move returns room.error not-joined.
+		c1 := &fakeConn{}
+		s1 := h.newSession("m1", c1)
+		s1.handleMessage(ctx, []byte(moveMsg))
+		wantNotJoined := mustMarshal(t, typeError, (&parseError{cause: causeNotJoined}).payload())
+		if diff := cmp.Diff([]string{wantNotJoined}, c1.messages()); diff != "" {
+			t.Errorf("pre-join space.move error diff (-want +got):\n%s", diff)
+		}
+
+		// Join p1, p2, p3 into the same room so the room stays alive across individual leaves.
+		s1.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+		c2 := &fakeConn{}
+		s2 := h.newSession("m2", c2)
+		s2.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+		c3 := &fakeConn{}
+		s3 := h.newSession("m3", c3)
+		s3.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+
+		// Joined p1 sends space.move -> Receive.
+		s1.handleMessage(ctx, []byte(moveMsg))
+		synctest.Wait()
+
+		// Disconnect (grace period) does not call Leave; reconnect within grace calls Join.
+		s1.disconnect(ctx)
+		synctest.Wait()
+		c1Reconn := &fakeConn{}
+		s1Reconn := h.newSession("m1", c1Reconn)
+		s1Reconn.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+
+		// 4009 replacement calls Join, and late space.move on replaced conn is ignored.
+		c1Repl := &fakeConn{}
+		s1Repl := h.newSession("m1", c1Repl)
+		s1Repl.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+		s1Reconn.handleMessage(ctx, []byte(moveMsg))
+		synctest.Wait()
+
+		// Explicit leave calls Leave.
+		s1Repl.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+		synctest.Wait()
+
+		// Grace expiry on p2 calls Leave.
+		s2.disconnect(ctx)
+		synctest.Wait()
+		time.Sleep(defaultGracePeriod)
+		synctest.Wait()
+
+		// Hub shutdown calls Leave for remaining p3.
+		h.shutdown(ctx)
+
+		wantEvents := []string{
+			"join:p1",
+			"join:p2",
+			"join:p3",
+			"recv:p1:" + moveMsg,
+			"join:p1",
+			"join:p1",
+			"leave:p1",
+			"leave:p2",
+			"leave:p3",
+		}
+		if diff := cmp.Diff(wantEvents, sr.snapshot()); diff != "" {
+			t.Errorf("space lifecycle events diff (-want +got):\n%s", diff)
+		}
+	})
+}
