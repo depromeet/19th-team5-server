@@ -1,4 +1,4 @@
-package com.depromeet.core.member
+package com.depromeet.core.member.domain
 
 enum class MemberStatus {
     ACTIVE,

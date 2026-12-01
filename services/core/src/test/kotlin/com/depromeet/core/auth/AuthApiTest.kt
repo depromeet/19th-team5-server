@@ -4,7 +4,7 @@ import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.token.RefreshTokenIssuer
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
-import com.depromeet.core.member.MemberService
+import com.depromeet.core.member.service.MemberService
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.BeforeEach
