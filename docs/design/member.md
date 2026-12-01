@@ -157,6 +157,7 @@ stateDiagram-v2
 - 해싱은 트랜잭션 밖에서 한다 (회원가입과 같은 이유). 트랜잭션 안에서 회원 행을 잠근 뒤, 해시가 확인에 쓴 값 그대로인지 본다. 그 사이 다른 요청이 비밀번호를 바꿨으면 400 `PASSWORD_MISMATCH`로 본다
 - 해시 저장과 리프레시 토큰 폐기는 한 트랜잭션이다. 비밀번호만 바뀌고 옛 기기가 남거나, 그 반대가 생기지 않게 한다
 - 다른 기기의 재발급과 몇 밀리초 안에 겹치면 그 기기의 새 토큰이 살아남을 수 있다. 막지 않는다 (아래 「알려진 한계: 재발급과 동시에 올 때」)
+- 다른 기기의 로그인과 겹치는 경합은 막는다. 로그인도 토큰 발급 트랜잭션에서 회원 행을 잠그고 확인한 해시를 다시 본다. 비밀번호를 확인하는 사이 변경이 커밋됐으면 그 로그인은 401 `INVALID_CREDENTIALS`이고, 로그인이 먼저 커밋했으면 그 토큰은 폐기 대상에 들어간다 ([ADR-0027](../adr/0027-auth-lock-member-before-login-issue.md))
 
 ### 탈퇴
 
@@ -238,7 +239,7 @@ stateDiagram-v2
 | 단위 | 닉네임 규칙 | 입력 문자열 → 통과/거절. DB 없이 돈다 | `member/domain/NicknamePolicyTest.kt` |
 | 스키마 | V2 제약 | JDBC로 제약을 어기는 행을 직접 넣어 실패하는지 본다 | `member/MemberSchemaTest.kt` |
 | API | 5개 API의 상태 코드, 응답, DB에 남은 행 | MockMvc로 회원가입 → 액세스 토큰 → 회원 API 순서로 부른다 | `member/MemberApiTest.kt` |
-| 동시성 | 온보딩 중복 | 스레드 여러 개를 한꺼번에 출발시킨다 | `member/MemberApiTest.kt` |
+| 동시성 | 온보딩 중복, 아바타 변경·로그인과 비밀번호 변경·탈퇴의 경합 | 스레드 여러 개를 한꺼번에 출발시킨다 / 다른 연결이 회원 행을 잠근 사이에 요청을 보낸다 | `member/MemberApiTest.kt` |
 
 실행: `services/core`에서 `./gradlew test` (Docker 필요). 회원만 돌릴 때는 `./gradlew test --tests 'com.depromeet.core.member.*'`.
 
@@ -293,6 +294,8 @@ stateDiagram-v2
 
 **온보딩 중복**: 스레드 8개가 같은 토큰으로 온보딩을 동시에 보낸다(`CountDownLatch`로 한꺼번에 출발). 200이 정확히 1개, 나머지는 409, DB에는 200을 받은 요청의 값이 있다.
 
+**로그인과 비밀번호 변경·탈퇴** (ADR-0027): 같은 방법으로 회원 행을 잡은 채 로그인을 보낸다. 로그인은 비밀번호를 확인한 뒤 잠금에서 기다린다. 그 사이 해시를 바꾸거나 탈퇴 처리를 하고 커밋하면 로그인은 401 `INVALID_CREDENTIALS`이고, 살아 있는 리프레시 토큰·묶음 수가 늘지 않아야 한다. 옛 해시를 다시 저장하는 로그인(rehash)이 거절되지 않는 것은 `auth/AuthApiTest.kt`가 본다.
+
 **아바타 변경과 비밀번호 변경·탈퇴**: 다른 연결이 회원 행을 `FOR UPDATE`로 잡은 채 아바타 변경을 보낸다. 요청이 잠금에서 기다리는 동안 그 연결이 `password_hash`를 바꾸거나 탈퇴 처리를 하고 커밋한다. 바꾼 해시가 남고 아바타만 바뀌어야 한다(200). 탈퇴면 401이고 `WITHDRAWN`이 그대로여야 한다.
 
 재발급과 비밀번호 변경·탈퇴의 경합은 막지 않으므로(「알려진 한계」) 테스트하지 않는다.
@@ -304,5 +307,6 @@ stateDiagram-v2
 - [ADR-0024: 탈퇴하면 회원 행은 남기고 개인정보를 즉시 지운다](../adr/0024-member-erase-personal-data-on-withdrawal.md)
 - [ADR-0025: 닉네임은 허용 목록으로 받고 보이는 글자로 센다](../adr/0025-member-nickname-allowlist-count-graphemes.md)
 - [ADR-0026: 아바타 변경은 조건부 UPDATE로 아바타 컬럼만 쓴다](../adr/0026-member-change-avatar-by-conditional-update.md)
+- [ADR-0027: 로그인은 토큰을 발급하기 전에 회원 행을 잠그고 해시를 다시 확인한다](../adr/0027-auth-lock-member-before-login-issue.md)
 - [ADR-0005: 로그아웃은 리프레시 토큰만 폐기한다](../adr/0005-auth-logout-without-blacklist.md)
 - [ADR-0012: 비밀번호 해시 앞에 알고리즘 이름표를 붙인다](../adr/0012-auth-prefix-password-hash.md)

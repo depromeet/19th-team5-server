@@ -14,7 +14,7 @@ import java.time.Instant
 interface MemberRepository : JpaRepository<Member, Long> {
     fun findByEmail(email: String): Member?
 
-    /** 비밀번호 변경·탈퇴끼리 겹칠 때 해시 확인용. 재발급은 회원 행을 잠그지 않는다 */
+    /** 비밀번호 변경·탈퇴·로그인 발급(ADR-0027)이 겹칠 때 해시 확인용. 재발급은 회원 행을 잠그지 않는다 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from Member m where m.id = :id")
     fun findByIdForUpdate(id: Long): Member?

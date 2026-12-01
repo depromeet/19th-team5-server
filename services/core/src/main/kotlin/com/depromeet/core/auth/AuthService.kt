@@ -43,10 +43,22 @@ class AuthService(
         password: String,
     ): AuthTokens = issue(memberService.signup(email, password))
 
+    /**
+     * 비밀번호 확인(느린 해싱)은 트랜잭션 밖에서 한다. 토큰 발급 트랜잭션에서 회원 행을 잠그고 확인한 해시를 다시 비교한다.
+     * 확인하는 사이 커밋된 비밀번호 변경·탈퇴가 이 로그인의 새 묶음을 놓치지 않게 하려고 (ADR-0027).
+     */
     fun login(
         email: String,
         password: String,
-    ): AuthTokens = issue(memberService.authenticate(email, password))
+    ): AuthTokens {
+        val (member, verifiedHash) = memberService.authenticate(email, password)
+        return checkNotNull(
+            transaction.execute {
+                memberService.lockForLogin(member.id!!, verifiedHash)
+                issue(member)
+            },
+        )
+    }
 
     /**
      * 리프레시 토큰 교체와 회원 확인을 한 트랜잭션에서 한다. 탈퇴 회원이면 예외로 교체도 롤백된다.

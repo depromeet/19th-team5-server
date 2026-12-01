@@ -282,6 +282,38 @@ class MemberApiTest {
         assertThat(row["email"]).isNull()
     }
 
+    // 로그인과 겹칠 때 (ADR-0027)
+
+    @Test
+    fun `로그인이 비밀번호를 확인하는 사이 비밀번호가 바뀌면 토큰을 발급하지 않는다`() {
+        signupAndGetAccessToken()
+        val aliveBefore = aliveRefreshTokens()
+
+        val result =
+            whileRowLocked("UPDATE member SET password_hash = 'changed-meanwhile'") {
+                loginStatus("abcd1234!").andReturn()
+            }
+
+        assertThat(result.response.status).isEqualTo(401)
+        assertThat(result.response.contentAsString).contains("INVALID_CREDENTIALS")
+        assertThat(aliveRefreshTokens()).isEqualTo(aliveBefore)
+    }
+
+    @Test
+    fun `로그인이 비밀번호를 확인하는 사이 탈퇴하면 묶음을 만들지 않는다`() {
+        signupAndGetAccessToken()
+        val familiesBefore = jdbc.queryForObject("SELECT count(*) FROM refresh_token_family", Int::class.java)
+
+        val result =
+            whileRowLocked("UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL") {
+                loginStatus("abcd1234!").andReturn()
+            }
+
+        assertThat(result.response.status).isEqualTo(401)
+        assertThat(result.response.contentAsString).contains("INVALID_CREDENTIALS")
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_token_family", Int::class.java)).isEqualTo(familiesBefore)
+    }
+
     // 탈퇴
 
     @Test
@@ -510,9 +542,13 @@ class MemberApiTest {
 
     private fun refreshCookie(setCookie: String): String = setCookie.substringAfter("refresh_token=").substringBefore(";")
 
+    private fun aliveRefreshTokens(): Int =
+        jdbc.queryForObject("SELECT count(*) FROM refresh_token WHERE revoked_at IS NULL", Int::class.java)!!
+
     /**
-     * 다른 연결이 회원 행을 잠근 채 요청을 보낸다. 요청은 행을 읽은 뒤 쓰기에서 기다린다.
-     * 그 사이 잠근 쪽이 [change]를 커밋하면 요청이 이어서 끝난다. 요청이 옛 값으로 덮어쓰는지 본다.
+     * 다른 연결이 회원 행을 잠근 채 요청을 보낸다. 요청은 행을 읽은 뒤 잠금(쓰기나 FOR UPDATE)에서 기다린다.
+     * 요청이 실제로 잠금을 기다리는 것을 확인한 뒤 잠근 쪽이 [change]를 커밋하고, 요청이 이어서 끝난다.
+     * 확인하지 않으면 느린 환경에서 요청이 행을 읽기 전에 [change]가 커밋돼, 경합 없이 통과할 수 있다.
      */
     private fun whileRowLocked(
         change: String,
@@ -524,7 +560,7 @@ class MemberApiTest {
             val pool = Executors.newSingleThreadExecutor()
             try {
                 val future = pool.submit(Callable { request() })
-                Thread.sleep(500)
+                awaitLockWaiter()
                 assertThat(future.isDone).describedAs("요청이 잠금에서 기다려야 경합이 재현된다").isFalse()
                 conn.createStatement().use { it.executeUpdate(change) }
                 conn.commit()
@@ -533,6 +569,15 @@ class MemberApiTest {
                 pool.shutdownNow()
             }
         }
+
+    /** 잠금을 기다리는 DB 연결이 생길 때까지 기다린다 (최대 10초) */
+    private fun awaitLockWaiter() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", Int::class.java)!! == 0) {
+            check(System.nanoTime() < deadline) { "요청이 10초 안에 잠금에 닿지 않았다" }
+            Thread.sleep(20)
+        }
+    }
 
     private fun changeAvatar(
         token: String,

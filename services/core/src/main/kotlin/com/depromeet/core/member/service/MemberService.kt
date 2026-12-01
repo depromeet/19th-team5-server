@@ -16,6 +16,12 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import java.time.Clock
 
+/** 로그인에서 비밀번호를 확인한 회원과, 그때 DB에 있던 해시 (ADR-0027) */
+data class Authenticated(
+    val member: Member,
+    val verifiedHash: String,
+)
+
 /**
  * 회원가입과 이메일·비밀번호 확인.
  * 해싱은 일부러 느린 계산(BCrypt cost 10, 약 0.1초)이라 트랜잭션 밖에서 한다. DB 연결을 붙잡지 않게 하려고.
@@ -47,13 +53,14 @@ class MemberService(
     }
 
     /**
-     * 이메일·비밀번호가 맞고 탈퇴하지 않은 회원을 돌려준다.
+     * 이메일·비밀번호가 맞고 탈퇴하지 않은 회원과, 지금 DB에 있는 것으로 확인한 해시를 돌려준다.
      * 없는 이메일, 틀린 비밀번호, 탈퇴 회원은 모두 같은 INVALID_CREDENTIALS다. 어느 쪽인지 알려 주지 않는다.
+     * 돌려준 해시는 토큰을 발급하기 전에 [lockForLogin]으로 다시 확인한다 (ADR-0027).
      */
     fun authenticate(
         email: String,
         rawPassword: String,
-    ): Member {
+    ): Authenticated {
         val member = memberRepository.findByEmail(Member.normalizeEmail(email))
         val matches = passwordMatches(member?.passwordHash, rawPassword)
 
@@ -61,15 +68,40 @@ class MemberService(
             throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
         }
         val hash = member.passwordHash!!
-        if (passwordEncoder.upgradeEncoding(hash)) {
-            // 알고리즘이나 cost가 바뀐 옛 해시는 원문을 아는 지금 다시 저장한다 (ADR-0012)
-            // 옮기기는 덤이다. 실패해도 로그인은 성공시키고 다음 로그인 때 다시 시도한다
-            runCatching {
-                val newHash = checkNotNull(passwordEncoder.encode(rawPassword))
-                memberRepository.updatePasswordHashIfUnchanged(member.id!!, hash, newHash, clock.instant())
-            }.onFailure { log.warn("비밀번호 해시 다시 저장 실패: memberId={}", member.id, it) }
+        val verifiedHash = if (passwordEncoder.upgradeEncoding(hash)) rehash(member.id!!, hash, rawPassword) else hash
+        return Authenticated(member, verifiedHash)
+    }
+
+    /**
+     * 알고리즘이나 cost가 바뀐 옛 해시는 원문을 아는 지금 다시 저장한다 (ADR-0012). DB에 남은 해시를 돌려준다.
+     * 옮기기는 덤이다. 실패해도 로그인은 성공시키고 다음 로그인 때 다시 시도한다.
+     * 그 사이 비밀번호가 바뀌어 0행이면 옛 해시를 돌려주고, [lockForLogin]이 바뀐 것을 보고 거절한다.
+     */
+    private fun rehash(
+        id: Long,
+        oldHash: String,
+        rawPassword: String,
+    ): String =
+        runCatching {
+            val newHash = checkNotNull(passwordEncoder.encode(rawPassword))
+            if (memberRepository.updatePasswordHashIfUnchanged(id, oldHash, newHash, clock.instant()) == 1) newHash else oldHash
+        }.getOrElse {
+            log.warn("비밀번호 해시 다시 저장 실패: memberId={}", id, it)
+            oldHash
         }
-        return member
+
+    /**
+     * 로그인 토큰 발급 직전. 회원 행을 잠그고 [authenticate]가 확인한 해시가 그대로인지 다시 본다 (ADR-0027).
+     * 그 사이 비밀번호가 바뀌었거나 탈퇴했으면 로그인 실패와 같은 401 INVALID_CREDENTIALS다. 호출하는 쪽의 트랜잭션 안에서 부른다.
+     */
+    fun lockForLogin(
+        id: Long,
+        verifiedHash: String,
+    ) {
+        val member = memberRepository.findByIdForUpdate(id)
+        if (member == null || member.status == MemberStatus.WITHDRAWN || member.passwordHash != verifiedHash) {
+            throw BusinessException(ErrorCode.INVALID_CREDENTIALS)
+        }
     }
 
     /** 탈퇴하지 않은 회원. 재발급 때 토큰 주인이 아직 쓸 수 있는 계정인지 본다 */
