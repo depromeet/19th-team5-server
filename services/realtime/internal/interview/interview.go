@@ -45,6 +45,7 @@ const defaultExpectedInterviewees = 2
 const (
 	typeSit          = "interview.sit"
 	typeAdvanceStage = "interview.advanceStage"
+	typeAskQuestion  = "interview.askQuestion"
 	typeState        = "interview.state"
 	typeError        = "interview.error"
 )
@@ -63,6 +64,7 @@ const (
 	causeRoleNotAllowed    = "role-not-allowed"
 	causeStageMismatch     = "stage-mismatch"
 	causeInvalidStage      = "invalid-stage"
+	causeInvalidTarget     = "invalid-target"
 )
 
 var errorMessages = map[string]string{
@@ -73,6 +75,7 @@ var errorMessages = map[string]string{
 	causeRoleNotAllowed:    "the participant's role cannot send this message; do not send it",
 	causeStageMismatch:     "the interview stage has changed; check the latest interview.state and send it again if still needed",
 	causeInvalidStage:      "the current interview stage does not allow this message; wait for a stage that allows it",
+	causeInvalidTarget:     "the target is not an interviewee in the room; check room.participants and choose another target",
 }
 
 // timeLayout is RFC 3339 in UTC with exactly three fractional digits, the
@@ -104,6 +107,14 @@ type statePayload struct {
 	StageDurations       stageDurations `json:"stageDurations"`
 	SeatedParticipantIDs []string       `json:"seatedParticipantIds"`
 	AutoSeated           bool           `json:"autoSeated"`
+	CurrentQuestion      question       `json:"currentQuestion,omitzero"`
+}
+
+type question struct {
+	TargetParticipantID      string `json:"targetParticipantId"`
+	InterviewerParticipantID string `json:"interviewerParticipantId"`
+	Text                     string `json:"text"`
+	AskTime                  string `json:"askTime"`
 }
 
 type errorPayload struct {
@@ -133,18 +144,32 @@ func (e *messageError) payload() errorPayload {
 	}
 }
 
-func parseExpectedStage(payload jsontext.Value) (string, *messageError) {
-	var p struct {
-		ExpectedStage string `json:"expectedStage"`
+// decodePayload unmarshals payload into v, leaving v unchanged when payload is
+// omitted.
+func decodePayload(payload jsontext.Value, v any) *messageError {
+	// A null payload unmarshals to the zero value, but an omitted one is empty
+	// input, which json.Unmarshal rejects.
+	if payload.Kind() == jsontext.KindInvalid {
+		return nil
 	}
-	if err := json.Unmarshal(payload, &p); err != nil {
+	if err := json.Unmarshal(payload, v); err != nil {
 		// The room has already rejected malformed JSON, so only a field of
 		// the wrong type is left.
 		field := "/payload"
 		if semantic, ok := errors.AsType[*json.SemanticError](err); ok {
 			field += string(semantic.JSONPointer)
 		}
-		return "", &messageError{reason: reasonInvalidMessage, cause: causeWrongFieldType, field: field}
+		return &messageError{reason: reasonInvalidMessage, cause: causeWrongFieldType, field: field}
+	}
+	return nil
+}
+
+func parseExpectedStage(payload jsontext.Value) (string, *messageError) {
+	var p struct {
+		ExpectedStage string `json:"expectedStage"`
+	}
+	if msgErr := decodePayload(payload, &p); msgErr != nil {
+		return "", msgErr
 	}
 	if p.ExpectedStage == "" {
 		return "", &messageError{reason: reasonInvalidMessage, cause: causeMissingField, field: "/payload/expectedStage"}
@@ -153,6 +178,25 @@ func parseExpectedStage(payload jsontext.Value) (string, *messageError) {
 		return "", &messageError{reason: reasonInvalidMessage, cause: causeInvalidFieldValue, field: "/payload/expectedStage"}
 	}
 	return p.ExpectedStage, nil
+}
+
+// parseQuestion returns the target participant ID and text of an
+// interview.askQuestion payload.
+func parseQuestion(payload jsontext.Value) (target, text string, msgErr *messageError) {
+	var p struct {
+		TargetParticipantID string `json:"targetParticipantId"`
+		Text                string `json:"text"`
+	}
+	if msgErr = decodePayload(payload, &p); msgErr != nil {
+		return "", "", msgErr
+	}
+	if p.TargetParticipantID == "" {
+		return "", "", &messageError{reason: reasonInvalidMessage, cause: causeMissingField, field: "/payload/targetParticipantId"}
+	}
+	if p.Text == "" {
+		return "", "", &messageError{reason: reasonInvalidMessage, cause: causeMissingField, field: "/payload/text"}
+	}
+	return p.TargetParticipantID, p.Text, nil
 }
 
 func formatTime(t time.Time) string {
@@ -202,6 +246,7 @@ type Room struct {
 	stageEnd   time.Time
 	seated     map[string]struct{}
 	autoSeated bool
+	question   question
 	timer      *time.Timer
 	timerGen   int
 }
@@ -310,6 +355,8 @@ func (r *Room) receive(ctx context.Context, participantID string, data []byte) {
 		msgErr = r.sit(ctx, participantID)
 	case typeAdvanceStage:
 		msgErr = r.advanceStage(ctx, participantID, env.Payload)
+	case typeAskQuestion:
+		msgErr = r.askQuestion(ctx, participantID, env.Payload)
 	default:
 		msgErr = &messageError{reason: reasonInvalidMessage, cause: causeUnknownType, field: "/type"}
 	}
@@ -346,11 +393,6 @@ func (r *Room) advanceStage(ctx context.Context, participantID string, payload j
 	if r.roles[participantID] != roleInterviewer {
 		return &messageError{reason: reasonPermissionDenied, cause: causeRoleNotAllowed}
 	}
-	// A null payload unmarshals to the zero value; only an omitted one needs
-	// replacing.
-	if payload.Kind() == jsontext.KindInvalid {
-		payload = jsontext.Value("{}")
-	}
 	expected, msgErr := parseExpectedStage(payload)
 	if msgErr != nil {
 		return msgErr
@@ -364,6 +406,32 @@ func (r *Room) advanceStage(ctx context.Context, participantID string, payload j
 		return &messageError{reason: reasonFailedPrecondition, cause: causeInvalidStage}
 	}
 	r.enter(ctx, nextStage[r.stage])
+	r.broadcastState(ctx)
+	return nil
+}
+
+func (r *Room) askQuestion(ctx context.Context, participantID string, payload jsontext.Value) *messageError {
+	if r.roles[participantID] != roleInterviewer {
+		return &messageError{reason: reasonPermissionDenied, cause: causeRoleNotAllowed}
+	}
+	target, text, msgErr := parseQuestion(payload)
+	if msgErr != nil {
+		return msgErr
+	}
+	switch r.stage {
+	case stageCommon, stageCustom, stageFree:
+	default:
+		return &messageError{reason: reasonFailedPrecondition, cause: causeInvalidStage}
+	}
+	if r.roles[target] != roleInterviewee {
+		return &messageError{reason: reasonFailedPrecondition, cause: causeInvalidTarget}
+	}
+	r.question = question{
+		TargetParticipantID:      target,
+		InterviewerParticipantID: participantID,
+		Text:                     text,
+		AskTime:                  formatTime(time.Now()),
+	}
 	r.broadcastState(ctx)
 	return nil
 }
@@ -391,13 +459,15 @@ func (r *Room) expire(ctx context.Context, gen int) {
 	r.broadcastState(ctx)
 }
 
-// enter moves to stage and replaces the stage timer.
+// enter moves to stage, clears the current question, and replaces the stage
+// timer.
 func (r *Room) enter(ctx context.Context, stage string) {
 	r.stopTimer()
 	now := time.Now()
 	r.stage = stage
 	r.stageStart = now
 	r.stageEnd = time.Time{}
+	r.question = question{}
 
 	var d time.Duration
 	switch stage {
@@ -449,6 +519,7 @@ func (r *Room) state() statePayload {
 		},
 		SeatedParticipantIDs: slices.Sorted(maps.Keys(r.seated)),
 		AutoSeated:           r.autoSeated,
+		CurrentQuestion:      r.question,
 	}
 	if !r.stageEnd.IsZero() {
 		p.StageEndTime = formatTime(r.stageEnd)
