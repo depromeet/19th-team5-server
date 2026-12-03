@@ -865,3 +865,190 @@ func TestSpaceRoutingAndLifecycle(t *testing.T) {
 		}
 	})
 }
+
+type fakeInterviewRoom struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (f *fakeInterviewRoom) record(e string) {
+	f.mu.Lock()
+	f.events = append(f.events, e)
+	f.mu.Unlock()
+}
+
+func (f *fakeInterviewRoom) Join(_ context.Context, pid, role string) {
+	f.record("join:" + pid + ":" + role)
+}
+
+func (f *fakeInterviewRoom) Receive(_ context.Context, pid string, data []byte) {
+	f.record("recv:" + pid + ":" + string(data))
+}
+
+func (f *fakeInterviewRoom) Leave(_ context.Context, pid string) {
+	f.record("leave:" + pid)
+}
+
+func (f *fakeInterviewRoom) Close() {
+	f.record("close")
+}
+
+func (f *fakeInterviewRoom) snapshot() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, len(f.events))
+	copy(out, f.events)
+	return out
+}
+
+// newInterviewHub returns a hub whose rooms record interview calls in the
+// fake that *ir points to.
+func newInterviewHub(store ParticipantStore, ir **fakeInterviewRoom) *hub {
+	h := newHub(store, slog.New(slog.DiscardHandler))
+	h.newInterviewRoom = func(_ func(ctx context.Context, participantID string, msg []byte)) InterviewRoom {
+		*ir = &fakeInterviewRoom{}
+		return *ir
+	}
+	return h
+}
+
+func TestInterviewRoutingAndLifecycle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := &fakeStore{members: []Member{
+			{MemberID: "m1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy"},
+			{MemberID: "m2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl"},
+			{MemberID: "m3", Nickname: "Carol", Role: RoleInterviewee, Avatar: "boy"},
+		}}
+		var ir *fakeInterviewRoom
+		h := newInterviewHub(store, &ir)
+		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+		sitMsg := `{"type":"interview.sit"}`
+
+		c1 := &fakeConn{}
+		s1 := h.newSession("m1", c1)
+		s1.handleMessage(ctx, []byte(sitMsg))
+		wantNotJoined := mustMarshal(t, typeError, (&parseError{cause: causeNotJoined}).payload())
+		if diff := cmp.Diff([]string{wantNotJoined}, c1.messages()); diff != "" {
+			t.Errorf("pre-join interview.sit error diff (-want +got):\n%s", diff)
+		}
+
+		s1.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		c2 := &fakeConn{}
+		s2 := h.newSession("m2", c2)
+		s2.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		c3 := &fakeConn{}
+		s3 := h.newSession("m3", c3)
+		s3.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+
+		s1.handleMessage(ctx, []byte(sitMsg))
+		synctest.Wait()
+
+		// 4009 replacement calls Join again; a message on the replaced
+		// connection is ignored.
+		s1Repl := h.newSession("m1", &fakeConn{})
+		s1Repl.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		s1.handleMessage(ctx, []byte(sitMsg))
+		synctest.Wait()
+
+		s1Repl.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+		synctest.Wait()
+
+		s2.disconnect(ctx)
+		synctest.Wait()
+		time.Sleep(defaultGracePeriod)
+		synctest.Wait()
+
+		h.shutdown(ctx)
+		synctest.Wait()
+
+		wantEvents := []string{
+			"join:p1:INTERVIEWER",
+			"join:p2:INTERVIEWEE",
+			"join:p3:INTERVIEWEE",
+			"recv:p1:" + sitMsg,
+			"join:p1:INTERVIEWER",
+			"leave:p1",
+			"leave:p2",
+			"close",
+		}
+		if diff := cmp.Diff(wantEvents, ir.snapshot()); diff != "" {
+			t.Errorf("interview lifecycle events diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestInterviewClosedOnlyWhenRoomRemoved(t *testing.T) {
+	joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+
+	t.Run("disconnect_queued_after_last_leave", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			var ir *fakeInterviewRoom
+			h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+			c1 := &fakeConn{}
+			s1 := h.newSession("m1", c1)
+			s1.handleMessage(ctx, joinMsg)
+			synctest.Wait()
+			r := h.rooms["i1"]
+
+			// The read loop's disconnect lands in the queue right behind the
+			// leave, so the room is not empty of work when the leave runs.
+			release := make(chan struct{})
+			r.post(func() { <-release })
+			s1.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+			s1.disconnect(ctx)
+			close(release)
+			synctest.Wait()
+
+			h.mu.Lock()
+			_, ok := h.rooms["i1"]
+			h.mu.Unlock()
+			if ok {
+				t.Error("room i1 still registered after its last participant left")
+			}
+			want := []string{"join:p1:INTERVIEWER", "leave:p1", "close"}
+			if diff := cmp.Diff(want, ir.snapshot()); diff != "" {
+				t.Errorf("interview events diff (-want +got):\n%s", diff)
+			}
+		})
+	})
+
+	t.Run("load_failure", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			var ir *fakeInterviewRoom
+			h := newInterviewHub(&fakeStore{err: ErrRoomNotOpen}, &ir)
+			h.newSession("m1", &fakeConn{}).handleMessage(ctx, joinMsg)
+			synctest.Wait()
+
+			if diff := cmp.Diff([]string{"close"}, ir.snapshot()); diff != "" {
+				t.Errorf("interview events diff (-want +got):\n%s", diff)
+			}
+		})
+	})
+}
+
+func TestRemoveIfEmptyKeepsRoomWithQueuedWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHub(&fakeStore{}, slog.New(slog.DiscardHandler))
+		r := newRoom(h, "i1")
+		h.rooms["i1"] = r
+
+		// Work posted between run seeing the queue empty and removeIfEmpty
+		// taking hub.mu keeps the room.
+		release := make(chan struct{})
+		r.post(func() { <-release })
+		r.post(func() {})
+		synctest.Wait()
+		if h.removeIfEmpty(r) {
+			t.Error("removeIfEmpty() = true with queued work, want false")
+		}
+		close(release)
+		synctest.Wait()
+	})
+}
