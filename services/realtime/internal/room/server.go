@@ -31,6 +31,9 @@ type Options struct {
 	// NewSpaceRoom creates a space room for each interview room. If nil,
 	// space.* messages are rejected as unknown-type.
 	NewSpaceRoom SpaceRoomFactory
+	// NewInterviewRoom creates an interview stage room for each interview
+	// room. If nil, interview.* messages are rejected as unknown-type.
+	NewInterviewRoom InterviewRoomFactory
 	// PingInterval is how often the server sends WebSocket pings. Defaults to 10s.
 	PingInterval time.Duration
 	// GracePeriod is how long a disconnected participant stays in RECONNECTING
@@ -61,6 +64,7 @@ func NewServer(verifier TicketVerifier, store ParticipantStore, opts Options) *S
 	h := newHub(store, logger)
 	h.newVoiceRoom = opts.NewVoiceRoom
 	h.newSpaceRoom = opts.NewSpaceRoom
+	h.newInterviewRoom = opts.NewInterviewRoom
 	if opts.GracePeriod > 0 {
 		h.gracePeriod = opts.GracePeriod
 	}

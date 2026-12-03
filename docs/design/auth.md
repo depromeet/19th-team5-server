@@ -1,6 +1,6 @@
 # 인증/인가 설계
 
-담당: 노을 | 최종 갱신: 2026-11-30
+담당: 노을 | 최종 갱신: 2026-12-02
 
 ## 개요
 
@@ -41,7 +41,7 @@ core만 토큰을 만들고(개인키 서명), realtime은 공개키로 혼자 �
   - `reservation`: 예약, 방 역할 저장, realtime에 참가자 목록 제공 (gRPC)
 - realtime (Go)
   - WebSocket 업그레이드 전에 티켓 검증
-  - 방 안 권한 판단 (면접 시작 때 받은 방 역할로)
+  - 방 안 권한 판단 (첫 `room.join`에서 받은 방 역할로)
   - v1은 음성(미디어)과 한 프로세스라 음성 시그널링도 이 인증을 그대로 쓴다
 - PostgreSQL: 회원, 리프레시 토큰(해시), 예약(방 역할)
 
@@ -204,6 +204,8 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 | --- | --- |
 | `4003 FORBIDDEN` | 참가자 목록에 없는 사람이 방에 들어오려 할 때 |
 
+인증과 관계없는 종료 코드는 [면접방 설계](room.md) "API"에 있다.
+
 - 강퇴 기능은 없다. 면접 중 탈퇴하면 이미 붙은 연결은 면접이 끝날 때까지 두고 감수한다. 리프레시 토큰이 전부 폐기돼 새 티켓을 받을 수 없으므로, 끊기면 다시 들어오지 못한다
 - 토큰 관련 종료 코드는 두지 않는다. 티켓 검증 실패는 업그레이드 전 HTTP 401로 끝나고, 연결 후에는 토큰이 만료돼도 끊지 않는다
 - 티켓이 URL에 실리므로 realtime 접근 로그에는 쿼리 문자열을 남기지 않는다
@@ -213,15 +215,15 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 
 ```
 1. 예약할 때 역할(면접관/면접자)이 reservation에 저장된다
-2. 면접 시작 → realtime → core: GetParticipants(interview_id) + 서비스 토큰(메타데이터)
+2. 메모리에 없는 방에 첫 `room.join` → realtime → core: GetParticipants(interview_id) + 서비스 토큰(메타데이터)
 3. core: 서비스 토큰 확인 → 방이 지금 조회할 수 있는 시간인지 확인 → 참가자 목록
-4. realtime: 메모리에 보관하고 면접이 끝날 때까지 방 안 권한 판단에 쓴다
+4. realtime: 메모리에 보관하고 방이 지워질 때까지 방 안 권한 판단에 쓴다
 ```
 
 | 상황 | gRPC 상태 |
 | --- | --- |
 | 서비스 토큰 없음·틀림 | `UNAUTHENTICATED` |
-| 방이 시작 전이거나 끝남 | `FAILED_PRECONDITION` |
+| 대기실 오픈 전이거나 면접이 끝남 | `FAILED_PRECONDITION` |
 
 - 서비스 토큰은 32바이트 랜덤 값. core는 일정 시간 비교(`MessageDigest.isEqual`)로 확인하고, 교체 중에는 새 토큰과 옛 토큰 두 개를 받는다
 - 화면·채팅·음성 메시지에는 회원 ID 대신 realtime이 입장 시 부여하는 방 참가자 ID(예: `p7`)를 쓴다
@@ -293,7 +295,7 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 **WebSocket** (브라우저 → realtime)
 
 - 연결: `/ws?ticket=티켓`
-- 연결 후 오류 종료 코드: `4003 FORBIDDEN`
+- 연결 후 오류 종료 코드: `4003 FORBIDDEN`. 나머지는 [면접방 설계](room.md) "API"
 
 ## 관련 결정
 
