@@ -4,7 +4,7 @@
 
 ## 개요
 
-누가 어떤 자원에 어떤 조건에서 무엇을 할 수 있는지를 `자원:행동` 단위의 표 하나로 정하고, core와 realtime이 이 표를 따르는 판단 함수 하나씩으로 확인한다 ([ADR-0032](../adr/0032-auth-check-permission-in-one-place.md)). 토큰 발급과 검증은 [인증/인가 설계](auth.md)가 다룬다.
+누가 어떤 자원에 어떤 조건에서 무엇을 할 수 있는지를 `자원:행동` 단위의 표 하나로 정하고, core와 realtime이 이 표를 따르는 판단 함수 하나씩으로 확인한다 ([ADR-0032](../adr/0032-authz-check-permission-in-one-place.md)). 토큰 발급과 검증은 [인증/인가 설계](auth.md)가 다룬다.
 
 입력으로 삼은 정책 (이 문서는 정책을 정하지 않고, 서버가 지킬 규칙으로만 옮긴다. IA와 최종 화면이 다르면 최종 화면을 따른다):
 
@@ -33,7 +33,7 @@
 
 - 면접권, 개설 요청 횟수, 정원, 노쇼 경고. 할 수 있는지가 아니라 몇 번·몇 명인지라서 [예약 설계](reservation.md)에서 다룬다
 - 신고 처리. 쌓아 두고 DB에서 직접 처리한다
-- 권한 엔진이나 관계 저장소. 기존 테이블을 조회한다 ([ADR-0032](../adr/0032-auth-check-permission-in-one-place.md))
+- 권한 엔진이나 관계 저장소. 기존 테이블을 조회한다 ([ADR-0032](../adr/0032-authz-check-permission-in-one-place.md))
 
 ## 서버별 역할
 
@@ -184,7 +184,7 @@ GET /api/v1/members/2/resume/files/1
 
 ### 라우트 검사
 
-권한을 정하지 않은 API가 생기면 테스트가 실패하게 한다. `SecurityConfig`의 `anyRequest`는 `authenticated`로 둔다 ([ADR-0033](../adr/0033-auth-test-every-route-has-permission.md)).
+권한을 정하지 않은 API가 생기면 테스트가 실패하게 한다. `SecurityConfig`의 `anyRequest`는 `authenticated`로 둔다 ([ADR-0033](../adr/0033-authz-test-every-route-has-permission.md)).
 
 - 테스트 안에 라우트마다 권한을 적은 목록을 둔다. 키는 `메서드 경로`, 값은 권한 이름이다. 로그인 없이 여는 경로는 `PUBLIC`으로 적는다
 
@@ -214,5 +214,5 @@ GET /api/v1/members/2/resume/files/1
 
 - [ADR-0006: 방 역할은 토큰에 넣지 않고 예약 데이터에서 받는다](../adr/0006-auth-room-role-from-reservation.md)
 - [ADR-0009: realtime → core gRPC는 공유 랜덤 토큰으로 인증한다](../adr/0009-auth-grpc-shared-token.md)
-- [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-auth-check-permission-in-one-place.md)
-- [ADR-0033: 권한을 정하지 않은 라우트는 테스트로 막는다](../adr/0033-auth-test-every-route-has-permission.md)
+- [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
+- [ADR-0033: 권한을 정하지 않은 라우트는 테스트로 막는다](../adr/0033-authz-test-every-route-has-permission.md)

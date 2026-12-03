@@ -4,7 +4,7 @@
 
 ## 상황
 
-[ADR-0032](0032-auth-check-permission-in-one-place.md)로 권한은 판단 함수 `check` 하나로 확인한다. 하지만 컨트롤러가 `check`를 부르지 않으면 그 API는 판단을 거치지 않는다.
+[ADR-0032](0032-authz-check-permission-in-one-place.md)로 권한은 판단 함수 `check` 하나로 확인한다. 하지만 컨트롤러가 `check`를 부르지 않으면 그 API는 판단을 거치지 않는다.
 
 지금 core의 `SecurityConfig`는 다음과 같다.
 

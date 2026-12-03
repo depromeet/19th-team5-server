@@ -269,7 +269,7 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 | 방 역할 | `reservation.role` | `INTERVIEWER`, `INTERVIEWEE` | realtime (방 안), core (방 밖) |
 
 - 권한 표, 판단 근거, 검사 위치는 [권한(인가) 설계](authz.md)에 둔다
-- 판단은 표 하나를 따르는 판단 함수 하나로 한다 ([ADR-0032](../adr/0032-auth-check-permission-in-one-place.md))
+- 판단은 표 하나를 따르는 판단 함수 하나로 한다 ([ADR-0032](../adr/0032-authz-check-permission-in-one-place.md))
 
 ## API
 
@@ -310,4 +310,4 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 - [ADR-0011: 게이트웨이 없이 core가 직접 요청 제한을 한다](../adr/0011-auth-no-gateway.md)
 - [ADR-0012: 비밀번호 해시 앞에 알고리즘 이름표를 붙인다](../adr/0012-auth-prefix-password-hash.md)
 - [ADR-0013: 비밀번호 해싱 동시 처리 제한은 측정한 뒤 넣는다](../adr/0013-auth-limit-hashing-concurrency.md)
-- [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-auth-check-permission-in-one-place.md)
+- [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
