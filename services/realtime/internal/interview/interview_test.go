@@ -133,14 +133,6 @@ func TestReceiveErrors(t *testing.T) {
 			field:  "/payload/expectedStage",
 		},
 		{
-			name:   "payload_omitted",
-			from:   "p1",
-			msg:    `{"type":"interview.advanceStage"}`,
-			reason: reasonInvalidMessage,
-			cause:  causeMissingField,
-			field:  "/payload/expectedStage",
-		},
-		{
 			name:   "case_sensitive_field",
 			from:   "p1",
 			msg:    `{"type":"interview.advanceStage","payload":{"ExpectedStage":"WAITING"}}`,
@@ -168,6 +160,46 @@ func TestReceiveErrors(t *testing.T) {
 			name:   "advance_in_waiting",
 			from:   "p1",
 			msg:    `{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`,
+			reason: reasonFailedPrecondition,
+			cause:  causeInvalidStage,
+			field:  "",
+		},
+		{
+			name:   "interviewee_asks",
+			from:   "p2",
+			msg:    `{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2","text":"q"}}`,
+			reason: reasonPermissionDenied,
+			cause:  causeRoleNotAllowed,
+			field:  "",
+		},
+		{
+			name:   "ask_payload_omitted",
+			from:   "p1",
+			msg:    `{"type":"interview.askQuestion"}`,
+			reason: reasonInvalidMessage,
+			cause:  causeMissingField,
+			field:  "/payload/targetParticipantId",
+		},
+		{
+			name:   "ask_text_missing",
+			from:   "p1",
+			msg:    `{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2"}}`,
+			reason: reasonInvalidMessage,
+			cause:  causeMissingField,
+			field:  "/payload/text",
+		},
+		{
+			name:   "ask_wrong_field_type",
+			from:   "p1",
+			msg:    `{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2","text":1}}`,
+			reason: reasonInvalidMessage,
+			cause:  causeWrongFieldType,
+			field:  "/payload/text",
+		},
+		{
+			name:   "ask_in_waiting",
+			from:   "p1",
+			msg:    `{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2","text":"q"}}`,
 			reason: reasonFailedPrecondition,
 			cause:  causeInvalidStage,
 			field:  "",
@@ -421,6 +453,59 @@ func TestSeatingAndAdvanceStage(t *testing.T) {
 		synctest.Wait()
 		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
 			t.Errorf("no timer after FINISHED: sent messages diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestAskQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		r, f := newTestRoom(0)
+		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p2", roleInterviewee)
+		r.Join(ctx, "p3", roleInterviewee)
+		r.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
+		r.Receive(ctx, "p3", []byte(`{"type":"interview.sit"}`))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		f.take()
+
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.askQuestion","payload":{"targetParticipantId":"p1","text":"q"}}`))
+		synctest.Wait()
+		if diff := cmp.Diff(to(wantError(t, reasonFailedPrecondition, causeInvalidTarget, ""), "p1"), f.take(), sentCmp); diff != "" {
+			t.Errorf("ask an interviewer: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2","text":"자기소개를 해 주세요"}}`))
+		synctest.Wait()
+		asked := wantState(t, statePayload{
+			Stage:                stageCommon,
+			ServerTime:           at("00:00:01"),
+			StageStartTime:       at("00:00:00"),
+			StageEndTime:         at("00:05:00"),
+			SeatedParticipantIDs: []string{"p1", "p2", "p3"},
+			CurrentQuestion: question{
+				TargetParticipantID:      "p2",
+				InterviewerParticipantID: "p1",
+				Text:                     "자기소개를 해 주세요",
+				AskTime:                  at("00:00:01"),
+			},
+		})
+		if diff := cmp.Diff(to(asked, "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
+			t.Errorf("ask an interviewee: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"COMMON"}}`))
+		synctest.Wait()
+		custom := wantState(t, statePayload{
+			Stage:                stageCustom,
+			ServerTime:           at("00:00:01"),
+			StageStartTime:       at("00:00:01"),
+			StageEndTime:         at("00:05:01"),
+			SeatedParticipantIDs: []string{"p1", "p2", "p3"},
+		})
+		if diff := cmp.Diff(to(custom, "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
+			t.Errorf("advance clears the question: sent messages diff (-want +got):\n%s", diff)
 		}
 	})
 }
