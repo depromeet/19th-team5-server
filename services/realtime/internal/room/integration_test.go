@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/space"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media/pion"
@@ -300,6 +301,48 @@ func (c *wsVoiceClient) close() {
 	c.wg.Wait()
 }
 
+func dialWS(ctx context.Context, t *testing.T, baseURL, ticket string) *websocket.Conn {
+	t.Helper()
+	wsURL := "ws" + strings.TrimPrefix(baseURL, "http") + "/ws?ticket=" + ticket
+	ws, resp, err := websocket.Dial(ctx, wsURL, nil)
+	if resp != nil && resp.Body != nil {
+		// Best-effort close of the upgrade response body.
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatalf("dial %s: %v", ticket, err)
+	}
+	t.Cleanup(func() {
+		// Best-effort socket close during test cleanup.
+		_ = ws.CloseNow()
+	})
+	return ws
+}
+
+// readType reads from ws until a message of wantType arrives and returns its
+// payload.
+func readType(ctx context.Context, t *testing.T, ws *websocket.Conn, wantType string) jsontext.Value {
+	t.Helper()
+	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		_, data, err := ws.Read(readCtx)
+		if err != nil {
+			t.Fatalf("read waiting for %s: %v", wantType, err)
+		}
+		var env struct {
+			Type    string         `json:"type"`
+			Payload jsontext.Value `json:"payload"`
+		}
+		if err := json.Unmarshal(data, &env); err != nil {
+			t.Fatalf("unmarshal %q: %v", data, err)
+		}
+		if env.Type == wantType {
+			return env.Payload
+		}
+	}
+}
+
 func TestRoomAndVoiceOverWebSocket(t *testing.T) {
 	ctx := t.Context()
 
@@ -411,47 +454,6 @@ func TestSpaceSyncOverWebSocket(t *testing.T) {
 		ts.Close()
 	})
 
-	wsURL := func(ticket string) string {
-		return "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws?ticket=" + ticket
-	}
-	dial := func(ticket string) *websocket.Conn {
-		t.Helper()
-		ws, resp, err := websocket.Dial(ctx, wsURL(ticket), nil)
-		if resp != nil && resp.Body != nil {
-			// Best-effort close of the upgrade response body.
-			_ = resp.Body.Close()
-		}
-		if err != nil {
-			t.Fatalf("dial %s: %v", ticket, err)
-		}
-		t.Cleanup(func() {
-			// Best-effort socket close during test cleanup.
-			_ = ws.CloseNow()
-		})
-		return ws
-	}
-	readType := func(ws *websocket.Conn, wantType string) jsontext.Value {
-		t.Helper()
-		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		for {
-			_, data, err := ws.Read(readCtx)
-			if err != nil {
-				t.Fatalf("read waiting for %s: %v", wantType, err)
-			}
-			var env struct {
-				Type    string         `json:"type"`
-				Payload jsontext.Value `json:"payload"`
-			}
-			if err := json.Unmarshal(data, &env); err != nil {
-				t.Fatalf("unmarshal %q: %v", data, err)
-			}
-			if env.Type == wantType {
-				return env.Payload
-			}
-		}
-	}
-
 	type spaceAvatar struct {
 		ParticipantID string  `json:"participantId"`
 		X             float64 `json:"x"`
@@ -463,12 +465,12 @@ func TestSpaceSyncOverWebSocket(t *testing.T) {
 		Avatars []spaceAvatar `json:"avatars"`
 	}
 
-	ws1 := dial("t1")
+	ws1 := dialWS(ctx, t, ts.URL, "t1")
 	if err := ws1.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
 		t.Fatalf("ws1 room.join: %v", err)
 	}
 	var gotState spaceState
-	if err := json.Unmarshal(readType(ws1, "space.state"), &gotState); err != nil {
+	if err := json.Unmarshal(readType(ctx, t, ws1, "space.state"), &gotState); err != nil {
 		t.Fatalf("unmarshal ws1 space.state: %v", err)
 	}
 	if diff := cmp.Diff(spaceState{Avatars: []spaceAvatar{}}, gotState); diff != "" {
@@ -479,12 +481,12 @@ func TestSpaceSyncOverWebSocket(t *testing.T) {
 		t.Fatalf("ws1 space.move: %v", err)
 	}
 
-	ws2 := dial("t2")
+	ws2 := dialWS(ctx, t, ts.URL, "t2")
 	if err := ws2.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
 		t.Fatalf("ws2 room.join: %v", err)
 	}
 	gotState = spaceState{}
-	if err := json.Unmarshal(readType(ws2, "space.state"), &gotState); err != nil {
+	if err := json.Unmarshal(readType(ctx, t, ws2, "space.state"), &gotState); err != nil {
 		t.Fatalf("unmarshal ws2 space.state: %v", err)
 	}
 	wantState := spaceState{
@@ -498,11 +500,88 @@ func TestSpaceSyncOverWebSocket(t *testing.T) {
 		t.Fatalf("ws2 space.move: %v", err)
 	}
 	var gotMoved spaceAvatar
-	if err := json.Unmarshal(readType(ws1, "space.moved"), &gotMoved); err != nil {
+	if err := json.Unmarshal(readType(ctx, t, ws1, "space.moved"), &gotMoved); err != nil {
 		t.Fatalf("unmarshal ws1 space.moved: %v", err)
 	}
 	wantMoved := spaceAvatar{ParticipantID: "p2", X: -3, Z: 4, YawRad: 0, Pose: "SIT"}
 	if diff := cmp.Diff(wantMoved, gotMoved); diff != "" {
 		t.Errorf("ws1 space.moved diff (-want +got):\n%s", diff)
 	}
+}
+
+func TestInterviewStageOverWebSocket(t *testing.T) {
+	ctx := t.Context()
+
+	roomSrv := room.NewServer(
+		mapVerifier{"t1": "m1", "t2": "m2"},
+		staticStore{
+			{MemberID: "m1", Nickname: "Alice", Role: room.RoleInterviewer, Avatar: "boy"},
+			{MemberID: "m2", Nickname: "Bob", Role: room.RoleInterviewee, Avatar: "girl"},
+		},
+		room.Options{
+			Logger: slog.New(slog.DiscardHandler),
+			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.InterviewRoom {
+				return interview.NewRoom(send, interview.Options{
+					Schedule: interview.Schedule{
+						StartTime:       time.Now(),
+						SeatingDuration: time.Minute,
+						CommonDuration:  time.Hour,
+						CustomDuration:  time.Hour,
+						FreeDuration:    time.Hour,
+					},
+					ExpectedInterviewees: 1,
+					Logger:               slog.New(slog.DiscardHandler),
+				})
+			},
+		},
+	)
+	ts := httptest.NewServer(roomSrv)
+	t.Cleanup(func() {
+		// Best-effort server shutdown during test cleanup.
+		_ = roomSrv.Shutdown(context.WithoutCancel(ctx))
+		ts.Close()
+	})
+
+	type interviewState struct {
+		Stage                string   `json:"stage"`
+		SeatedParticipantIDs []string `json:"seatedParticipantIds"`
+		AutoSeated           bool     `json:"autoSeated"`
+	}
+	readState := func(ws *websocket.Conn) interviewState {
+		t.Helper()
+		var got interviewState
+		if err := json.Unmarshal(readType(ctx, t, ws, "interview.state"), &got); err != nil {
+			t.Fatalf("unmarshal interview.state: %v", err)
+		}
+		return got
+	}
+	write := func(ws *websocket.Conn, msg string) {
+		t.Helper()
+		if err := ws.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
+			t.Fatalf("write %s: %v", msg, err)
+		}
+	}
+	joinMsg := `{"type":"room.join","payload":{"interviewId":"i1"}}`
+
+	ws1 := dialWS(ctx, t, ts.URL, "t1")
+	write(ws1, joinMsg)
+	if diff := cmp.Diff(interviewState{Stage: "SEATING", SeatedParticipantIDs: []string{"p1"}}, readState(ws1)); diff != "" {
+		t.Errorf("ws1 interview.state diff (-want +got):\n%s", diff)
+	}
+
+	ws2 := dialWS(ctx, t, ts.URL, "t2")
+	write(ws2, joinMsg)
+	if diff := cmp.Diff(interviewState{Stage: "SEATING", SeatedParticipantIDs: []string{"p1"}}, readState(ws2)); diff != "" {
+		t.Fatalf("ws2 interview.state diff (-want +got):\n%s", diff)
+	}
+
+	write(ws2, `{"type":"interview.sit"}`)
+	common := interviewState{Stage: "COMMON", SeatedParticipantIDs: []string{"p1", "p2"}}
+	if diff := cmp.Diff(common, readState(ws1)); diff != "" {
+		t.Errorf("ws1 interview.state diff (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(common, readState(ws2)); diff != "" {
+		t.Errorf("ws2 interview.state diff (-want +got):\n%s", diff)
+	}
+
 }

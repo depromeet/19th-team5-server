@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/space"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media/pion"
@@ -24,6 +25,10 @@ import (
 
 //go:embed index.html
 var indexPage []byte
+
+// devStartDelay is how long after a room is created its interview starts, so
+// WAITING can be tried locally before core supplies real timetables.
+const devStartDelay = 30 * time.Second
 
 func main() {
 	httpAddr := flag.String("http", "127.0.0.1:8080", "HTTP listen address")
@@ -73,6 +78,18 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 		},
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
 			return space.NewRoom(send, logger)
+		},
+		NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.InterviewRoom {
+			return interview.NewRoom(send, interview.Options{
+				Schedule: interview.Schedule{
+					StartTime:       time.Now().Add(devStartDelay),
+					SeatingDuration: time.Minute,
+					CommonDuration:  5 * time.Minute,
+					CustomDuration:  5 * time.Minute,
+					FreeDuration:    5 * time.Minute,
+				},
+				Logger: logger,
+			})
 		},
 	})
 

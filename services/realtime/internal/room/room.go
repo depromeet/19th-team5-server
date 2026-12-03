@@ -81,6 +81,25 @@ type SpaceRoom interface {
 // delivers a serialized space.* message to participantID without blocking.
 type SpaceRoomFactory func(send func(ctx context.Context, participantID string, msg []byte)) SpaceRoom
 
+// InterviewRoom runs the interview stage of one interview room.
+type InterviewRoom interface {
+	// Join registers participantID with role and sends the current stage
+	// snapshot without blocking.
+	Join(ctx context.Context, participantID, role string)
+	// Receive handles a serialized interview.* message from participantID without blocking.
+	Receive(ctx context.Context, participantID string, data []byte)
+	// Leave removes participantID from the interview stage without blocking.
+	Leave(ctx context.Context, participantID string)
+	// Close stops the interview stage timers without blocking when the
+	// interview room is removed.
+	Close()
+}
+
+// InterviewRoomFactory creates an [InterviewRoom] for a new interview room.
+// send delivers a serialized interview.* message to participantID without
+// blocking.
+type InterviewRoomFactory func(send func(ctx context.Context, participantID string, msg []byte)) InterviewRoom
+
 const (
 	defaultGracePeriod         = 30 * time.Second
 	defaultParticipantsTimeout = 5 * time.Second
@@ -293,6 +312,10 @@ func (s *session) handleMessage(ctx context.Context, data []byte) {
 			s.handleSpace(ctx, data)
 			return
 		}
+		if strings.HasPrefix(typ, "interview.") && s.hub.newInterviewRoom != nil {
+			s.handleInterview(ctx, data)
+			return
+		}
 		s.sendError(&parseError{cause: causeUnknownType, field: "/type"})
 	}
 }
@@ -323,6 +346,20 @@ func (s *session) handleSpace(ctx context.Context, data []byte) {
 
 	spaceCtx := context.WithoutCancel(ctx)
 	r.post(func() { r.handleSpaceMessage(spaceCtx, s.memberID, s.conn, data) })
+}
+
+func (s *session) handleInterview(ctx context.Context, data []byte) {
+	s.mu.Lock()
+	if s.state != sessionJoined {
+		s.mu.Unlock()
+		s.sendError(&parseError{cause: causeNotJoined})
+		return
+	}
+	r := s.room
+	s.mu.Unlock()
+
+	interviewCtx := context.WithoutCancel(ctx)
+	r.post(func() { r.handleInterviewMessage(interviewCtx, s.memberID, s.conn, data) })
 }
 
 func (s *session) handleJoin(ctx context.Context, payload jsontext.Value) {
@@ -414,6 +451,7 @@ type hub struct {
 	store               ParticipantStore
 	newVoiceRoom        VoiceRoomFactory
 	newSpaceRoom        SpaceRoomFactory
+	newInterviewRoom    InterviewRoomFactory
 	logger              *slog.Logger
 	gracePeriod         time.Duration
 	participantsTimeout time.Duration
@@ -469,21 +507,23 @@ func (h *hub) removeRoom(r *room) {
 	h.mu.Unlock()
 }
 
-// removeIfEmpty deletes r from h.rooms if r has no pending work in its queue
-// and is still empty.
-func (h *hub) removeIfEmpty(r *room) {
+// removeIfEmpty deletes r from h.rooms if r is still registered and has no
+// pending work in its queue. It reports whether r was deleted. The caller must
+// have seen r empty on the room goroutine.
+func (h *hub) removeIfEmpty(r *room) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.rooms[r.interviewID] != r {
-		return
+		return false
 	}
 	r.mu.Lock()
 	hasWork := len(r.queue) > 0
 	r.mu.Unlock()
 	if hasWork {
-		return
+		return false
 	}
 	delete(h.rooms, r.interviewID)
+	return true
 }
 
 // shutdown cancels all grace timers and clears active rooms when the server
@@ -530,6 +570,7 @@ type room struct {
 	participants  map[string]*participant
 	voice         VoiceRoom
 	space         SpaceRoom
+	interview     InterviewRoom
 }
 
 type participant struct {
@@ -559,6 +600,9 @@ func newRoom(h *hub, interviewID string) *room {
 	}
 	if h.newSpaceRoom != nil {
 		r.space = h.newSpaceRoom(r.sendToParticipant)
+	}
+	if h.newInterviewRoom != nil {
+		r.interview = h.newInterviewRoom(r.sendToParticipant)
 	}
 	return r
 }
@@ -593,6 +637,14 @@ func (r *room) handleSpaceMessage(ctx context.Context, memberID string, c conn, 
 	r.space.Receive(ctx, p.pid, data)
 }
 
+func (r *room) handleInterviewMessage(ctx context.Context, memberID string, c conn, data []byte) {
+	p, ok := r.participants[memberID]
+	if !ok || p.conn != c {
+		return
+	}
+	r.interview.Receive(ctx, p.pid, data)
+}
+
 func (r *room) post(f func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -603,14 +655,27 @@ func (r *room) post(f func()) {
 	}
 }
 
+// run processes the queue until it is empty. When the queue drains with no
+// participants left, run removes the room from the hub, which keeps it if new
+// work arrived in the meantime.
 func (r *room) run() {
 	for {
 		r.mu.Lock()
 		if len(r.queue) == 0 {
-			r.queue = nil
-			r.busy = false
-			r.mu.Unlock()
-			return
+			if !r.loading && len(r.participants) == 0 {
+				// removeIfEmpty takes hub.mu, which comes before room.mu.
+				r.mu.Unlock()
+				if r.hub.removeIfEmpty(r) && r.interview != nil {
+					r.interview.Close()
+				}
+				r.mu.Lock()
+			}
+			if len(r.queue) == 0 {
+				r.queue = nil
+				r.busy = false
+				r.mu.Unlock()
+				return
+			}
 		}
 		f := r.queue[0]
 		r.queue[0] = nil
@@ -645,6 +710,9 @@ func (r *room) handleParticipantsLoaded(ctx context.Context, members []Member, e
 		r.loadErrCode = code
 		r.loadErrReason = reason
 		r.hub.removeRoom(r)
+		if r.interview != nil {
+			r.interview.Close()
+		}
 		r.logger.WarnContext(ctx, "load participants failed", "err", err)
 		for _, s := range pending {
 			s.conn.close(code, reason)
@@ -657,9 +725,6 @@ func (r *room) handleParticipantsLoaded(ctx context.Context, members []Member, e
 	}
 	for _, s := range pending {
 		r.applyJoin(ctx, s)
-	}
-	if len(r.participants) == 0 {
-		r.hub.removeIfEmpty(r)
 	}
 }
 
@@ -708,6 +773,9 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 	if r.space != nil {
 		r.space.Join(ctx, pid)
 	}
+	if r.interview != nil {
+		r.interview.Join(ctx, pid, string(member.Role))
+	}
 }
 
 func (r *room) handleDisconnect(ctx context.Context, memberID string, c conn) {
@@ -747,10 +815,10 @@ func (r *room) handleGraceExpired(ctx context.Context, memberID string, gen int)
 	if r.space != nil {
 		r.space.Leave(ctx, p.pid)
 	}
-	r.broadcastParticipants(ctx)
-	if len(r.participants) == 0 {
-		r.hub.removeIfEmpty(r)
+	if r.interview != nil {
+		r.interview.Leave(ctx, p.pid)
 	}
+	r.broadcastParticipants(ctx)
 }
 
 func (r *room) handleLeave(ctx context.Context, memberID string, c conn) {
@@ -765,11 +833,11 @@ func (r *room) handleLeave(ctx context.Context, memberID string, c conn) {
 	if r.space != nil {
 		r.space.Leave(ctx, p.pid)
 	}
+	if r.interview != nil {
+		r.interview.Leave(ctx, p.pid)
+	}
 	c.close(closeNormal, "")
 	r.broadcastParticipants(ctx)
-	if len(r.participants) == 0 {
-		r.hub.removeIfEmpty(r)
-	}
 }
 
 func (r *room) handleSetReady(ctx context.Context, memberID string, c conn, ready bool) {
@@ -838,4 +906,7 @@ func (r *room) shutdown(ctx context.Context) {
 		}
 	}
 	clear(r.participants)
+	if r.interview != nil {
+		r.interview.Close()
+	}
 }

@@ -1,0 +1,443 @@
+package interview
+
+import (
+	"context"
+	"encoding/json/v2"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+type sentMessage struct {
+	participantID string
+	raw           string
+}
+
+type fakeSender struct {
+	mu   sync.Mutex
+	sent []sentMessage
+}
+
+func (f *fakeSender) send(_ context.Context, participantID string, msg []byte) {
+	f.mu.Lock()
+	f.sent = append(f.sent, sentMessage{participantID: participantID, raw: string(msg)})
+	f.mu.Unlock()
+}
+
+func (f *fakeSender) take() []sentMessage {
+	f.mu.Lock()
+	out := f.sent
+	f.sent = nil
+	f.mu.Unlock()
+	return out
+}
+
+var testDurations = stageDurations{
+	SeatingDurationSeconds: 60,
+	CommonDurationSeconds:  300,
+	CustomDurationSeconds:  300,
+	FreeDurationSeconds:    300,
+}
+
+// newTestRoom creates a Room whose SEATING starts startIn after now. Call it
+// inside a synctest bubble, where now is 2000-01-01T00:00:00Z.
+func newTestRoom(startIn time.Duration) (*Room, *fakeSender) {
+	f := &fakeSender{}
+	r := NewRoom(f.send, Options{Schedule: Schedule{
+		StartTime:       time.Now().Add(startIn),
+		SeatingDuration: 60 * time.Second,
+		CommonDuration:  300 * time.Second,
+		CustomDuration:  300 * time.Second,
+		FreeDuration:    300 * time.Second,
+	}})
+	return r, f
+}
+
+// at returns the wire form of 2000-01-01 at clock (hh:mm:ss) in UTC.
+func at(clock string) string {
+	return "2000-01-01T" + clock + ".000Z"
+}
+
+func mustMarshal(t *testing.T, typ string, payload any) string {
+	t.Helper()
+	data, err := json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
+	if err != nil {
+		t.Fatalf("json.Marshal(%q) failed: %v", typ, err)
+	}
+	return string(data)
+}
+
+func wantState(t *testing.T, p statePayload) string {
+	t.Helper()
+	p.StageDurations = testDurations
+	return mustMarshal(t, typeState, p)
+}
+
+func wantError(t *testing.T, reason, cause, field string) string {
+	t.Helper()
+	return mustMarshal(t, typeError, (&messageError{reason: reason, cause: cause, field: field}).payload())
+}
+
+func to(raw string, pids ...string) []sentMessage {
+	out := make([]sentMessage, 0, len(pids))
+	for _, pid := range pids {
+		out = append(out, sentMessage{participantID: pid, raw: raw})
+	}
+	return out
+}
+
+var sentCmp = cmp.AllowUnexported(sentMessage{})
+
+func TestReceiveErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		from   string
+		msg    string
+		reason string
+		cause  string
+		field  string
+	}{
+		{
+			name:   "server_only_type",
+			from:   "p1",
+			msg:    `{"type":"interview.state"}`,
+			reason: reasonInvalidMessage,
+			cause:  causeUnknownType,
+			field:  "/type",
+		},
+		{
+			name:   "interviewer_sits",
+			from:   "p1",
+			msg:    `{"type":"interview.sit"}`,
+			reason: reasonPermissionDenied,
+			cause:  causeRoleNotAllowed,
+			field:  "",
+		},
+		{
+			name:   "interviewee_advances_with_bad_payload",
+			from:   "p2",
+			msg:    `{"type":"interview.advanceStage","payload":{"expectedStage":1}}`,
+			reason: reasonPermissionDenied,
+			cause:  causeRoleNotAllowed,
+			field:  "",
+		},
+		{
+			name:   "wrong_field_type",
+			from:   "p1",
+			msg:    `{"type":"interview.advanceStage","payload":{"expectedStage":1}}`,
+			reason: reasonInvalidMessage,
+			cause:  causeWrongFieldType,
+			field:  "/payload/expectedStage",
+		},
+		{
+			name:   "payload_omitted",
+			from:   "p1",
+			msg:    `{"type":"interview.advanceStage"}`,
+			reason: reasonInvalidMessage,
+			cause:  causeMissingField,
+			field:  "/payload/expectedStage",
+		},
+		{
+			name:   "case_sensitive_field",
+			from:   "p1",
+			msg:    `{"type":"interview.advanceStage","payload":{"ExpectedStage":"WAITING"}}`,
+			reason: reasonInvalidMessage,
+			cause:  causeMissingField,
+			field:  "/payload/expectedStage",
+		},
+		{
+			name:   "unknown_stage_value",
+			from:   "p1",
+			msg:    `{"type":"interview.advanceStage","payload":{"expectedStage":"STARTED"}}`,
+			reason: reasonInvalidMessage,
+			cause:  causeInvalidFieldValue,
+			field:  "/payload/expectedStage",
+		},
+		{
+			name:   "stale_expected_stage",
+			from:   "p1",
+			msg:    `{"type":"interview.advanceStage","payload":{"expectedStage":"COMMON"}}`,
+			reason: reasonFailedPrecondition,
+			cause:  causeStageMismatch,
+			field:  "",
+		},
+		{
+			name:   "advance_in_waiting",
+			from:   "p1",
+			msg:    `{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`,
+			reason: reasonFailedPrecondition,
+			cause:  causeInvalidStage,
+			field:  "",
+		},
+		{
+			name:   "sit_in_waiting",
+			from:   "p2",
+			msg:    `{"type":"interview.sit"}`,
+			reason: reasonFailedPrecondition,
+			cause:  causeInvalidStage,
+			field:  "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				r, f := newTestRoom(time.Minute)
+				r.Join(ctx, "p1", roleInterviewer)
+				r.Join(ctx, "p2", roleInterviewee)
+				synctest.Wait()
+				f.take()
+
+				r.Receive(ctx, tt.from, []byte(tt.msg))
+				synctest.Wait()
+				if diff := cmp.Diff(to(wantError(t, tt.reason, tt.cause, tt.field), tt.from), f.take(), sentCmp); diff != "" {
+					t.Errorf("Receive(%s) sent messages diff (-want +got):\n%s", tt.msg, diff)
+				}
+			})
+		})
+	}
+}
+
+func TestTimersAdvanceEveryStage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		r, f := newTestRoom(time.Minute)
+
+		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p2", roleInterviewee)
+		synctest.Wait()
+		waiting := wantState(t, statePayload{
+			Stage:          stageWaiting,
+			ServerTime:     at("00:00:00"),
+			StageStartTime: at("00:00:00"),
+			StageEndTime:   at("00:01:00"),
+		})
+		if diff := cmp.Diff(append(to(waiting, "p1"), to(waiting, "p2")...), f.take(), sentCmp); diff != "" {
+			t.Errorf("join in WAITING: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		steps := []struct {
+			name  string
+			sleep time.Duration
+			want  statePayload
+		}{
+			{
+				name:  "start time reached",
+				sleep: time.Minute,
+				want: statePayload{
+					Stage:                stageSeating,
+					ServerTime:           at("00:01:00"),
+					StageStartTime:       at("00:01:00"),
+					StageEndTime:         at("00:02:00"),
+					SeatedParticipantIDs: []string{"p1"},
+				},
+			},
+			{
+				name:  "seating expired",
+				sleep: time.Minute,
+				want: statePayload{
+					Stage:                stageCommon,
+					ServerTime:           at("00:02:00"),
+					StageStartTime:       at("00:02:00"),
+					StageEndTime:         at("00:07:00"),
+					SeatedParticipantIDs: []string{"p1"},
+					AutoSeated:           true,
+				},
+			},
+			{
+				name:  "common expired",
+				sleep: 5 * time.Minute,
+				want: statePayload{
+					Stage:                stageCustom,
+					ServerTime:           at("00:07:00"),
+					StageStartTime:       at("00:07:00"),
+					StageEndTime:         at("00:12:00"),
+					SeatedParticipantIDs: []string{"p1"},
+					AutoSeated:           true,
+				},
+			},
+			{
+				name:  "custom expired",
+				sleep: 5 * time.Minute,
+				want: statePayload{
+					Stage:                stageFree,
+					ServerTime:           at("00:12:00"),
+					StageStartTime:       at("00:12:00"),
+					StageEndTime:         at("00:17:00"),
+					SeatedParticipantIDs: []string{"p1"},
+					AutoSeated:           true,
+				},
+			},
+			{
+				name:  "free expired",
+				sleep: 5 * time.Minute,
+				want: statePayload{
+					Stage:                stageFinished,
+					ServerTime:           at("00:17:00"),
+					StageStartTime:       at("00:17:00"),
+					SeatedParticipantIDs: []string{"p1"},
+					AutoSeated:           true,
+				},
+			},
+		}
+		for _, s := range steps {
+			time.Sleep(s.sleep)
+			synctest.Wait()
+			if diff := cmp.Diff(to(wantState(t, s.want), "p1", "p2"), f.take(), sentCmp); diff != "" {
+				t.Errorf("%s: sent messages diff (-want +got):\n%s", s.name, diff)
+			}
+		}
+
+	})
+}
+
+func TestSeatingAndAdvanceStage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		r, f := newTestRoom(0)
+		seating := func(seated ...string) string {
+			return wantState(t, statePayload{
+				Stage:                stageSeating,
+				ServerTime:           at("00:00:00"),
+				StageStartTime:       at("00:00:00"),
+				StageEndTime:         at("00:01:00"),
+				SeatedParticipantIDs: seated,
+			})
+		}
+
+		r.Join(ctx, "p1", roleInterviewer)
+		synctest.Wait()
+		if diff := cmp.Diff(to(seating("p1"), "p1"), f.take(), sentCmp); diff != "" {
+			t.Errorf("first interviewer opens SEATING: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Join(ctx, "p2", roleInterviewee)
+		synctest.Wait()
+		if diff := cmp.Diff(to(seating("p1"), "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("interviewee joins: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Join(ctx, "p3", roleInterviewer)
+		synctest.Wait()
+		if diff := cmp.Diff(to(seating("p1", "p3"), "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
+			t.Errorf("late interviewer is seated: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Join(ctx, "p3", roleInterviewer)
+		synctest.Wait()
+		if diff := cmp.Diff(to(seating("p1", "p3"), "p3"), f.take(), sentCmp); diff != "" {
+			t.Errorf("seated interviewer reconnects: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Leave(ctx, "p3")
+		synctest.Wait()
+		if diff := cmp.Diff(to(seating("p1"), "p1", "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("seated interviewer leaves: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Join(ctx, "p4", roleInterviewee)
+		r.Leave(ctx, "p4")
+		synctest.Wait()
+		if diff := cmp.Diff(to(seating("p1"), "p4"), f.take(), sentCmp); diff != "" {
+			t.Errorf("unseated interviewee leaves: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		sit := []byte(`{"type":"interview.sit"}`)
+		r.Receive(ctx, "p2", sit)
+		synctest.Wait()
+		if diff := cmp.Diff(to(seating("p1", "p2"), "p1", "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("first interviewee sits: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Receive(ctx, "p2", sit)
+		synctest.Wait()
+		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
+			t.Errorf("duplicate sit: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Join(ctx, "p4", roleInterviewee)
+		r.Receive(ctx, "p4", sit)
+		synctest.Wait()
+		common := wantState(t, statePayload{
+			Stage:                stageCommon,
+			ServerTime:           at("00:00:00"),
+			StageStartTime:       at("00:00:00"),
+			StageEndTime:         at("00:05:00"),
+			SeatedParticipantIDs: []string{"p1", "p2", "p4"},
+		})
+		if diff := cmp.Diff(append(to(seating("p1", "p2"), "p4"), to(common, "p1", "p2", "p4")...), f.take(), sentCmp); diff != "" {
+			t.Errorf("all interviewees seated: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Leave(ctx, "p4")
+		synctest.Wait()
+		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
+			t.Errorf("leave after SEATING: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// A COMMON timer that fires while advanceStage waits in the queue must
+		// not advance the stage again.
+		release := make(chan struct{})
+		r.post(func() { <-release })
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"COMMON","note":1}}`))
+		time.Sleep(5 * time.Minute)
+		close(release)
+		synctest.Wait()
+		custom := wantState(t, statePayload{
+			Stage:                stageCustom,
+			ServerTime:           at("00:05:00"),
+			StageStartTime:       at("00:05:00"),
+			StageEndTime:         at("00:10:00"),
+			SeatedParticipantIDs: []string{"p1", "p2", "p4"},
+		})
+		if diff := cmp.Diff(to(custom, "p1", "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("advance from COMMON: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"CUSTOM"}}`))
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"FREE"}}`))
+		synctest.Wait()
+		free := wantState(t, statePayload{
+			Stage:                stageFree,
+			ServerTime:           at("00:05:00"),
+			StageStartTime:       at("00:05:00"),
+			StageEndTime:         at("00:10:00"),
+			SeatedParticipantIDs: []string{"p1", "p2", "p4"},
+		})
+		finished := wantState(t, statePayload{
+			Stage:                stageFinished,
+			ServerTime:           at("00:05:00"),
+			StageStartTime:       at("00:05:00"),
+			SeatedParticipantIDs: []string{"p1", "p2", "p4"},
+		})
+		if diff := cmp.Diff(append(to(free, "p1", "p2"), to(finished, "p1", "p2")...), f.take(), sentCmp); diff != "" {
+			t.Errorf("advance to FINISHED: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
+			t.Errorf("no timer after FINISHED: sent messages diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestCloseStopsTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		r, f := newTestRoom(time.Minute)
+		r.Join(ctx, "p1", roleInterviewer)
+		synctest.Wait()
+		f.take()
+
+		r.Close()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
+			t.Errorf("after Close: sent messages diff (-want +got):\n%s", diff)
+		}
+	})
+}
