@@ -1,6 +1,6 @@
 # 면접 정보 조회 gRPC 계약과 실시간 서버 연동 라이브러리 도입
 
-상태: 검토중 | 작성: happyhun | 2026-12-03 | 대상: [design/room.md](../design/room.md), [design/auth.md](../design/auth.md), [design/interview.md](../design/interview.md)
+상태: 승인 | 작성: happyhun | 2026-12-03 | 대상: [design/room.md](../design/room.md), [design/auth.md](../design/auth.md), [design/interview.md](../design/interview.md)
 
 ## 문제
 
@@ -56,7 +56,7 @@ service InterviewService {
 }
 
 message Interview {
-  // 리소스 이름. 형식: "interviews/{interview}"
+  // 리소스 이름. 형식: "interviews/{interview}" ({interview}는 1~19자리 양의 정수 문자열, 예: "interviews/31")
   string name = 1;
   google.protobuf.Timestamp start_time = 2;
   google.protobuf.Duration common_duration = 3;
@@ -66,7 +66,7 @@ message Interview {
 }
 
 message GetInterviewRequest {
-  // 리소스 이름. 형식: "interviews/{interview}"
+  // 리소스 이름. 형식: "interviews/{interview}" ({interview}는 1~19자리 양의 정수 문자열, 예: "interviews/31")
   string name = 1;
 }
 
@@ -82,14 +82,15 @@ message Participant {
   }
 
   Role role = 3;
-  // realtime이 해석하지 않고 room.participants의 avatar로 그대로 전달
-  string avatar = 4;
+  // 회원의 온보딩 아바타 번호 (1 이상, core Member.avatarId)
+  int32 avatar_id = 4;
 }
 ```
 
 #### 필드 규칙
 
-- **리소스 이름 (`name`)**: AIP-122·AIP-131에 따라 `interviews/{interview}` 형식을 쓰고, 응답은 리소스 메시지(`Interview`) 자체를 돌려준다. `{interview}` ID의 기본 형식과 길이 상한은 core 스키마에 맞춰 아래 미해결 질문에서 확정한다.
+- **리소스 이름 (`name`)**: AIP-122·AIP-131에 따라 `interviews/{interview}` 형식을 쓰고, 응답은 리소스 메시지(`Interview`) 자체를 돌려준다. `{interview}`는 DB 자동 증가 `BIGINT`에 해당하는 양의 정수 문자열(숫자 1~19자리, 예: `interviews/31`)이다.
+- **아바타 (`avatar_id`)**: core DB(`SMALLINT`)와 REST 응답에 맞춰 `int32 avatar_id`로 내려준다. realtime은 기존 WebSocket `room.participants`의 `avatar` 문자열 계약에 맞춰 변환해 전달하거나, 프론트엔드와 합의해 숫자로 통일한다.
 - **시간표와 착석 규칙**: core는 시작 시각(`start_time`)과 1·2·3부 진행 시간(`common_duration`, `custom_duration`, `free_duration`)만 내려준다. 착석 제한 시간(60초)은 예약 데이터가 아니라 진행 규칙이므로 realtime 설정으로 남긴다.
 - **예약 면접자 수**: 별도 필드를 두지 않고, realtime이 `participants`에서 `role == INTERVIEWEE`인 항목을 세어 착석 완료 판정에 쓴다.
 
@@ -103,6 +104,7 @@ core는 아래 조건을 만족하는 응답을 내려줘야 한다. 하나라�
 | `common_duration`, `custom_duration`, `free_duration` | 누락되지 않고 유효하며 모두 `0`보다 큼 |
 | `Participant.member_id` | 비어 있지 않은 문자열 (WebSocket 티켓 `sub`와 동일) |
 | `Participant.role` | `INTERVIEWER` 또는 `INTERVIEWEE` (`ROLE_UNSPECIFIED`와 알 수 없는 enum 값은 거절 — AIP-126, proto3 open enum 대응) |
+| `Participant.avatar_id` | `0`보다 큰 정수 |
 
 ### 2. 인증 메타데이터와 전송
 
@@ -138,12 +140,13 @@ core는 아래 조건을 만족하는 응답을 내려줘야 한다. 하나라�
 | `google.golang.org/grpc` | core gRPC 클라이언트 |
 | `google.golang.org/protobuf` | protobuf 메시지·`Timestamp`·`Duration` 직렬화 |
 
-- **티켓 검증 옵션**: `WithValidMethods([]string{"RS256"})`, `WithIssuer`, `WithAudience`, `WithExpirationRequired()`, `WithLeeway(60s)`를 쓴다. `typ`은 키 조회 함수 첫 줄에서 확인하고, `sub`·`jti`·`iat` 누락은 직접 거절한다.
+- **티켓 검증 옵션과 추가 확인**: `WithValidMethods([]string{"RS256"})`, `WithIssuer`, `WithAudience`, `WithExpirationRequired()`, `WithLeeway(60s)`를 쓴다. `typ`은 키 조회 함수 첫 줄에서 확인하고, `sub`·`jti`·`iat` 누락은 직접 거절한다. 이에 더해 [인증/인가 설계](../design/auth.md) "WebSocket 연결 (티켓)" 4단계에 따라 아래 두 가지를 직접 구현한다.
+  - 같은 티켓 재사용 막기 (`jti`를 `exp + 60초`까지 메모리에 기억)
+  - realtime 재시작 전에 발급된 티켓 거절 (`iat ≥ 켜진 시각`)
 - **JWKS 캐시·갱신**: [인증/인가 설계](../design/auth.md) "JWKS 캐시 (realtime)"의 규칙(기동 시 1회 조회, 5분 주기 갱신, 모르는 `kid`는 1분에 한 번까지 재조회)은 별도 캐시 라이브러리 없이 표준 `net/http`와 이미 사용 중인 `golang.org/x/time/rate`로 직접 구현한다.
 
 ## 단점
 
-- **면접 ID 존재 여부 노출 감수**: core가 서비스 토큰 → 시간 검사 → 참가자 목록 순으로 확인하므로([인증/인가 설계](../design/auth.md)), 참가자 목록에 없는 사용자라도 대기실 오픈 전이거나 끝난 방에 들어가려 하면 `4012 ROOM_NOT_OPEN`을 받아 해당 면접이 존재함을 알 수 있다. 이를 막으려면 core가 요청 회원 ID까지 받아야 하므로 v1에서는 감수한다.
 - **평문 gRPC 전송**: v1에서는 TLS 없이 공유 토큰을 보낸다([ADR-0009](../adr/0009-auth-grpc-shared-token.md)). 서버를 분리하기 전에 mTLS로 전환해야 한다.
 - **Go 생성 코드 커밋 비용**: `.proto`를 고칠 때마다 `services/realtime/internal/interviewpb`의 생성 코드를 함께 갱신해 커밋해야 한다.
 - **기존 문서의 RPC 이름 갱신 필요**: 승인 시 [면접방 설계](../design/room.md), [인증/인가 설계](../design/auth.md), [면접 진행 설계](../design/interview.md), [`proto/README.md`](../../proto/README.md), [`services/realtime/README.md`](../../services/realtime/README.md)의 `GetParticipants`를 `GetInterview`로 고쳐야 한다(이미 승인된 ADR은 고치지 않는다).
@@ -167,8 +170,8 @@ core는 아래 조건을 만족하는 응답을 내려줘야 한다. 하나라�
 
 ## 미해결 질문
 
-- [ ] `{interview}` ID의 기본 형식과 길이 상한 (예: 양의 정수 문자열, UUID 등)
-- [ ] core 쪽 `java_package` 경로(`com.depromeet.core.interview.grpc.v1`)와 Gradle protobuf 플러그인 구성이 적절한지
-- [ ] `Participant.avatar`에 어떤 문자열을 실을지 (`Member.avatarId`의 숫자 문자열인지, 별도 식별 문자열인지)
-- [ ] `proto/` 코드 생성 도구로 `buf`와 `protoc`(`protoc-gen-go`, `protoc-gen-go-grpc`) 중 무엇을 쓸지
-- [ ] `GetInterview`에서 대기실 오픈 전/면접 종료를 판단하는 정확한 시간 창 (예: 시작 N분 전부터 종료 후 N분까지)
+- [x] `{interview}` ID의 기본 형식과 길이 상한 → DB 자동 증가 `BIGINT`에 맞춰 숫자 1~19자리 양의 정수 문자열(예: `"31"`)로 확정
+- [x] `Participant.avatar` 타입 → core DB(`SMALLINT`)와 REST 응답에 맞춰 `int32 avatar_id`로 확정
+- [x] core 쪽 `java_package` 경로(`com.depromeet.core.interview.grpc.v1`) → 제안안으로 승인 (Gradle protobuf 플러그인 구성은 core 구현 시 확정)
+- [ ] `proto/` 코드 생성 도구 (`buf` vs `protoc`) — realtime 구현 PR에서 확정
+- [ ] `GetInterview`에서 대기실 오픈 전/면접 종료를 판단하는 정확한 시간 창 — core 구현 PR에서 확정
