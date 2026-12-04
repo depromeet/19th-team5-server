@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -443,5 +444,23 @@ func TestReservationStoreInvalidResponse(t *testing.T) {
 				t.Error("Reservation() succeeded, want error")
 			}
 		})
+	}
+}
+
+func TestParsePublicIP(t *testing.T) {
+	input := "::ffff:203.0.113.10"
+	got, err := parsePublicIP(input)
+	if err != nil {
+		t.Fatalf("parsePublicIP(%q) error = %v", input, err)
+	}
+	want := netip.MustParseAddr("203.0.113.10")
+	if got != want {
+		t.Errorf("parsePublicIP(%q) = %v, want %v", input, got, want)
+	}
+
+	for _, input := range []string{"not-an-ip", "2001:db8::1"} {
+		if _, err := parsePublicIP(input); err == nil {
+			t.Errorf("parsePublicIP(%q) succeeded, want error", input)
+		}
 	}
 }
