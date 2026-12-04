@@ -1,0 +1,77 @@
+# 로컬 통합 백엔드 스택 (postgres + core + realtime).
+# 기본은 127.0.0.1에 바인딩하며, LAN 시연 시 BIND_HOST, REALTIME_PUBLIC_IP,
+# CORE_ISSUER, REALTIME_AUDIENCE 환경 변수로 외부 주소를 주입한다.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: core
+      POSTGRES_USER: core
+      POSTGRES_PASSWORD: core
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U core -d core"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  core:
+    build: ./services/core
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/core
+      SPRING_DATASOURCE_USERNAME: core
+      SPRING_DATASOURCE_PASSWORD: core
+      AUTH_JWT_ISSUER: ${CORE_ISSUER:-http://localhost:8080}
+      AUTH_JWT_AUDIENCE: ${CORE_ISSUER:-http://localhost:8080}
+      AUTH_JWT_WS_TICKET_AUDIENCE: ${REALTIME_AUDIENCE:-ws://localhost:8081}
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+  realtime:
+    build: ./services/realtime
+    depends_on:
+      core:
+        condition: service_healthy
+        # local 프로필 core는 기동마다 고정 kid(local-key1)로 새 서명 키를 만든다.
+        # core가 재시작되면 realtime도 함께 재시작해 JWKS 캐시 불일치를 막는다.
+        restart: true
+    environment:
+      REALTIME_CORE_TOKEN: ${REALTIME_CORE_TOKEN:-local-dev-token}
+    command:
+      - "-http_addr"
+      - ":8081"
+      - "-voice_udp_addr"
+      - ":50000"
+      - "-voice_tcp_addr"
+      - ":50000"
+      - "-voice_public_ip"
+      - "${REALTIME_PUBLIC_IP:-127.0.0.1}"
+      - "-origins"
+      - "${REALTIME_ORIGINS:-http://localhost:*,http://127.0.0.1:*}"
+      - "-jwks_url"
+      - "http://core:8080/.well-known/jwks.json"
+      - "-ticket_issuer"
+      - "${CORE_ISSUER:-http://localhost:8080}"
+      - "-ticket_audience"
+      - "${REALTIME_AUDIENCE:-ws://localhost:8081}"
+      - "-core_grpc_addr"
+      - "core:9090"
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:8081:8081"
+      - "${BIND_HOST:-127.0.0.1}:50000:50000/udp"
+      - "${BIND_HOST:-127.0.0.1}:50000:50000/tcp"
+
+volumes:
+  postgres-data:
