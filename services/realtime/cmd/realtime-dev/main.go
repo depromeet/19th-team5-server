@@ -26,9 +26,13 @@ import (
 //go:embed index.html
 var indexPage []byte
 
-// devStartDelay is how long after a room is created its interview starts, so
-// WAITING can be tried locally before core supplies real timetables.
-const devStartDelay = 30 * time.Second
+const (
+	// devStartDelay is how long after a room is created its interview
+	// starts, so WAITING can be tried locally.
+	devStartDelay = 30 * time.Second
+	// seatingDuration is a progress rule of realtime, not reservation data.
+	seatingDuration = time.Minute
+)
 
 func main() {
 	httpAddr := flag.String("http", "127.0.0.1:8080", "HTTP listen address")
@@ -70,7 +74,7 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 	driver := pion.NewDriver(udpConn, tcpListener)
 	voiceSrv := signaling.NewServer(driver, logger)
 
-	roomSrv := room.NewServer(devTicketVerifier{}, devParticipantStore{}, room.Options{
+	roomSrv := room.NewServer(devTicketVerifier{}, devReservationStore{}, room.Options{
 		Logger:         logger,
 		OriginPatterns: originPatterns,
 		NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
@@ -79,18 +83,7 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
 			return space.NewRoom(send, logger)
 		},
-		NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.InterviewRoom {
-			return interview.NewRoom(send, interview.Options{
-				Schedule: interview.Schedule{
-					StartTime:       time.Now().Add(devStartDelay),
-					SeatingDuration: time.Minute,
-					CommonDuration:  5 * time.Minute,
-					CustomDuration:  5 * time.Minute,
-					FreeDuration:    5 * time.Minute,
-				},
-				Logger: logger,
-			})
-		},
+		NewInterviewRoom: newInterviewRoom(logger),
 	})
 
 	mux := http.NewServeMux()
@@ -144,14 +137,47 @@ func (devTicketVerifier) Verify(_ context.Context, ticket string) (string, error
 	return ticket, nil
 }
 
-// devParticipantStore returns four fixed participants for any interview ID.
-type devParticipantStore struct{}
+// devReservationStore returns four fixed participants for any interview ID,
+// with an interview that starts devStartDelay after the room is created.
+type devReservationStore struct{}
 
-func (devParticipantStore) Participants(_ context.Context, _ string) ([]room.Member, error) {
-	return []room.Member{
-		{MemberID: "m1", Nickname: "면접관1", Role: room.RoleInterviewer, Avatar: "boy"},
-		{MemberID: "m2", Nickname: "면접관2", Role: room.RoleInterviewer, Avatar: "girl"},
-		{MemberID: "m3", Nickname: "면접자1", Role: room.RoleInterviewee, Avatar: "boy"},
-		{MemberID: "m4", Nickname: "면접자2", Role: room.RoleInterviewee, Avatar: "girl"},
+func (devReservationStore) Reservation(_ context.Context, _ string) (room.Reservation, error) {
+	return room.Reservation{
+		Members: []room.Member{
+			{MemberID: "m1", Nickname: "면접관1", Role: room.RoleInterviewer, Avatar: "1"},
+			{MemberID: "m2", Nickname: "면접관2", Role: room.RoleInterviewer, Avatar: "2"},
+			{MemberID: "m3", Nickname: "면접자1", Role: room.RoleInterviewee, Avatar: "1"},
+			{MemberID: "m4", Nickname: "면접자2", Role: room.RoleInterviewee, Avatar: "2"},
+		},
+		Schedule: room.Schedule{
+			StartTime:      time.Now().Add(devStartDelay),
+			CommonDuration: 5 * time.Minute,
+			CustomDuration: 5 * time.Minute,
+			FreeDuration:   5 * time.Minute,
+		},
 	}, nil
+}
+
+// newInterviewRoom starts each room's interview with its reserved timetable
+// and counts the reserved interviewees.
+func newInterviewRoom(logger *slog.Logger) room.InterviewRoomFactory {
+	return func(send func(ctx context.Context, participantID string, msg []byte), res room.Reservation) room.InterviewRoom {
+		interviewees := 0
+		for _, m := range res.Members {
+			if m.Role == room.RoleInterviewee {
+				interviewees++
+			}
+		}
+		return interview.NewRoom(send, interview.Options{
+			Schedule: interview.Schedule{
+				StartTime:       res.Schedule.StartTime,
+				SeatingDuration: seatingDuration,
+				CommonDuration:  res.Schedule.CommonDuration,
+				CustomDuration:  res.Schedule.CustomDuration,
+				FreeDuration:    res.Schedule.FreeDuration,
+			},
+			ExpectedInterviewees: interviewees,
+			Logger:               logger,
+		})
+	}
 }

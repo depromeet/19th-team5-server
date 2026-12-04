@@ -51,18 +51,19 @@ func (c *fakeConn) closeState() (bool, int, string) {
 }
 
 type fakeStore struct {
-	mu      sync.Mutex
-	members []Member
-	err     error
-	calls   int
-	block   chan struct{}
+	mu       sync.Mutex
+	members  []Member
+	schedule Schedule
+	err      error
+	calls    int
+	block    chan struct{}
 }
 
-func (s *fakeStore) Participants(ctx context.Context, _ string) ([]Member, error) {
+func (s *fakeStore) Reservation(ctx context.Context, _ string) (Reservation, error) {
 	s.mu.Lock()
 	s.calls++
 	block := s.block
-	members := s.members
+	res := Reservation{Members: s.members, Schedule: s.schedule}
 	err := s.err
 	s.mu.Unlock()
 
@@ -70,10 +71,10 @@ func (s *fakeStore) Participants(ctx context.Context, _ string) ([]Member, error
 		select {
 		case <-block:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return Reservation{}, ctx.Err()
 		}
 	}
-	return members, err
+	return res, err
 }
 
 func defaultMembers() []Member {
@@ -226,6 +227,13 @@ func TestRoomJoinCloseCodes(t *testing.T) {
 			wantReason: "ROOM_NOT_OPEN",
 		},
 		{
+			name:       "not_found",
+			storeErr:   ErrNotFound,
+			memberID:   "m1",
+			wantCode:   closeForbidden,
+			wantReason: "FORBIDDEN",
+		},
+		{
 			name:       "store_failure",
 			storeErr:   errors.New("core unavailable"),
 			memberID:   "m1",
@@ -345,7 +353,7 @@ func TestRoomDisconnectReconnectAndGraceExpiry(t *testing.T) {
 			t.Errorf("remaining rooms after all left = %d, want 0", remaining)
 		}
 		if store.calls != 1 {
-			t.Errorf("Participants() calls = %d, want 1", store.calls)
+			t.Errorf("Reservation() calls = %d, want 1", store.calls)
 		}
 	})
 }
@@ -428,7 +436,7 @@ func TestRoomLoadingWaitsForConcurrentJoinAndDropsDisconnectedWaiter(t *testing.
 			t.Errorf("c2 messages diff (-want +got):\n%s", diff)
 		}
 		if store.calls != 1 {
-			t.Errorf("Participants() calls = %d, want 1", store.calls)
+			t.Errorf("Reservation() calls = %d, want 1", store.calls)
 		}
 	})
 }
@@ -584,7 +592,7 @@ func TestRoomQueuedJoinAfterLeaveKeepsRoomAndLoadFailureClosesQueuedJoin(t *test
 			t.Errorf("room i1 was removed despite queued join; got %p, want %p", gotRoom, r)
 		}
 
-		// A queued join arriving after handleParticipantsLoaded failed gets the
+		// A queued join arriving after handleReservationLoaded failed gets the
 		// same close code (4012) rather than 4003.
 		hFail := newHub(&fakeStore{err: ErrRoomNotOpen}, slog.New(slog.DiscardHandler))
 		rFail := newRoom(hFail, "i2")
@@ -594,7 +602,7 @@ func TestRoomQueuedJoinAfterLeaveKeepsRoomAndLoadFailureClosesQueuedJoin(t *test
 
 		cFail := &fakeConn{}
 		sFail := hFail.newSession("m1", cFail)
-		rFail.post(func() { rFail.handleParticipantsLoaded(ctx, nil, ErrRoomNotOpen) })
+		rFail.post(func() { rFail.handleReservationLoaded(ctx, Reservation{}, ErrRoomNotOpen) })
 		rFail.post(func() { rFail.handleJoin(ctx, sFail) })
 		synctest.Wait()
 
@@ -867,6 +875,8 @@ func TestSpaceRoutingAndLifecycle(t *testing.T) {
 }
 
 type fakeInterviewRoom struct {
+	reservation Reservation
+
 	mu     sync.Mutex
 	events []string
 }
@@ -903,10 +913,10 @@ func (f *fakeInterviewRoom) snapshot() []string {
 
 // newInterviewHub returns a hub whose rooms record interview calls in the
 // fake that *ir points to.
-func newInterviewHub(store ParticipantStore, ir **fakeInterviewRoom) *hub {
+func newInterviewHub(store ReservationStore, ir **fakeInterviewRoom) *hub {
 	h := newHub(store, slog.New(slog.DiscardHandler))
-	h.newInterviewRoom = func(_ func(ctx context.Context, participantID string, msg []byte)) InterviewRoom {
-		*ir = &fakeInterviewRoom{}
+	h.newInterviewRoom = func(_ func(ctx context.Context, participantID string, msg []byte), res Reservation) InterviewRoom {
+		*ir = &fakeInterviewRoom{reservation: res}
 		return *ir
 	}
 	return h
@@ -920,6 +930,12 @@ func TestInterviewRoutingAndLifecycle(t *testing.T) {
 			{MemberID: "m2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl"},
 			{MemberID: "m3", Nickname: "Carol", Role: RoleInterviewee, Avatar: "boy"},
 		}}
+		store.schedule = Schedule{
+			StartTime:      time.Now().Add(time.Minute),
+			CommonDuration: 10 * time.Minute,
+			CustomDuration: 15 * time.Minute,
+			FreeDuration:   5 * time.Minute,
+		}
 		var ir *fakeInterviewRoom
 		h := newInterviewHub(store, &ir)
 		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
@@ -979,6 +995,10 @@ func TestInterviewRoutingAndLifecycle(t *testing.T) {
 		if diff := cmp.Diff(wantEvents, ir.snapshot()); diff != "" {
 			t.Errorf("interview lifecycle events diff (-want +got):\n%s", diff)
 		}
+		wantReservation := Reservation{Members: store.members, Schedule: store.schedule}
+		if diff := cmp.Diff(wantReservation, ir.reservation); diff != "" {
+			t.Errorf("interview room factory reservation diff (-want +got):\n%s", diff)
+		}
 	})
 }
 
@@ -1026,8 +1046,8 @@ func TestInterviewClosedOnlyWhenRoomRemoved(t *testing.T) {
 			h.newSession("m1", &fakeConn{}).handleMessage(ctx, joinMsg)
 			synctest.Wait()
 
-			if diff := cmp.Diff([]string{"close"}, ir.snapshot()); diff != "" {
-				t.Errorf("interview events diff (-want +got):\n%s", diff)
+			if ir != nil {
+				t.Errorf("interview room created after a failed load; events = %v", ir.snapshot())
 			}
 		})
 	})

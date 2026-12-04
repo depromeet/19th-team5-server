@@ -15,9 +15,13 @@ import (
 	"time"
 )
 
-// ErrRoomNotOpen reports that an interview room has not opened yet or has
-// already ended.
-var ErrRoomNotOpen = errors.New("room is not open")
+var (
+	// ErrRoomNotOpen reports that an interview room has not opened yet or has
+	// already ended.
+	ErrRoomNotOpen = errors.New("room is not open")
+	// ErrNotFound reports that no interview has the requested ID.
+	ErrNotFound = errors.New("interview not found")
+)
 
 // Role is a participant's role in an interview room.
 type Role string
@@ -45,10 +49,28 @@ type Member struct {
 	Avatar   string
 }
 
-// ParticipantStore returns the reserved participants of an interview room.
-// It returns [ErrRoomNotOpen] if the room has not opened yet or has ended.
-type ParticipantStore interface {
-	Participants(ctx context.Context, interviewID string) ([]Member, error)
+// Schedule is the timetable of an interview that core reserved.
+type Schedule struct {
+	// StartTime is when seating begins.
+	StartTime      time.Time
+	CommonDuration time.Duration
+	CustomDuration time.Duration
+	FreeDuration   time.Duration
+}
+
+// Reservation is what core reserved for an interview room.
+type Reservation struct {
+	Members  []Member
+	Schedule Schedule
+}
+
+// ReservationStore returns the reservation of an interview room. It returns
+// [ErrRoomNotOpen] if the room has not opened yet or has ended, and
+// [ErrNotFound] if no interview has the ID. Rooms load their reservations
+// concurrently, so implementations must be safe for simultaneous use by
+// multiple goroutines.
+type ReservationStore interface {
+	Reservation(ctx context.Context, interviewID string) (Reservation, error)
 }
 
 // VoiceRoom handles voice.* signaling messages for one interview room.
@@ -95,14 +117,14 @@ type InterviewRoom interface {
 	Close()
 }
 
-// InterviewRoomFactory creates an [InterviewRoom] for a new interview room.
-// send delivers a serialized interview.* message to participantID without
-// blocking.
-type InterviewRoomFactory func(send func(ctx context.Context, participantID string, msg []byte)) InterviewRoom
+// InterviewRoomFactory creates an [InterviewRoom] once the interview room's
+// reservation is loaded. send delivers a serialized interview.* message to
+// participantID without blocking.
+type InterviewRoomFactory func(send func(ctx context.Context, participantID string, msg []byte), reservation Reservation) InterviewRoom
 
 const (
-	defaultGracePeriod         = 30 * time.Second
-	defaultParticipantsTimeout = 5 * time.Second
+	defaultGracePeriod        = 30 * time.Second
+	defaultReservationTimeout = 5 * time.Second
 )
 
 const (
@@ -448,25 +470,25 @@ func (s *session) sendError(e *parseError) {
 // hub owns the map of active interview rooms.
 // Lock order: hub.mu -> room.mu.
 type hub struct {
-	store               ParticipantStore
-	newVoiceRoom        VoiceRoomFactory
-	newSpaceRoom        SpaceRoomFactory
-	newInterviewRoom    InterviewRoomFactory
-	logger              *slog.Logger
-	gracePeriod         time.Duration
-	participantsTimeout time.Duration
+	store              ReservationStore
+	newVoiceRoom       VoiceRoomFactory
+	newSpaceRoom       SpaceRoomFactory
+	newInterviewRoom   InterviewRoomFactory
+	logger             *slog.Logger
+	gracePeriod        time.Duration
+	reservationTimeout time.Duration
 
 	mu    sync.Mutex
 	rooms map[string]*room
 }
 
-func newHub(store ParticipantStore, logger *slog.Logger) *hub {
+func newHub(store ReservationStore, logger *slog.Logger) *hub {
 	return &hub{
-		store:               store,
-		logger:              logger,
-		gracePeriod:         defaultGracePeriod,
-		participantsTimeout: defaultParticipantsTimeout,
-		rooms:               make(map[string]*room),
+		store:              store,
+		logger:             logger,
+		gracePeriod:        defaultGracePeriod,
+		reservationTimeout: defaultReservationTimeout,
+		rooms:              make(map[string]*room),
 	}
 }
 
@@ -486,16 +508,16 @@ func (h *hub) join(ctx context.Context, interviewID string, s *session) *room {
 	h.mu.Unlock()
 
 	if created {
-		go h.fetchParticipants(joinCtx, r, interviewID)
+		go h.fetchReservation(joinCtx, r, interviewID)
 	}
 	return r
 }
 
-func (h *hub) fetchParticipants(ctx context.Context, r *room, interviewID string) {
-	fetchCtx, cancel := context.WithTimeout(ctx, h.participantsTimeout)
+func (h *hub) fetchReservation(ctx context.Context, r *room, interviewID string) {
+	fetchCtx, cancel := context.WithTimeout(ctx, h.reservationTimeout)
 	defer cancel()
-	members, err := h.store.Participants(fetchCtx, interviewID)
-	r.post(func() { r.handleParticipantsLoaded(ctx, members, err) })
+	res, err := h.store.Reservation(fetchCtx, interviewID)
+	r.post(func() { r.handleReservationLoaded(ctx, res, err) })
 }
 
 // removeRoom unconditionally removes r from h.rooms if it is still registered.
@@ -601,9 +623,6 @@ func newRoom(h *hub, interviewID string) *room {
 	if h.newSpaceRoom != nil {
 		r.space = h.newSpaceRoom(r.sendToParticipant)
 	}
-	if h.newInterviewRoom != nil {
-		r.interview = h.newInterviewRoom(r.sendToParticipant)
-	}
 	return r
 }
 
@@ -697,31 +716,34 @@ func (r *room) handleJoin(ctx context.Context, s *session) {
 	r.applyJoin(ctx, s)
 }
 
-func (r *room) handleParticipantsLoaded(ctx context.Context, members []Member, err error) {
+func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err error) {
 	r.loading = false
 	pending := r.pendingJoins
 	r.pendingJoins = nil
 
 	if err != nil {
 		code, reason := closeTryAgainLater, "Try Again Later"
-		if errors.Is(err, ErrRoomNotOpen) {
+		switch {
+		case errors.Is(err, ErrRoomNotOpen):
 			code, reason = closeRoomNotOpen, "ROOM_NOT_OPEN"
+		case errors.Is(err, ErrNotFound):
+			code, reason = closeForbidden, "FORBIDDEN"
 		}
 		r.loadErrCode = code
 		r.loadErrReason = reason
 		r.hub.removeRoom(r)
-		if r.interview != nil {
-			r.interview.Close()
-		}
-		r.logger.WarnContext(ctx, "load participants failed", "err", err)
+		r.logger.WarnContext(ctx, "load reservation failed", "err", err)
 		for _, s := range pending {
 			s.conn.close(code, reason)
 		}
 		return
 	}
 
-	for _, m := range members {
+	for _, m := range res.Members {
 		r.members[m.MemberID] = m
+	}
+	if r.hub.newInterviewRoom != nil {
+		r.interview = r.hub.newInterviewRoom(r.sendToParticipant, res)
 	}
 	for _, s := range pending {
 		r.applyJoin(ctx, s)

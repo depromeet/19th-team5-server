@@ -38,8 +38,8 @@ func (v mapVerifier) Verify(_ context.Context, ticket string) (string, error) {
 
 type staticStore []room.Member
 
-func (s staticStore) Participants(_ context.Context, _ string) ([]room.Member, error) {
-	return s, nil
+func (s staticStore) Reservation(_ context.Context, _ string) (room.Reservation, error) {
+	return room.Reservation{Members: s}, nil
 }
 
 type wsParticipant struct {
@@ -520,7 +520,7 @@ func TestInterviewStageOverWebSocket(t *testing.T) {
 		},
 		room.Options{
 			Logger: slog.New(slog.DiscardHandler),
-			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.InterviewRoom {
+			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), _ room.Reservation) room.InterviewRoom {
 				return interview.NewRoom(send, interview.Options{
 					Schedule: interview.Schedule{
 						StartTime:       time.Now(),
