@@ -4,10 +4,19 @@
 
 ## 규칙
 
-- 추후 작성
+- 파일은 `depromeet/<도메인>/v<버전>/<도메인>.proto`에 두고, proto 패키지는 경로와 같게(`depromeet.interview.v1`) 쓴다.
+- 메시지와 RPC 모양은 AIP를 따른다. `buf lint`는 `STANDARD` 규칙에서 AIP와 부딪히는 두 가지(Get이 리소스 자체를 돌려주는 것, 메시지 안 enum 값에 enum 이름을 붙이지 않는 것)만 뺀다(`buf.yaml`).
+- 계약을 바꾸면 이 디렉터리에서 `buf lint`와 `buf generate`를 돌리고, 생성된 Go 코드(`services/realtime/internal/interviewpb`)를 함께 커밋한다. Go 생성 플러그인은 `services/realtime/go.mod`의 `tool`로 버전을 고정하고 `go tool`로 부른다.
+- core(Kotlin)는 Gradle 빌드에서 이 디렉터리를 읽어 생성한다.
+
+```bash
+cd proto
+buf lint
+buf generate
+```
 
 ## 계약 목록
 
 | RPC | 제공 | 사용 | 설명 |
 | --- | --- | --- | --- |
-| `GetParticipants` | core | realtime | 참여자 목록 조회 |
+| `depromeet.interview.v1.InterviewService/GetInterview` | core | realtime | 면접 시간표와 참가자 목록 조회. 결정은 [RFC-0001](../docs/rfc/0001-room-interview-grpc.md) |

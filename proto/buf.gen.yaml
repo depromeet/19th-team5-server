@@ -1,0 +1,8 @@
+version: v2
+plugins:
+  - local: ["go", "-C", "../services/realtime", "tool", "protoc-gen-go"]
+    out: ../services/realtime
+    opt: module=github.com/depromeet/19th-team5-server/services/realtime
+  - local: ["go", "-C", "../services/realtime", "tool", "protoc-gen-go-grpc"]
+    out: ../services/realtime
+    opt: module=github.com/depromeet/19th-team5-server/services/realtime
