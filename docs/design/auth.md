@@ -52,7 +52,7 @@ core 안의 모듈끼리 주고받는 것:
 | `auth` → `member` | 이메일·비밀번호 확인 → 회원 ID, 역할, 상태 |
 | `member` → `auth` | 비밀번호 변경 시 리프레시 토큰 전부 폐기, 탈퇴 시 토큰 행 삭제 ([회원 설계](member.md)) |
 | `reservation` → `member` | 예약 시 이용 제한 여부, 면접권 확인 |
-| realtime → `reservation` | gRPC `GetParticipants` |
+| realtime → `reservation` | gRPC `GetInterview` |
 
 ## 흐름
 
@@ -215,7 +215,7 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 
 ```
 1. 예약할 때 역할(면접관/면접자)이 reservation에 저장된다
-2. 메모리에 없는 방에 첫 `room.join` → realtime → core: GetParticipants(interview_id) + 서비스 토큰(메타데이터)
+2. 메모리에 없는 방에 첫 `room.join` → realtime → core: GetInterview("interviews/{interview_id}") + 서비스 토큰(메타데이터)
 3. core: 서비스 토큰 확인 → 방이 지금 조회할 수 있는 시간인지 확인 → 참가자 목록
 4. realtime: 메모리에 보관하고 방이 지워질 때까지 방 안 권한 판단에 쓴다
 ```
@@ -299,7 +299,7 @@ realtime이 방 안에서 판단하는 것 (예시):
 
 **gRPC** (realtime → core)
 
-- `GetParticipants`: [`proto/`](../../proto/)
+- `GetInterview`: [`proto/`](../../proto/)
 
 **WebSocket** (브라우저 → realtime)
 
