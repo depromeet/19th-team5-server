@@ -37,7 +37,7 @@
 
 ## 서버별 역할
 
-- core (Kotlin): REST API의 모든 권한 판단. "참가 중인 예약" 정의를 갖고, realtime에 `GetParticipants`로 같은 결과를 준다. 메모는 평가표에서 다시 보므로 core에 저장하고 core가 판단한다
+- core (Kotlin): REST API의 모든 권한 판단. "참가 중인 예약" 정의를 갖고, realtime에 `GetParticipants`로 같은 결과를 준다
 - realtime (Go): 방 안 진행만 판단한다. 방이 없을 때 첫 `room.join`에서 `GetParticipants`를 호출해 받은 참가자 ID와 방 역할을 판단 근거로 삼고, 방이 삭제될 때까지 보관한다 ([방 설계](room.md#방의-수명))
 
 ## 판단 근거
@@ -65,7 +65,7 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 
 ## 권한 표
 
-표기: 「같은 방 면접관」 = 그 방에 참가 중인 예약이 `INTERVIEWER`인 회원. 「본인」 = 자원의 주인. 허용 칸에 없는 회원은 거부한다.
+표기: 「같은 방 면접관」 = 그 방에 참가 중인 예약이 `INTERVIEWER`인 회원. 「본인」 = 자원의 주인. 허용 칸에 없는 회원은 거부한다. realtime 표에는 [방 설계](room.md)와 [면접 진행 설계](interview.md)의 클라이언트 메시지 타입을 그대로 적는다.
 
 **계정·자소서**
 
@@ -101,16 +101,16 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 
 **면접 진행 (방 안)**
 
-| 권한 | 허용 | 조건 | 검사 |
+| 메시지 / 권한 | 허용 | 조건 | 검사 |
 | --- | --- | --- | --- |
-| `room:join` | 그 방 참가자 | `now >= starts_at - 15분` | realtime (티켓 + 참가자 목록) |
-| `recording:choose` | 그 방 면접자 본인 | | realtime |
-| `interview:advance` (질문 넘기기, 2부 건너뛰기) | 그 방 면접관 | | realtime |
-| `interview:speak` | 그 방 참가자 | | realtime |
-| `interview:end` (면접 마치기) | 그 방 면접관 | | realtime |
-| `interview:leave` (나가기) | 그 방 참가자 | 나간 뒤 다시 들어올 수 있는 시간 안이면 재입장 | realtime |
-| `memo:write` | 같은 방 면접관 | 면접 중, 면접자·질문마다 | core |
-| `memo:read` | 쓴 면접관 | 면접 중(3부에서 1·2부 메모를 다시 봄)과 평가표 쓸 때 | core |
+| `room.join` | 그 방 참가자 | core가 허용한 입장 시간 안 | core (시간) + realtime (참가자 목록) |
+| `room.setReady` | 그 방 참가자 본인 | 마이크 오디오가 준비되면 클라이언트가 자동 전송한다. 본인 상태만 설정한다 | realtime |
+| `recording:choose` | 그 방 참가자 본인 | 본인 녹음 동의를 선택한다 | realtime |
+| `interview.sit` | 그 방 면접자 | 착석 단계에서 본인 착석을 알린다 | realtime |
+| `interview.askQuestion` | 그 방 면접관 | 질문 대상은 그 방 면접자다. 질문은 방 참가자 모두에게 3초간 보인다 | realtime |
+| `room.leave` | 그 방 참가자 | 즉시 퇴장한다. 재입장은 `room.join` 조건을 따른다 | realtime |
+
+면접관의 새 진행 제어 방식은 미정이다. 이전 부별 진행 메시지인 `interview.advanceStage`는 새 흐름에서 사용하지 않는다. 동작과 메시지 타입이 정해질 때까지 권한을 부여하지 않는다.
 
 **결과·피드백**
 
@@ -209,6 +209,7 @@ GET /api/v1/members/2/resume/files/1
 권한 표의 칸이 바뀌는 것만 모았다.
 
 1. **거부 응답.** 남의 자원이면 403으로 할지, 있다는 사실도 숨기려고 404로 할지 권한마다 정한다
+2. **면접 진행 제어.** 새 면접 흐름에서 면접관이 사용할 동작과 메시지 타입을 정한다
 
 ## 관련 결정
 
