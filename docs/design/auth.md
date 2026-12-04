@@ -270,17 +270,8 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 | 계정 상태 | `member.status` | `ACTIVE`, `RESTRICTED`(노쇼 2회), `WITHDRAWN` | core (예약할 때) |
 | 방 역할 | `reservation.role` | `INTERVIEWER`, `INTERVIEWEE` | realtime (방 안), core (방 밖) |
 
-realtime이 방 안에서 판단하는 것 (예시):
-
-| 행동 | 면접관 | 면접자 |
-| --- | --- | --- |
-| 질문 진행·넘기기 | O | X |
-| 답변 (발화) | O | O |
-| 피드백 주기 | O (키워드·한 줄 평) | O (좋아요만) |
-| 녹음 여부 선택 | X | O (본인) |
-
-- 시간 조건(시작 1시간 전부터 면접관만 자소서 열람·커스텀 질문 작성)은 core REST API에서 판단한다
-- 한 방 안에서 역할은 예약 때 고른 하나로 고정된다
+- 권한 표, 판단 근거, 검사 위치는 [권한(인가) 설계](authz.md)에 둔다
+- 판단은 표 하나를 따르는 판단 함수 하나로 한다 ([ADR-0032](../adr/0032-authz-check-permission-in-one-place.md))
 
 ## API
 
@@ -321,3 +312,4 @@ realtime이 방 안에서 판단하는 것 (예시):
 - [ADR-0011: 게이트웨이 없이 core가 직접 요청 제한을 한다](../adr/0011-auth-no-gateway.md)
 - [ADR-0012: 비밀번호 해시 앞에 알고리즘 이름표를 붙인다](../adr/0012-auth-prefix-password-hash.md)
 - [ADR-0013: 비밀번호 해싱 동시 처리 제한은 측정한 뒤 넣는다](../adr/0013-auth-limit-hashing-concurrency.md)
+- [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
