@@ -38,7 +38,7 @@
 ## 서버별 역할
 
 - core (Kotlin): REST API의 모든 권한 판단. "참가 중인 예약" 정의를 갖고, realtime에 `GetParticipants`로 같은 결과를 준다. 메모는 평가표에서 다시 보므로 core에 저장하고 core가 판단한다
-- realtime (Go): 방 안 진행(질문 넘기기, 2부 건너뛰기, 발화, 면접 마치기, 나가기)만 판단한다. 근거는 면접 시작 때 받은 참가자 목록이다 ([ADR-0006](../adr/0006-auth-room-role-from-reservation.md))
+- realtime (Go): 방 안 진행만 판단한다. 방이 없을 때 첫 `room.join`에서 `GetParticipants`를 호출해 받은 참가자 ID와 방 역할을 판단 근거로 삼고, 방이 삭제될 때까지 보관한다 ([방 설계](room.md#방의-수명))
 
 ## 판단 근거
 
@@ -150,9 +150,9 @@ GET /api/v1/members/2/resume/files/1
 
 ### realtime
 
-- 면접 시작 때 `GetParticipants`로 받은 목록(참가자 ID, 방 역할)을 방 메모리에 둔다
+- 방이 없을 때 첫 `room.join`에서 `GetParticipants`를 호출해 방을 만들고, 받은 목록(참가자 ID, 방 역할)을 방 메모리에 둔다. 이미 방이 있으면 core에 다시 묻지 않는다
 - 메시지를 처리하기 전에 메시지 종류에 맞는 권한을 이 목록으로 판단한다. 표에 없는 메시지 종류는 거부한다
-- 목록은 면접이 끝날 때까지 바꾸지 않는다. 면접 중 탈퇴한 회원은 realtime에서는 끝까지 참가자, core에서는 즉시 아니다
+- 목록은 방이 삭제될 때까지 보관한다. 면접 중 탈퇴한 회원은 방이 삭제될 때까지 realtime에서는 참가자 목록에 남지만, core에서는 즉시 권한이 없다
 
 ## 테스트
 
