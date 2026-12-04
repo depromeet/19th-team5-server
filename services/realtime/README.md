@@ -26,7 +26,8 @@ services/realtime/
 │       │   └── pion/      # Pion으로 만든 media 구현. 연결 관리, 패킷 전달, TURN
 │       └── relay/         # TURN 서버, 임시 자격 증명 생성과 검증
 └── test/
-    └── e2e/               # Playwright 기반 Chrome 브라우저 E2E 테스트
+    ├── e2e/               # Playwright 기반 Chrome 브라우저 E2E 테스트
+    └── stack/             # Docker Compose 전체 스택 블랙박스 Go E2E 테스트 (//go:build e2e)
 ```
 
 `relay`는 `turn`이라고 하면 import하는 `pion/turn`과 이름이 겹쳐서 붙인 이름이다.
@@ -112,6 +113,7 @@ go run ./cmd/realtime-dev
 `cmd/realtime`은 기본값이 없다. 아래 값이 하나라도 빠지면 뜨지 않고, 켜질 때 JWKS를 받지 못해도 뜨지 않는다.
 
 - `-http_addr`, `-voice_udp_addr`, `-voice_tcp_addr`: HTTP/WebSocket, 음성 UDP, 음성 ICE-TCP 리슨 주소
+- `-voice_public_ip`: WebRTC ICE host 후보에 광고할 외부 IPv4 주소 (선택, 컨테이너·NAT 뒤에서 실행할 때 지정)
 - `-origins`: 쉼표로 구분된 허용 WebSocket Origin 패턴 (선택)
 - `-jwks_url`: core JWKS 주소
 - `-ticket_issuer`, `-ticket_audience`: 티켓의 `iss`와, `aud`에 들어 있어야 할 자기 값
@@ -135,6 +137,17 @@ REALTIME_CORE_TOKEN=<토큰> go run ./cmd/realtime \
 cd services/realtime
 REALTIME_TEST_CORE_URL=http://localhost:8080 go test -run TestRunWithLocalCore ./cmd/realtime
 ```
+
+### 백엔드 전체 스택 E2E 테스트
+
+레포 루트에서 `docker compose up -d --build --wait`로 `postgres + core + realtime` 스택을 띄운 뒤 실행한다.
+
+```bash
+cd services/realtime
+go test -v -tags=e2e ./test/stack
+```
+
+환경 변수 `E2E_CORE_URL`(기본 `http://localhost:8080`)과 `E2E_REALTIME_URL`(기본 `ws://localhost:8081`)로 대상 주소를 바꿀 수 있다.
 
 ### 브라우저 E2E 테스트
 
