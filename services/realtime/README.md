@@ -4,17 +4,21 @@
 
 ## core에서 받아오는 것
 
-- `GetParticipants` (gRPC): 참여자 목록
+- `GetInterview` (gRPC): 면접 시간표와 참가자 목록. 계약은 [`proto/`](../../proto/)
+- JWKS (`GET /.well-known/jwks.json`): WebSocket 티켓을 검증할 공개키
 
 ## 패키지
 
 ```
 services/realtime/
-├── cmd/realtime-dev/      # 로컬 개발·브라우저 시험 서버. 프로덕션 cmd/realtime은 core 연동 시 추가한다
+├── cmd/realtime/          # 프로덕션 서버. core JWKS로 티켓을 검증하고 core gRPC로 예약을 받는다
+├── cmd/realtime-dev/      # 로컬 개발·브라우저 시험 서버
 ├── internal/
 │   ├── interview/         # 면접 진행 단계와 서버 타이머. 설계는 docs/design/interview.md
-│   ├── room/              # WebSocket 연결, 티켓 검증, 면접방 상태, 메시지 라우팅
+│   ├── interviewpb/       # proto/depromeet/interview/v1에서 생성한 코드. 직접 고치지 않는다
+│   ├── room/              # WebSocket 연결, 면접방 상태, 메시지 라우팅
 │   ├── space/             # 방 안 아바타 위치·자세 동기화. 설계는 docs/design/space.md
+│   ├── ticket/            # WebSocket 티켓 검증, JWKS 캐시, jti 기억
 │   └── voice/             # 음성 서버. 설계는 docs/design/voice.md
 │       ├── protocol/      # voice.* 메시지 타입과 JSON 변환
 │       ├── signaling/     # 방 작업 큐, 방 상태, 구독 정책, 협상 상태 머신
@@ -29,8 +33,10 @@ services/realtime/
 
 ```mermaid
 flowchart TD
-    main["cmd/realtime-dev"]
+    main["cmd/realtime, cmd/realtime-dev"]
     rt["room"]
+    tk["ticket"]
+    pb["interviewpb"]
     sp["space"]
     iv["interview"]
     sig["voice/signaling"]
@@ -40,6 +46,8 @@ flowchart TD
     relay["voice/relay"]
 
     main --> rt
+    main --> tk
+    main --> pb
     main --> sp
     main --> iv
     main --> sig
@@ -57,7 +65,7 @@ flowchart TD
 1. 위 그림의 화살표를 거스르는 import는 하지 않는다. 지금은 리뷰로 확인하고, 자동 검사 방법은 아직 정하지 않았다.
 2. `protocol`, `media`, `relay`는 다른 음성 패키지를 import하지 않는다.
 3. Pion은 `media/pion`과 `relay`에서만 import한다. `media` 계약에는 Pion 타입이 나오지 않는다.
-4. `room`, `space`, `interview`, `voice` 패키지는 서로 import하지 않는다. `room`은 음성·공간·면접 진행 방을 자신의 인터페이스로 받고, `cmd/` 진입점 패키지가 `voice/signaling`, `space`, `interview`를 조립해 넘긴다.
+4. `room`, `space`, `interview`, `voice`, `ticket` 패키지는 서로 import하지 않는다. `room`은 음성·공간·면접 진행 방, 티켓 검증, 예약 조회를 자신의 인터페이스로 받고, `cmd/` 진입점 패키지가 나머지 패키지를 조립해 넘긴다. core gRPC 클라이언트는 `cmd/realtime`만 쓰므로 패키지로 나누지 않고, `cmd/realtime`이 생성 코드(`interviewpb`) 응답을 `room` 값으로 바로 바꾼다.
 5. 구현체를 만들어 연결하는 코드는 `cmd/` 진입점 패키지에만 둔다. 다른 패키지는 생성자로 받은 인터페이스만 쓴다. 예외로 `signaling`의 외부 통합 테스트(`signaling_test`)는 `media/pion`과 가짜 클라이언트용 Pion 패키지로, `room`의 외부 통합 테스트(`room_test`)는 `space`, `interview`, `signaling`, `voice/protocol`, `media/pion`과 가짜 클라이언트용 Pion 패키지로 실제 연결을 만든다.
 6. 디렉터리 중첩은 '부모는 계약, 자식은 구현'일 때만 쓴다. `media`와 `media/pion`만 해당한다. `voice/`에는 Go 코드를 두지 않는다.
 7. 인터페이스는 쓰는 쪽 패키지에 둔다. 예외는 `media` 계약 하나다. 구현이 이름을 써야 하는 타입(`Open`이 돌려주는 `Conn`, `AddCandidate`가 받는 `Candidate`)이 있어, 쓰는 쪽인 `signaling`에 두면 `media/pion`이 `signaling`을 import하게 된다.
@@ -83,7 +91,7 @@ flowchart TD
 
 ## 실행 방법
 
-로컬 개발과 브라우저 계약 검증에는 `cmd/realtime-dev`를 띄운다. 티켓을 그대로 회원 ID로 쓰고 고정 참가자 목록(`m1`~`m4`)을 돌려주며, `/`에서 브라우저 시험 페이지를 함께 서빙한다. 면접 진행은 방을 만든 30초 뒤 시작하고, 착석 60초, 1·2·3부 각 5분으로 진행한다. 프로덕션용 `cmd/realtime`은 core 연동 시 추가한다.
+로컬 개발과 브라우저 계약 검증에는 `cmd/realtime-dev`를 띄운다. 티켓을 그대로 회원 ID로 쓰고 고정 참가자 목록(`m1`~`m4`, 아바타 `"1"`, `"2"`)을 돌려주며, `/`에서 브라우저 시험 페이지를 함께 서빙한다. 면접 진행은 방을 만든 30초 뒤 시작하고, 착석 60초, 1·2·3부 각 5분으로 진행한다.
 
 ```bash
 cd services/realtime
@@ -98,6 +106,35 @@ go run ./cmd/realtime-dev
 - `-voice_udp` (기본 `127.0.0.1:50000`): 음성 UDP 리슨 주소
 - `-voice_tcp` (기본 `127.0.0.1:50000`): 음성 ICE-TCP 리슨 주소
 - `-origins` (기본 비어 있음): 쉼표로 구분된 허용 WebSocket Origin 패턴
+
+### 프로덕션 서버
+
+`cmd/realtime`은 기본값이 없다. 아래 값이 하나라도 빠지면 뜨지 않고, 켜질 때 JWKS를 받지 못해도 뜨지 않는다.
+
+- `-http_addr`, `-voice_udp_addr`, `-voice_tcp_addr`: HTTP/WebSocket, 음성 UDP, 음성 ICE-TCP 리슨 주소
+- `-origins`: 쉼표로 구분된 허용 WebSocket Origin 패턴 (선택)
+- `-jwks_url`: core JWKS 주소
+- `-ticket_issuer`, `-ticket_audience`: 티켓의 `iss`와, `aud`에 들어 있어야 할 자기 값
+- `-core_grpc_addr`: core gRPC 주소
+- 환경 변수 `REALTIME_CORE_TOKEN`: core gRPC 공유 토큰 (`ps`에 보이지 않게 플래그로 받지 않는다)
+
+로컬 core(`./gradlew bootRun`, 8080)와 붙이는 예. core gRPC 서버는 아직 없어 주소는 정해지지 않았다:
+
+```bash
+cd services/realtime
+REALTIME_CORE_TOKEN=<토큰> go run ./cmd/realtime \
+  -http_addr 127.0.0.1:8081 -voice_udp_addr 127.0.0.1:50000 -voice_tcp_addr 127.0.0.1:50000 \
+  -jwks_url http://localhost:8080/.well-known/jwks.json \
+  -ticket_issuer http://localhost:8080 -ticket_audience ws://localhost:8081 \
+  -core_grpc_addr <core gRPC 주소>
+```
+
+로컬 core가 발급한 티켓으로 `cmd/realtime`에 입장하는 테스트는 core 주소를 줄 때만 돈다. core에 가입해 티켓을 받고, 아직 없는 core gRPC는 가짜 서버로 대신한다:
+
+```bash
+cd services/realtime
+REALTIME_TEST_CORE_URL=http://localhost:8080 go test -run TestRunWithLocalCore ./cmd/realtime
+```
 
 ### 브라우저 E2E 테스트
 
