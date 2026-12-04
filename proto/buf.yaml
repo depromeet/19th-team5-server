@@ -1,0 +1,9 @@
+version: v2
+lint:
+  use:
+    - STANDARD
+  # Follow AIP instead: Get returns the resource itself (AIP-131), and values
+  # of an enum nested in a message are not prefixed with its name (AIP-126).
+  except:
+    - RPC_RESPONSE_STANDARD_NAME
+    - ENUM_VALUE_PREFIX

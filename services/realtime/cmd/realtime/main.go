@@ -1,0 +1,318 @@
+// Command realtime runs the interview room WebSocket and voice SFU server
+// against core: tickets are verified with core's JWKS and reservations are
+// loaded from core over gRPC.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/space"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/ticket"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media/pion"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/signaling"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
+	"google.golang.org/protobuf/types/known/durationpb"
+)
+
+// coreTokenEnv names the environment variable with the shared gRPC token, so
+// that the token does not show up in the process list.
+const coreTokenEnv = "REALTIME_CORE_TOKEN"
+
+// seatingDuration is a progress rule of realtime, not reservation data.
+const seatingDuration = time.Minute
+
+type config struct {
+	httpAddr       string
+	voiceUDPAddr   string
+	voiceTCPAddr   string
+	originPatterns []string
+	jwksURL        string
+	ticketIssuer   string
+	ticketAudience string
+	coreAddr       string
+	coreToken      string
+}
+
+func main() {
+	httpAddr := flag.String("http_addr", "", "HTTP listen address (required)")
+	voiceUDPAddr := flag.String("voice_udp_addr", "", "voice UDP listen address (required)")
+	voiceTCPAddr := flag.String("voice_tcp_addr", "", "voice TCP listen address (required)")
+	origins := flag.String("origins", "", "comma-separated allowed WebSocket origin patterns")
+	jwksURL := flag.String("jwks_url", "", "core JWKS URL (required)")
+	ticketIssuer := flag.String("ticket_issuer", "", "required iss claim of WebSocket tickets (required)")
+	ticketAudience := flag.String("ticket_audience", "", "aud value WebSocket tickets must carry (required)")
+	coreGRPCAddr := flag.String("core_grpc_addr", "", "core gRPC address (required)")
+	flag.Parse()
+
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	cfg := config{
+		httpAddr:       *httpAddr,
+		voiceUDPAddr:   *voiceUDPAddr,
+		voiceTCPAddr:   *voiceTCPAddr,
+		jwksURL:        *jwksURL,
+		ticketIssuer:   *ticketIssuer,
+		ticketAudience: *ticketAudience,
+		coreAddr:       *coreGRPCAddr,
+		coreToken:      os.Getenv(coreTokenEnv),
+	}
+	for p := range strings.SplitSeq(*origins, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			cfg.originPatterns = append(cfg.originPatterns, p)
+		}
+	}
+	var missing []string
+	for _, f := range []struct{ name, value string }{
+		{"-http_addr", cfg.httpAddr},
+		{"-voice_udp_addr", cfg.voiceUDPAddr},
+		{"-voice_tcp_addr", cfg.voiceTCPAddr},
+		{"-jwks_url", cfg.jwksURL},
+		{"-ticket_issuer", cfg.ticketIssuer},
+		{"-ticket_audience", cfg.ticketAudience},
+		{"-core_grpc_addr", cfg.coreAddr},
+		{coreTokenEnv, cfg.coreToken},
+	} {
+		if f.value == "" {
+			missing = append(missing, f.name)
+		}
+	}
+	if len(missing) > 0 {
+		logger.Error("missing required settings", "settings", missing)
+		os.Exit(2)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err := run(ctx, logger, cfg)
+	stop()
+	if err != nil {
+		logger.Error("realtime server failed", "err", err)
+		os.Exit(1)
+	}
+}
+
+// run serves until ctx is done or the HTTP server fails.
+func run(ctx context.Context, logger *slog.Logger, cfg config) error {
+	// Fetching the JWKS at startup surfaces a wrong -jwks_url right after a
+	// deploy.
+	verifier, err := ticket.NewVerifier(ctx, ticket.Options{
+		JWKSURL:  cfg.jwksURL,
+		Issuer:   cfg.ticketIssuer,
+		Audience: cfg.ticketAudience,
+		Logger:   logger,
+	})
+	if err != nil {
+		return fmt.Errorf("load JWKS: %w", err)
+	}
+	defer verifier.Close()
+
+	coreConn, err := dialCore(cfg.coreAddr, cfg.coreToken)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := coreConn.Close(); err != nil {
+			logger.Warn("core gRPC close failed", "err", err)
+		}
+	}()
+
+	var lc net.ListenConfig
+	udpConn, err := lc.ListenPacket(ctx, "udp4", cfg.voiceUDPAddr)
+	if err != nil {
+		return err
+	}
+	tcpListener, err := lc.Listen(ctx, "tcp4", cfg.voiceTCPAddr)
+	if err != nil {
+		return errors.Join(err, udpConn.Close())
+	}
+	driver := pion.NewDriver(udpConn, tcpListener)
+	voiceSrv := signaling.NewServer(driver, logger)
+
+	roomSrv := room.NewServer(verifier, reservationStore{core: interviewpb.NewInterviewServiceClient(coreConn)}, room.Options{
+		Logger:         logger,
+		OriginPatterns: cfg.originPatterns,
+		NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
+			return voiceSrv.NewRoom(send)
+		},
+		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
+			return space.NewRoom(send, logger)
+		},
+		NewInterviewRoom: newInterviewRoom(logger),
+	})
+
+	mux := http.NewServeMux()
+	mux.Handle("/ws", roomSrv)
+	httpSrv := &http.Server{
+		Addr:              cfg.httpAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("realtime server listening", "http", cfg.httpAddr, "voiceUdp", udpConn.LocalAddr().String(), "voiceTcp", tcpListener.Addr().String())
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	var serveErr error
+	select {
+	case serveErr = <-errCh:
+	case <-ctx.Done():
+		logger.Info("shutting down realtime server")
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
+		logger.Warn("HTTP server shutdown failed", "err", err)
+	}
+	if err := roomSrv.Shutdown(shutdownCtx); err != nil {
+		logger.Warn("room server shutdown failed", "err", err)
+	}
+	if err := driver.Close(); err != nil {
+		logger.Warn("voice driver close failed", "err", err)
+	}
+	return serveErr
+}
+
+// newInterviewRoom starts each room's interview with its reserved timetable
+// and counts the reserved interviewees.
+func newInterviewRoom(logger *slog.Logger) room.InterviewRoomFactory {
+	return func(send func(ctx context.Context, participantID string, msg []byte), res room.Reservation) room.InterviewRoom {
+		interviewees := 0
+		for _, m := range res.Members {
+			if m.Role == room.RoleInterviewee {
+				interviewees++
+			}
+		}
+		return interview.NewRoom(send, interview.Options{
+			Schedule: interview.Schedule{
+				StartTime:       res.Schedule.StartTime,
+				SeatingDuration: seatingDuration,
+				CommonDuration:  res.Schedule.CommonDuration,
+				CustomDuration:  res.Schedule.CustomDuration,
+				FreeDuration:    res.Schedule.FreeDuration,
+			},
+			ExpectedInterviewees: interviewees,
+			Logger:               logger,
+		})
+	}
+}
+
+// dialCore returns a connection to the core gRPC server at target that sends
+// token with every call, without TLS (ADR-0009). It does not connect until
+// the first call. Call Close on the connection when done.
+func dialCore(target, token string) (*grpc.ClientConn, error) {
+	return grpc.NewClient(target,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithPerRPCCredentials(bearerToken(token)),
+	)
+}
+
+// bearerToken sends the shared token as "authorization: Bearer <token>".
+type bearerToken string
+
+func (t bearerToken) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{"authorization": "Bearer " + string(t)}, nil
+}
+
+// RequireTransportSecurity returns false because v1 has no TLS (ADR-0009).
+func (bearerToken) RequireTransportSecurity() bool {
+	return false
+}
+
+// reservationStore loads reservations from core's InterviewService.
+type reservationStore struct {
+	core interviewpb.InterviewServiceClient
+}
+
+// Reservation returns the reservation of the interview with interviewID. It
+// maps FAILED_PRECONDITION to [room.ErrRoomNotOpen], NOT_FOUND and
+// INVALID_ARGUMENT to [room.ErrNotFound], and rejects a response that breaks
+// the contract's validity rules (RFC-0001).
+func (s reservationStore) Reservation(ctx context.Context, interviewID string) (room.Reservation, error) {
+	resp, err := s.core.GetInterview(ctx, &interviewpb.GetInterviewRequest{Name: "interviews/" + interviewID})
+	if err != nil {
+		switch status.Code(err) {
+		case codes.FailedPrecondition:
+			return room.Reservation{}, fmt.Errorf("%w: %w", room.ErrRoomNotOpen, err)
+		case codes.NotFound, codes.InvalidArgument:
+			return room.Reservation{}, fmt.Errorf("%w: %w", room.ErrNotFound, err)
+		}
+		return room.Reservation{}, err
+	}
+	return reservationFromProto(resp)
+}
+
+// reservationFromProto converts a GetInterview response and rejects one that
+// breaks the contract's validity rules (RFC-0001).
+func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
+	if err := in.GetStartTime().CheckValid(); err != nil {
+		return room.Reservation{}, fmt.Errorf("invalid start_time: %w", err)
+	}
+	names := [...]string{"common_duration", "custom_duration", "free_duration"}
+	var durations [len(names)]time.Duration
+	for i, d := range [...]*durationpb.Duration{in.GetCommonDuration(), in.GetCustomDuration(), in.GetFreeDuration()} {
+		if err := d.CheckValid(); err != nil {
+			return room.Reservation{}, fmt.Errorf("invalid %s: %w", names[i], err)
+		}
+		if durations[i] = d.AsDuration(); durations[i] <= 0 {
+			return room.Reservation{}, fmt.Errorf("invalid %s: %v is not positive", names[i], durations[i])
+		}
+	}
+	out := room.Reservation{
+		Members: make([]room.Member, 0, len(in.GetParticipants())),
+		Schedule: room.Schedule{
+			StartTime:      in.GetStartTime().AsTime(),
+			CommonDuration: durations[0],
+			CustomDuration: durations[1],
+			FreeDuration:   durations[2],
+		},
+	}
+	for _, p := range in.GetParticipants() {
+		var role room.Role
+		switch p.GetRole() {
+		case interviewpb.Participant_INTERVIEWER:
+			role = room.RoleInterviewer
+		case interviewpb.Participant_INTERVIEWEE:
+			role = room.RoleInterviewee
+		default:
+			return room.Reservation{}, fmt.Errorf("participant %q has invalid role %v", p.GetMemberId(), p.GetRole())
+		}
+		switch {
+		case p.GetMemberId() == "":
+			return room.Reservation{}, errors.New("participant has empty member_id")
+		case p.GetAvatarId() <= 0:
+			return room.Reservation{}, fmt.Errorf("participant %q has invalid avatar_id %d", p.GetMemberId(), p.GetAvatarId())
+		}
+		out.Members = append(out.Members, room.Member{
+			MemberID: p.GetMemberId(),
+			Nickname: p.GetNickname(),
+			Role:     role,
+			Avatar:   strconv.Itoa(int(p.GetAvatarId())),
+		})
+	}
+	return out, nil
+}

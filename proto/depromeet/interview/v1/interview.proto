@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package depromeet.interview.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb;interviewpb";
+option java_multiple_files = true;
+option java_outer_classname = "InterviewProto";
+option java_package = "com.depromeet.core.interview.grpc.v1";
+
+// Serves interviews to the realtime server, which calls it once when it
+// creates an interview room.
+service InterviewService {
+  // Gets an interview's timetable and reserved participants.
+  rpc GetInterview(GetInterviewRequest) returns (Interview);
+}
+
+// An interview's timetable and reserved participants.
+message Interview {
+  // The resource name of the interview. Format: `interviews/{interview}`,
+  // where `{interview}` is a positive integer of 1 to 19 digits, for example
+  // `interviews/31`.
+  string name = 1;
+  // When seating begins.
+  google.protobuf.Timestamp start_time = 2;
+  // How long part 1 (the `COMMON` stage) lasts. Must be positive.
+  google.protobuf.Duration common_duration = 3;
+  // How long part 2 (the `CUSTOM` stage) lasts. Must be positive.
+  google.protobuf.Duration custom_duration = 4;
+  // How long part 3 (the `FREE` stage) lasts. Must be positive.
+  google.protobuf.Duration free_duration = 5;
+  // The members reserved for the interview.
+  repeated Participant participants = 6;
+}
+
+// Request message for `InterviewService.GetInterview`.
+message GetInterviewRequest {
+  // The resource name of the interview. Format: `interviews/{interview}`,
+  // where `{interview}` is a positive integer of 1 to 19 digits, for example
+  // `interviews/31`.
+  string name = 1;
+}
+
+// A member reserved for an interview.
+message Participant {
+  // The member ID, equal to the `sub` claim of the member's WebSocket ticket.
+  string member_id = 1;
+  // The member's nickname shown to the other participants.
+  string nickname = 2;
+
+  // A participant's role in the interview. New values may be added; the
+  // realtime server rejects a response with a value it does not know.
+  enum Role {
+    // Not set. The realtime server rejects a response with this value.
+    ROLE_UNSPECIFIED = 0;
+    // Asks the questions.
+    INTERVIEWER = 1;
+    // Answers the questions.
+    INTERVIEWEE = 2;
+  }
+
+  // The participant's role in the interview.
+  Role role = 3;
+  // The member's onboarding avatar number, 1 or greater.
+  int32 avatar_id = 4;
+}
