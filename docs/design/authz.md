@@ -89,7 +89,7 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | `room:create`, `room:cancel` | `ADMIN` | | core (`/api/v1/admin/**`) |
 | `room-request:create` | `MEMBER` | 횟수는 예약 설계 | core |
 | `room-request:list` | `ADMIN` | | core (`/api/v1/admin/**`) |
-| `reservation:create` | `MEMBER` | `ACTIVE`, 온보딩 완료, `now <= starts_at - 1시간`. 면접자 예약은 경험·자소서·포트폴리오가 각각 1개 이상 있어야 한다 | core |
+| `reservation:create` | `MEMBER` | `ACTIVE`, 온보딩 완료, `now <= starts_at - 1시간`. 면접자 예약은 경험·자소서·포트폴리오 중 하나 이상 등록되어 있어야 한다 | core |
 | `reservation:read` | 본인 | | core |
 | `reservation:cancel` | 본인 | `now < starts_at - 1시간` | core |
 
