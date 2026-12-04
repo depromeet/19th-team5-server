@@ -26,7 +26,7 @@
 
 ## 서버별 역할
 
-- core (Kotlin): 면접 시간표(시작 시각, 단계별 시간)와 참가자 역할의 원본 데이터를 제공한다. 방에 들어올 수 있는 시간(대기실 오픈부터 면접 종료까지)을 정하고, 그 밖이면 `GetParticipants`를 `FAILED_PRECONDITION`으로 거절한다. 지금 `GetParticipants`는 시간표를 돌려주지 않는다. 응답에 시간표를 더하는 일은 core 연동에서 정하고, 그 전까지 실시간 서버는 설정한 시간표를 쓴다. 이때 시작 시각은 방을 만든 시각에 설정값을 더한 시각으로 보고, 대기실 오픈 검사는 하지 않는다.
+- core (Kotlin): 면접 시간표(시작 시각, 단계별 시간)와 참가자 역할의 원본 데이터를 제공한다. 방에 들어올 수 있는 시간(대기실 오픈부터 면접 종료까지)을 정하고, 그 밖이면 `GetInterview`를 `FAILED_PRECONDITION`으로 거절한다. `GetInterview`는 시작 시각과 1·2·3부 시간, 참가자 목록을 함께 돌려준다([RFC-0001](../rfc/0001-room-interview-grpc.md)). 착석 시간(60초)은 예약 데이터가 아니라 진행 규칙이라 실시간 서버가 정한다.
 - realtime (Go): 면접 진행 상태 머신과 서버 타이머 관리, 지금 질문 보관, `interview.*` 메시지 파싱·권한·단계 검증, `interview.state` 단건 전송과 브로드캐스트.
 
 ## 흐름
@@ -65,7 +65,7 @@ stateDiagram-v2
 2. 면접자(`INTERVIEWEE`)는 착석 준비가 끝나면 `interview.sit`을 보낸다.
    - 아직 착석하지 않은 면접자가 보내면 착석 집합에 추가한다.
    - 이미 착석한 면접자가 다시 보내면 에러 없이 무시한다.
-3. 예약된 면접자 수(실시간 서버 설정값, 기본 2명) 전원이 착석하면 즉시 `COMMON`으로 전이하고 `autoSeated: false`로 방 전체에 `interview.state`를 브로드캐스트한다. 아직 전원이 아니면 갱신된 착석 집합을 담아 `SEATING` 상태의 `interview.state`를 방 전체에 브로드캐스트한다.
+3. 예약된 면접자 수(core가 준 참가자 목록의 `INTERVIEWEE` 수) 전원이 착석하면 즉시 `COMMON`으로 전이하고 `autoSeated: false`로 방 전체에 `interview.state`를 브로드캐스트한다. 아직 전원이 아니면 갱신된 착석 집합을 담아 `SEATING` 상태의 `interview.state`를 방 전체에 브로드캐스트한다.
 4. `SEATING` 타이머(초기값 60초)가 만료되면 미입장·미착석 면접자가 있더라도 `COMMON`으로 자동 전이하고 `autoSeated: true`로 방 전체에 `interview.state`를 브로드캐스트한다. 착석 집합(`seatedParticipantIds`)은 바꾸지 않는다.
 5. 마지막 `interview.sit`과 60초 만료가 겹치면 먼저 처리된 쪽이 전이와 `autoSeated` 값을 정하고, 나중 것은 `SEATING`이 아니므로 전이하지 않는다. 나중에 처리된 `interview.sit`에는 `interview.error`(`invalid-stage`)를 보낸다. 클라이언트는 이미 `COMMON`의 `interview.state`를 받았으면 이 에러를 사용자에게 띄우지 않아도 된다.
 6. `seatedParticipantIds`는 `participantId` 오름차순으로 정렬해 보낸다.
@@ -119,7 +119,7 @@ sequenceDiagram
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 면접방 → 면접 진행 | 그 방의 시간표(시작 시각, 단계별 시간. core 연동 전에는 방을 만들 때 설정한 시간표를, core가 시간표를 주면 참가자 목록을 받은 뒤 넘긴다), 입장·재접속(`room.join`, 참가자 ID·역할), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 면접방 → 면접 진행 | 그 방의 예약(시작 시각, 단계별 시간, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 입장·재접속(`room.join`, 참가자 ID·역할), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지 |
 
 ## API
@@ -178,3 +178,5 @@ sequenceDiagram
 - [ADR-0020: 면접방 입장은 연결 뒤 메시지로 하고, 참가자 목록은 바뀔 때마다 전체를 보낸다](../adr/0020-room-join-by-message-and-send-whole-list.md)
 - [ADR-0028: 면접 진행 단계와 타이머는 실시간 서버 메모리에서 관리하고, 단계 전이는 `expectedStage`를 받는 전이 메시지로 한다](../adr/0028-interview-manage-stage-in-memory.md)
 - [ADR-0029: 출제한 질문은 `interview.state`의 지금 질문으로 공유하고, 실시간 서버는 질문 문구를 검증하지 않는다](../adr/0029-interview-share-question-in-state.md)
+- [ADR-0030: 실시간 서버는 core의 `GetInterview` 하나로 면접 시간표와 참가자 목록을 받는다](../adr/0030-room-get-interview-over-grpc.md)
+- [ADR-0031: 실시간 서버는 JWKS 캐시를 직접 짜고, 면접 진행 방은 core 예약을 받은 뒤 만든다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)

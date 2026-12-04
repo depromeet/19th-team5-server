@@ -40,8 +40,6 @@ const (
 	roleInterviewee = "INTERVIEWEE"
 )
 
-const defaultExpectedInterviewees = 2
-
 const (
 	typeSit          = "interview.sit"
 	typeAdvanceStage = "interview.advanceStage"
@@ -218,7 +216,7 @@ type Options struct {
 	// Schedule is required; a zero Schedule runs every stage at once.
 	Schedule Schedule
 	// ExpectedInterviewees is how many interviewees must sit before SEATING
-	// ends early. Defaults to 2.
+	// ends early: the reserved interviewees, which can be zero.
 	ExpectedInterviewees int
 	// Logger defaults to slog.Default().
 	Logger *slog.Logger
@@ -254,10 +252,6 @@ type Room struct {
 // NewRoom creates a [Room] that delivers outgoing interview.* messages
 // through send. send must not block.
 func NewRoom(send func(ctx context.Context, participantID string, msg []byte), opts Options) *Room {
-	expected := opts.ExpectedInterviewees
-	if expected <= 0 {
-		expected = defaultExpectedInterviewees
-	}
 	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -265,7 +259,7 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), o
 	return &Room{
 		send:                 send,
 		schedule:             opts.Schedule,
-		expectedInterviewees: expected,
+		expectedInterviewees: opts.ExpectedInterviewees,
 		logger:               logger,
 		roles:                make(map[string]string),
 		seated:               make(map[string]struct{}),

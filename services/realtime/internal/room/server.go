@@ -32,7 +32,8 @@ type Options struct {
 	// space.* messages are rejected as unknown-type.
 	NewSpaceRoom SpaceRoomFactory
 	// NewInterviewRoom creates an interview stage room for each interview
-	// room. If nil, interview.* messages are rejected as unknown-type.
+	// room once its reservation is loaded. If nil, interview.* messages are
+	// rejected as unknown-type.
 	NewInterviewRoom InterviewRoomFactory
 	// PingInterval is how often the server sends WebSocket pings. Defaults to 10s.
 	PingInterval time.Duration
@@ -56,7 +57,7 @@ type Server struct {
 }
 
 // NewServer creates a [Server] backed by verifier and store.
-func NewServer(verifier TicketVerifier, store ParticipantStore, opts Options) *Server {
+func NewServer(verifier TicketVerifier, store ReservationStore, opts Options) *Server {
 	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()

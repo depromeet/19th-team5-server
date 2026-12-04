@@ -26,7 +26,7 @@
 
 ## 서버별 역할
 
-- core (Kotlin): WebSocket 티켓 발급, 참가자 목록 제공(gRPC `GetParticipants`)
+- core (Kotlin): WebSocket 티켓 발급, 면접 시간표와 참가자 목록 제공(gRPC `GetInterview`)
 - realtime (Go): WebSocket 연결과 티켓 검증, 면접방 상태(참가자, 연결 상태), 방 안 기능으로 메시지 전달
 
 ## 흐름
@@ -43,16 +43,16 @@ sequenceDiagram
     B->>R: ② /ws?ticket=티켓
     R-->>B: 101 업그레이드
     B->>R: ③ room.join (interviewId)
-    R->>C: ④ GetParticipants(interviewId) (방이 없을 때만)
-    C-->>R: 참가자 목록
+    R->>C: ④ GetInterview("interviews/{interviewId}") (방이 없을 때만)
+    C-->>R: 시간표와 참가자 목록
     R-->>B: ⑤ room.joined (participantId)
     R-->>B: ⑥ room.participants (방의 모든 연결에)
 ```
 
 1. 브라우저는 티켓을 받아 WebSocket을 연다(①②). 티켓 검증은 업그레이드 전에 끝난다(인증/인가 설계 "WebSocket 연결 (티켓)").
 2. 연결이 열리면 `room.join`으로 들어갈 방을 고른다(③). 연결 하나는 방 하나에만 들어가고, `room.join`은 연결마다 한 번만 보낸다.
-3. 메모리에 그 방이 없으면 core에서 참가자 목록을 받아 방을 만든다(④). 방을 만드는 동안 들어온 다른 `room.join`은 기다렸다가 같은 목록으로 처리한다. 방이 이미 있으면 core에 다시 묻지 않는다.
-4. 목록에 없는 계정이면 연결을 `4003 FORBIDDEN`으로 닫는다. 대기실 오픈 전이거나 면접이 끝났으면(`FAILED_PRECONDITION`) `4012 ROOM_NOT_OPEN`으로, core가 응답하지 않으면 `1013 Try Again Later`로 닫는다.
+3. 메모리에 그 방이 없으면 core에서 시간표와 참가자 목록을 받아 방을 만든다(④). 면접 진행 방은 이때 받은 시간표로 만든다. 방을 만드는 동안 들어온 다른 `room.join`은 기다렸다가 같은 목록으로 처리한다. 방이 이미 있으면 core에 다시 묻지 않는다.
+4. 목록에 없는 계정이거나 그런 면접이 없으면(`NOT_FOUND`, 형식이 틀린 ID의 `INVALID_ARGUMENT`) 연결을 `4003 FORBIDDEN`으로 닫는다. 대기실 오픈 전이거나 면접이 끝났으면(`FAILED_PRECONDITION`) `4012 ROOM_NOT_OPEN`으로, core가 응답하지 않거나 응답이 계약의 유효성 규칙을 어기면 `1013 Try Again Later`로 닫는다. 상태 코드 대응은 [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절을 따른다.
 5. 들어온 참가자에게 방 참가자 ID를 알리고(⑤), 참가자 목록이 바뀌었으므로 방의 모든 연결에 새 목록을 보낸다(⑥).
 
 `room.joined`를 받은 뒤에야 다른 기능의 메시지(`voice.join` 등)를 보낼 수 있다. 그 전에 보낸 메시지에는 `room.error`로 답한다.
@@ -61,7 +61,7 @@ sequenceDiagram
 
 - 방 참가자 ID는 계정이 그 방에 처음 들어올 때 정하고, 방이 메모리에 있는 동안 바뀌지 않는다. 퇴장했다가 다시 들어와도 같은 ID를 받는다. 형식은 `p1`, `p2`처럼 방 안에서 들어온 순서대로 붙인다.
 - 참가자 목록에는 지금 방에 있는 참가자만 넣는다. 연결된 참가자와 끊긴 뒤 유예 중인 참가자가 해당하고, 아직 들어오지 않았거나 나간 참가자는 넣지 않는다.
-- 아바타는 core가 `GetParticipants`로 돌려준 문자열을 해석하지 않고 그대로 전달한다.
+- 아바타는 core가 `GetInterview`로 돌려준 아바타 번호(`avatar_id`)를 10진 문자열로 바꿔 전달하고, 그 밖에는 해석하지 않는다.
 - 준비 상태(`ready`)는 처음 입장할 때 `false`로 시작한다. 참가자가 `room.setReady`로 준비 상태를 바꾸면, 값이 실제로 바뀐 경우 방의 모든 연결에 새 참가자 목록을 보낸다. 같은 값으로 다시 보내면 무시한다.
 - 목록이 바뀔 때마다 바뀐 부분이 아니라 목록 전체를 방의 모든 연결에 보낸다.
 
@@ -118,7 +118,7 @@ stateDiagram-v2
 | 음성 서버 → 실시간 서버 | 참가자 한 명에게 보낼 `voice.*` 메시지 |
 | 실시간 서버 → 공간 동기화 | 입장·재접속(`room.join`), 퇴장(`room.leave`, 유예 만료), 들어온 `space.*` 메시지 |
 | 공간 동기화 → 실시간 서버 | 참가자 한 명에게 보낼 `space.*` 메시지 |
-| 실시간 서버 → 면접 진행 | 그 방의 시간표(core 연동 전에는 방을 만들 때 설정한 시간표, core가 시간표를 주면 참가자 목록을 받은 뒤), 입장·재접속(`room.join`, 역할 포함), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 실시간 서버 → 면접 진행 | 그 방의 예약(시간표와 참가자 목록. core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다), 입장·재접속(`room.join`, 역할 포함), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 실시간 서버 | 참가자 한 명에게 보낼 `interview.*` 메시지 |
 
 음성 입장은 방 입장과 따로다. 브라우저는 `room.joined`를 받은 뒤 마이크 권한을 받고 `voice.join`을 보낸다.
@@ -164,8 +164,8 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 | --- | --- | --- |
 | `1000` | `room.leave` 뒤 | 없음 |
 | `1001 Going Away` | 서버 종료 또는 재시작 | 재연결 규칙대로 다시 연결 |
-| `1013 Try Again Later` | core가 참가자 목록에 응답하지 않음 | 재연결 규칙대로 다시 연결 |
-| `4003 FORBIDDEN` | 참가자 목록에 없는 계정 | 다시 연결하지 않음 |
+| `1013 Try Again Later` | core가 면접 조회에 응답하지 않거나 응답이 유효성 규칙을 어김 | 재연결 규칙대로 다시 연결 |
+| `4003 FORBIDDEN` | 참가자 목록에 없는 계정, 없는 면접 | 다시 연결하지 않음 |
 | `4009 REPLACED` | 같은 계정의 새 연결이 대신함 | 다시 연결하지 않고 `RTCPeerConnection`을 닫음 |
 | `4012 ROOM_NOT_OPEN` | 대기실 오픈 전이거나 면접이 끝남 | 다시 연결하지 않음 |
 
@@ -173,7 +173,7 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 
 **gRPC** (realtime → core)
 
-- `GetParticipants(interviewId)`: 참가자마다 회원 ID, 닉네임, 방 역할, 아바타를 돌려준다. 계약은 [`proto/`](../../proto/)에 둔다. 에러와 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
+- `GetInterview(name)`: 면접 시작 시각, 1·2·3부 시간, 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
 
 ## 관련 결정
 
@@ -182,3 +182,5 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 - [ADR-0018: 음성 시그널링은 서버만 offer를 만들고 W3C 이름과 AIP-193 에러 형식을 쓴다](../adr/0018-voice-signaling.md)
 - [ADR-0020: 면접방 입장은 연결 뒤 메시지로 하고, 참가자 목록은 바뀔 때마다 전체를 보낸다](../adr/0020-room-join-by-message-and-send-whole-list.md)
 - [ADR-0021: 실시간 서버 WebSocket은 coder/websocket을 쓴다](../adr/0021-realtime-use-coder-websocket.md)
+- [ADR-0030: 실시간 서버는 core의 `GetInterview` 하나로 면접 시간표와 참가자 목록을 받는다](../adr/0030-room-get-interview-over-grpc.md)
+- [ADR-0031: 실시간 서버는 JWKS 캐시를 직접 짜고, 면접 진행 방은 core 예약을 받은 뒤 만든다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)

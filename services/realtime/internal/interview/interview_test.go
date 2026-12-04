@@ -52,7 +52,7 @@ func newTestRoom(startIn time.Duration) (*Room, *fakeSender) {
 		CommonDuration:  300 * time.Second,
 		CustomDuration:  300 * time.Second,
 		FreeDuration:    300 * time.Second,
-	}})
+	}, ExpectedInterviewees: 2})
 	return r, f
 }
 
