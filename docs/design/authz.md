@@ -105,7 +105,7 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | --- | --- | --- | --- |
 | `room.join` | 그 방 참가자 | core가 허용한 입장 시간 안 | core (시간) + realtime (참가자 목록) |
 | `room.setReady` | 그 방 참가자 본인 | 마이크 오디오가 준비되면 클라이언트가 자동 전송한다. 본인 상태만 설정한다 | realtime |
-| `recording:choose` | 그 방 참가자 본인 | 본인 녹음 동의를 선택한다 | realtime |
+| `recording:choose` | 그 방 참가자 본인 | 본인 녹음 동의를 선택한다 | 미정 (녹음 설계에서 결정) |
 | `interview.sit` | 그 방 면접자 | 착석 단계에서 본인 착석을 알린다 | realtime |
 | `interview.askQuestion` | 그 방 면접관 | 질문 대상은 그 방 면접자다. 질문은 방 참가자 모두에게 3초간 보인다 | realtime |
 | `room.leave` | 그 방 참가자 | 즉시 퇴장한다. 재입장은 `room.join` 조건을 따른다 | realtime |
@@ -126,7 +126,8 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 
 | 권한 | 허용 | 조건 | 검사 |
 | --- | --- | --- | --- |
-| `chat:send`, `chat:report` | `MEMBER` | | realtime |
+| `chat:send` | `MEMBER` | 로비 채팅 | 미정 (채팅 설계에서 결정) |
+| `chat:report` | `MEMBER` | 신고 저장·전달 경로 미정 | 미정 (core 저장 경로 설계 필요) |
 | `notice:write` | `ADMIN` | v1은 DB에서 직접 | |
 | `notification:read` | 본인 | | core |
 
