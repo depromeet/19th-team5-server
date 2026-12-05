@@ -187,14 +187,14 @@ class MemberApiTest {
         assertThat(jdbc.queryForObject("SELECT nickname FROM member", String::class.java)).isNull()
     }
 
-    // 아바타 변경
+    // 프로필 변경 (아바타·경력)
 
     @Test
     fun `아바타를 바꾸면 200과 바뀐 내 정보를 준다`() {
         val token = signupAndGetAccessToken()
         onboard(token, onboardingBody(avatarId = 1)).andExpect { status { isOk() } }
 
-        changeAvatar(token, """{"avatarId":2}""").andExpect {
+        changeProfile(token, """{"avatarId":2}""").andExpect {
             status { isOk() }
             jsonPath("$.avatarId") { value(2) }
             jsonPath("$.nickname") { value("노을") }
@@ -203,11 +203,52 @@ class MemberApiTest {
     }
 
     @Test
+    fun `경력만 보내면 경력만 바뀌고 아바타는 그대로다`() {
+        val token = signupAndGetAccessToken()
+        onboard(token, onboardingBody(avatarId = 1, careerLevel = "UNDER_1Y")).andExpect { status { isOk() } }
+
+        changeProfile(token, """{"careerLevel":"OVER_3Y"}""").andExpect {
+            status { isOk() }
+            jsonPath("$.careerLevel") { value("OVER_3Y") }
+            jsonPath("$.avatarId") { value(1) }
+        }
+        me(token).andExpect {
+            jsonPath("$.careerLevel") { value("OVER_3Y") }
+            jsonPath("$.avatarId") { value(1) }
+            jsonPath("$.nickname") { value("노을") }
+        }
+    }
+
+    @Test
+    fun `아바타만 보내면 경력은 그대로다`() {
+        val token = signupAndGetAccessToken()
+        onboard(token, onboardingBody(avatarId = 1, careerLevel = "Y1_TO_3")).andExpect { status { isOk() } }
+
+        changeProfile(token, """{"avatarId":2}""").andExpect { status { isOk() } }
+        me(token).andExpect {
+            jsonPath("$.avatarId") { value(2) }
+            jsonPath("$.careerLevel") { value("Y1_TO_3") }
+        }
+    }
+
+    @Test
+    fun `아바타와 경력을 함께 바꿀 수 있다`() {
+        val token = signupAndGetAccessToken()
+        onboard(token, onboardingBody(avatarId = 1, careerLevel = "UNDER_1Y")).andExpect { status { isOk() } }
+
+        changeProfile(token, """{"avatarId":2,"careerLevel":"Y1_TO_3"}""").andExpect {
+            status { isOk() }
+            jsonPath("$.avatarId") { value(2) }
+            jsonPath("$.careerLevel") { value("Y1_TO_3") }
+        }
+    }
+
+    @Test
     fun `merge-patch 형식으로 보내도 된다`() {
         val token = signupAndGetAccessToken()
         onboard(token, onboardingBody(avatarId = 1)).andExpect { status { isOk() } }
 
-        changeAvatar(token, """{"avatarId":2}""", MediaType.parseMediaType("application/merge-patch+json"))
+        changeProfile(token, """{"avatarId":2}""", MediaType.parseMediaType("application/merge-patch+json"))
             .andExpect { status { isOk() } }
     }
 
@@ -215,19 +256,25 @@ class MemberApiTest {
     @ValueSource(
         strings = [
             """{"avatarId":2,"nickname":"새이름"}""",
-            """{"careerLevel":"OVER_3Y"}""",
+            """{"careerLevel":"OVER_3Y","nickname":"새이름"}""",
+            """{"avatarId":2,"unknown":1}""",
             """{"avatarId":3}""",
             """{"avatarId":null}""",
             """{"avatarId":"1"}""",
             """{"avatarId":1.5}""",
+            """{"careerLevel":"SENIOR"}""",
+            """{"careerLevel":"over_3y"}""",
+            """{"careerLevel":null}""",
+            """{"careerLevel":1}""",
+            """{"avatarId":2,"careerLevel":"SENIOR"}""",
             """{}""",
         ],
     )
-    fun `아바타 말고 다른 값이 오거나 아바타가 틀리면 400이고 아무것도 바뀌지 않는다`(body: String) {
+    fun `닉네임이나 모르는 키가 오거나 값이 틀리면 400이고 아무것도 바뀌지 않는다`(body: String) {
         val token = signupAndGetAccessToken()
         onboard(token, onboardingBody(avatarId = 1)).andExpect { status { isOk() } }
 
-        changeAvatar(token, body).andExpect {
+        changeProfile(token, body).andExpect {
             status { isBadRequest() }
             jsonPath("$.code") { value("INVALID_REQUEST") }
         }
@@ -238,15 +285,18 @@ class MemberApiTest {
         }
     }
 
-    @Test
-    fun `온보딩 전에는 409 NOT_ONBOARDED`() {
+    @ParameterizedTest
+    @ValueSource(strings = ["""{"avatarId":2}""", """{"careerLevel":"OVER_3Y"}"""])
+    fun `온보딩 전에는 409 NOT_ONBOARDED`(body: String) {
         val token = signupAndGetAccessToken()
 
-        changeAvatar(token, """{"avatarId":2}""").andExpect {
+        changeProfile(token, body).andExpect {
             status { isConflict() }
             jsonPath("$.code") { value("NOT_ONBOARDED") }
         }
-        assertThat(jdbc.queryForObject("SELECT avatar_id FROM member", Int::class.java)).isNull()
+        val row = jdbc.queryForMap("SELECT avatar_id, career_level FROM member")
+        assertThat(row["avatar_id"]).isNull()
+        assertThat(row["career_level"]).isNull()
     }
 
     @Test
@@ -256,7 +306,7 @@ class MemberApiTest {
 
         val result =
             whileRowLocked("UPDATE member SET password_hash = 'changed-meanwhile'") {
-                changeAvatar(token, """{"avatarId":2}""").andReturn()
+                changeProfile(token, """{"avatarId":2}""").andReturn()
             }
 
         assertThat(result.response.status).isEqualTo(200)
@@ -266,7 +316,24 @@ class MemberApiTest {
     }
 
     @Test
-    fun `아바타 변경이 그 사이 탈퇴한 회원을 되살리지 않는다`() {
+    fun `경력 변경이 그 사이 커밋된 비밀번호 변경을 덮어쓰지 않는다`() {
+        val token = signupAndGetAccessToken()
+        onboard(token, onboardingBody(careerLevel = "UNDER_1Y")).andExpect { status { isOk() } }
+
+        val result =
+            whileRowLocked("UPDATE member SET password_hash = 'changed-meanwhile'") {
+                changeProfile(token, """{"careerLevel":"OVER_3Y"}""").andReturn()
+            }
+
+        assertThat(result.response.status).isEqualTo(200)
+        val row = jdbc.queryForMap("SELECT password_hash, career_level FROM member")
+        assertThat(row["password_hash"]).isEqualTo("changed-meanwhile")
+        assertThat(row["career_level"]).isEqualTo("OVER_3Y")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["""{"avatarId":2}""", """{"careerLevel":"OVER_3Y"}"""])
+    fun `프로필 변경이 그 사이 탈퇴한 회원을 되살리지 않는다`(body: String) {
         val token = signupAndGetAccessToken()
         onboard(token, onboardingBody(avatarId = 1)).andExpect { status { isOk() } }
 
@@ -274,7 +341,7 @@ class MemberApiTest {
             whileRowLocked(
                 "UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL, " +
                     "nickname = NULL, avatar_id = NULL, career_level = NULL",
-            ) { changeAvatar(token, """{"avatarId":2}""").andReturn() }
+            ) { changeProfile(token, body).andReturn() }
 
         assertThat(result.response.status).isEqualTo(401)
         val row = jdbc.queryForMap("SELECT status, email FROM member")
@@ -358,7 +425,7 @@ class MemberApiTest {
         listOf(
             me(token),
             onboard(token, onboardingBody()),
-            changeAvatar(token, """{"avatarId":2}"""),
+            changeProfile(token, """{"avatarId":2}"""),
             changePassword(token, "abcd1234!", "newpass99!"),
             withdraw(token),
         ).forEach {
@@ -560,7 +627,7 @@ class MemberApiTest {
         }
     }
 
-    private fun changeAvatar(
+    private fun changeProfile(
         token: String,
         body: String,
         type: MediaType = MediaType.APPLICATION_JSON,

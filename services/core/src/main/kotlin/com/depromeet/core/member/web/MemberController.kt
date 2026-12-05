@@ -9,6 +9,7 @@ import com.depromeet.core.global.security.AuthorizationContext
 import com.depromeet.core.global.security.AuthorizationResource
 import com.depromeet.core.global.security.AuthorizationService
 import com.depromeet.core.global.security.Permission
+import com.depromeet.core.member.domain.CareerLevel
 import com.depromeet.core.member.service.MemberService
 import jakarta.validation.Valid
 import org.springframework.http.HttpHeaders
@@ -56,19 +57,20 @@ class MemberController(
     }
 
     /**
-     * 아바타만 바꾼다. 닉네임은 바꿀 수 없고(ADR-0022) 경력은 온보딩에서만 받는다.
-     * DTO로 받으면 모르는 필드(nickname 등)가 조용히 무시되므로, 키를 직접 보고 avatarId 하나만 허용한다.
+     * 아바타와 경력 구분 중 보낸 것만 바꾼다. 닉네임은 바꿀 수 없다 (ADR-0022, ADR-0034).
+     * DTO로 받으면 모르는 필드(nickname 등)가 조용히 무시되고 「안 보냄」과 「null」을 구분할 수 없어서, 키를 직접 본다.
      */
     @PatchMapping(consumes = [MERGE_PATCH_JSON, MediaType.APPLICATION_JSON_VALUE])
-    fun changeAvatar(
+    fun changeProfile(
         @AuthenticationPrincipal jwt: Jwt,
         @RequestBody body: Map<String, Any?>,
     ): MemberResponse {
         val memberId = jwt.memberId()
         authorizationService.check(Permission.PROFILE_UPDATE, selfContext(memberId))
-        val avatarId = body[AVATAR_ID]
-        if (body.keys != setOf(AVATAR_ID) || avatarId !is Int) throw BusinessException(ErrorCode.INVALID_REQUEST)
-        return MemberResponse.from(memberService.changeAvatar(memberId, avatarId))
+        if (body.isEmpty() || !PROFILE_KEYS.containsAll(body.keys)) throw BusinessException(ErrorCode.INVALID_REQUEST)
+        val avatarId = if (AVATAR_ID in body) body[AVATAR_ID] as? Int ?: throw BusinessException(ErrorCode.INVALID_REQUEST) else null
+        val careerLevel = if (CAREER_LEVEL in body) careerLevelOf(body[CAREER_LEVEL]) else null
+        return MemberResponse.from(memberService.changeProfile(memberId, avatarId, careerLevel))
     }
 
     /**
@@ -107,6 +109,12 @@ class MemberController(
         /** RFC 7396 */
         const val MERGE_PATCH_JSON = "application/merge-patch+json"
         private const val AVATAR_ID = "avatarId"
+        private const val CAREER_LEVEL = "careerLevel"
+        private val PROFILE_KEYS = setOf(AVATAR_ID, CAREER_LEVEL)
+
+        /** 문자열이고 정해진 값 중 하나여야 한다. null, 숫자, 모르는 값은 400 */
+        private fun careerLevelOf(value: Any?): CareerLevel =
+            CareerLevel.entries.firstOrNull { it.name == value } ?: throw BusinessException(ErrorCode.INVALID_REQUEST)
     }
 
     private fun selfContext(memberId: Long) =

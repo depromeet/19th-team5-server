@@ -8,7 +8,6 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
-import org.mockito.ArgumentMatchers.anyShort
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import org.springframework.security.crypto.factory.PasswordEncoderFactories
@@ -25,11 +24,11 @@ class MemberServiceRaceTest {
     private val service = MemberService(repository, PasswordEncoderFactories.createDelegatingPasswordEncoder(), Clock.systemUTC())
 
     @Test
-    fun `아바타 변경이 0행인 사이 온보딩이 커밋되면 500이 아니라 409 NOT_ONBOARDED`() {
-        `when`(repository.changeAvatar(anyLong(), anyShort(), any(Instant::class.java) ?: Instant.EPOCH)).thenReturn(0)
+    fun `프로필 변경이 0행인 사이 온보딩이 커밋되면 500이 아니라 409 NOT_ONBOARDED`() {
+        `when`(repository.changeProfile(anyLong(), any(), any(), any(Instant::class.java) ?: Instant.EPOCH)).thenReturn(0)
         `when`(repository.findById(1L)).thenReturn(Optional.of(onboardedMember()))
 
-        assertThatThrownBy { service.changeAvatar(1L, 2) }
+        assertThatThrownBy { service.changeProfile(1L, 2, null) }
             .isInstanceOf(BusinessException::class.java)
             .extracting("errorCode")
             .isEqualTo(ErrorCode.NOT_ONBOARDED)
