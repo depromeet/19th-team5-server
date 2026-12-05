@@ -74,14 +74,17 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | 권한 | 허용 | 조건 | 검사 |
 | --- | --- | --- | --- |
 | `member:read` | 본인 | 내 정보와 노쇼 경고 횟수 조회 | core |
-| `profile:complete` | 본인 | 탈퇴하지 않은 회원. 온보딩은 한 번만 가능 | core |
-| `profile:update` | 본인 | 온보딩 완료 후 아바타 변경 | core |
-| `password:change` | 본인 | 현재 비밀번호 확인은 인증 규칙에서 검사 | core |
-| `member:withdraw` | 본인 | 비밀번호 확인 없이 탈퇴 | core |
+| `profile:complete` | 본인 | | core |
+| `profile:update` | 본인 | | core |
+| `password:change` | 본인 | | core |
+| `member:withdraw` | 본인 | | core |
 | `session:ws-ticket` | 유효한 액세스 토큰의 주인 | 토큰의 `sub`를 티켓 주체로 사용 | core |
 | `resume:write` | 본인 | | core |
 | `resume:read` | 본인 | | core |
 | `resume:read` | 같은 방 면접관 | 대상이 그 방 면접자이고, `starts_at - 1시간 <= now`부터 평가표 제출 마감(면접 종료 5분 뒤)까지 | core |
+
+- 회원 API(`/api/v1/members/me/**`)는 URL에 회원 ID를 받지 않고 액세스 토큰의 `sub`로만 회원을 찾는다. 다룰 수 있는 회원이 토큰 주인뿐이라 「본인」 검사는 구조상 항상 통과한다. 그래도 `check`를 부르는 것은 모든 라우트가 같은 방식으로 권한 이름을 갖게 하려는 것이다 ([ADR-0032](../adr/0032-authz-check-permission-in-one-place.md))
+- 온보딩은 한 번만, 아바타 변경은 온보딩 뒤에만, 비밀번호 변경은 현재 비밀번호 확인, 탈퇴 회원 거부(401)는 권한이 아니라 회원 규칙이라 `MemberService`·`AuthService`가 검사한다 ([회원 설계](member.md)). 탈퇴 시 비밀번호를 확인하지 않는 것은 정책 ACC-11이다
 
 `resume:read`는 텍스트 조회와 첨부파일 다운로드가 함께 쓴다.
 
