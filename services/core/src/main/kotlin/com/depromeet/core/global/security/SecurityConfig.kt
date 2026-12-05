@@ -30,8 +30,9 @@ class SecurityConfig(
             sessionManagement { sessionCreationPolicy = SessionCreationPolicy.STATELESS }
             authorizeHttpRequests {
                 authorize("/actuator/health", permitAll)
-                authorize("/.well-known/jwks.json", permitAll)
+                authorize(JWKS_PATH, permitAll)
                 TOKENLESS_PATHS.forEach { authorize(it, permitAll) }
+                API_DOCS_PATHS.forEach { authorize(it, permitAll) }
                 authorize("/api/v1/admin/**", hasRole("ADMIN"))
                 authorize(anyRequest, authenticated)
             }
@@ -73,8 +74,17 @@ class SecurityConfig(
         }
 
     companion object {
+        /** 공개키 목록. realtime이 받아 간다 */
+        const val JWKS_PATH = "/.well-known/jwks.json"
+
         /** 액세스 토큰 없이 부르는 인증 API. 재발급·로그아웃은 리프레시 쿠키만 본다 */
         val TOKENLESS_PATHS =
             listOf("/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/reissue", "/api/v1/auth/logout")
+
+        /** 액세스 토큰 없이 부르는 API 전체. API 문서에서 자물쇠와 401 응답을 빼는 데 쓴다 */
+        val PUBLIC_API_PATHS = TOKENLESS_PATHS + JWKS_PATH
+
+        /** API 문서(springdoc). 문서를 끈 프로필에서는 경로 자체가 없다 */
+        val API_DOCS_PATHS = listOf("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui.html", "/swagger-ui/**")
     }
 }

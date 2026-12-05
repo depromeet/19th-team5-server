@@ -18,10 +18,10 @@ class WsTicketController(
     private val issuer: WsTicketIssuer,
     private val properties: JwtProperties,
     private val authorizationService: AuthorizationService,
-) {
+) : WsTicketApi {
     /** 요청 본문 없음. 액세스 토큰 검증(401 TOKEN_EXPIRED, INVALID_TOKEN)은 SecurityConfig가 한다 */
     @PostMapping("/ws-ticket")
-    fun issue(
+    override fun issue(
         @AuthenticationPrincipal jwt: Jwt,
     ): WsTicketResponse {
         val subject = jwt.subject!!
