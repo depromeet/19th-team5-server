@@ -226,7 +226,8 @@ GET /api/v1/members/2/resume/files/1
   - 목록에는 있는데 앱에 없으면 실패한다. 지운 API의 줄이 남지 않게 한다
   - 목록의 권한 이름이 이 문서의 권한 표에 없으면 실패한다
 - 이 테스트는 라우트마다 권한이 정해졌는지까지만 본다. 정해진 대로 거부하는지는 위의 권한별 시나리오가 본다
-- 목록의 `PUBLIC` 경로와 `SecurityConfig`의 `permitAll` 경로가 같은지도 비교한다
+- 목록의 `PUBLIC` 경로와 `SecurityConfig`의 `permitAll` 경로가 같은지도 비교한다. 설정 값을 읽지 않고 토큰 없이 실제로 요청해, `PUBLIC`만 Spring Security의 401 `INVALID_TOKEN`을 받지 않는지 본다
+- 구현: `RoutePermissionTest`. 권한별 시나리오는 `AuthorizationServiceTest`
 
 ## 정할 것
 
