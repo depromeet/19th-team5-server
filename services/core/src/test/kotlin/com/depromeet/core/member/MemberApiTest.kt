@@ -336,7 +336,7 @@ class MemberApiTest {
         onboard(token, onboardingBody()).andExpect { status { isOk() } }
         login() // 다른 기기
 
-        withdraw(token, "abcd1234!").andExpect {
+        withdraw(token).andExpect {
             status { isNoContent() }
             header { string(HttpHeaders.SET_COOKIE, containsString("refresh_token=;")) }
             header { string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")) }
@@ -350,45 +350,17 @@ class MemberApiTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM member", Int::class.java)).isEqualTo(1)
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["wrong1234!", "a1가가가가가가가가가가가가가가가가가가가가가가가가가"])
-    fun `탈퇴 비밀번호가 틀리면 400 PASSWORD_MISMATCH이고 아무것도 바뀌지 않는다`(password: String) {
-        val token = signupAndGetAccessToken()
-
-        withdraw(token, password).andExpect {
-            status { isBadRequest() }
-            jsonPath("$.code") { value("PASSWORD_MISMATCH") }
-        }
-        assertThat(jdbc.queryForObject("SELECT status FROM member", String::class.java)).isEqualTo("ACTIVE")
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_token", Int::class.java)).isEqualTo(1)
-    }
-
-    @Test
-    fun `탈퇴 비밀번호가 없으면 400 INVALID_REQUEST`() {
-        val token = signupAndGetAccessToken()
-
-        mockMvc
-            .delete(ME) {
-                header(HttpHeaders.AUTHORIZATION, "Bearer $token")
-                contentType = MediaType.APPLICATION_JSON
-                content = "{}"
-            }.andExpect {
-                status { isBadRequest() }
-                jsonPath("$.code") { value("INVALID_REQUEST") }
-            }
-    }
-
     @Test
     fun `탈퇴 뒤 남은 액세스 토큰으로는 회원 API가 401 INVALID_TOKEN`() {
         val token = signupAndGetAccessToken()
-        withdraw(token, "abcd1234!").andExpect { status { isNoContent() } }
+        withdraw(token).andExpect { status { isNoContent() } }
 
         listOf(
             me(token),
             onboard(token, onboardingBody()),
             changeAvatar(token, """{"avatarId":2}"""),
             changePassword(token, "abcd1234!", "newpass99!"),
-            withdraw(token, "abcd1234!"),
+            withdraw(token),
         ).forEach {
             it.andExpect {
                 status { isUnauthorized() }
@@ -401,7 +373,7 @@ class MemberApiTest {
     fun `탈퇴 뒤 로그인과 재발급은 401`() {
         signupAndGetAccessToken()
         val (token, cookie) = login()
-        withdraw(token, "abcd1234!").andExpect { status { isNoContent() } }
+        withdraw(token).andExpect { status { isNoContent() } }
 
         mockMvc
             .post("/api/v1/auth/login") {
@@ -422,7 +394,7 @@ class MemberApiTest {
         val token = signupAndGetAccessToken()
         val oldId = jdbc.queryForObject("SELECT id FROM member", Long::class.java)
         jdbc.update("UPDATE member SET warning_count = 2")
-        withdraw(token, "abcd1234!").andExpect { status { isNoContent() } }
+        withdraw(token).andExpect { status { isNoContent() } }
 
         val newToken = signupAndGetAccessToken()
 
@@ -437,7 +409,7 @@ class MemberApiTest {
         val token = signupAndGetAccessToken()
         jdbc.update("UPDATE member SET status = 'RESTRICTED'")
 
-        withdraw(token, "abcd1234!").andExpect { status { isNoContent() } }
+        withdraw(token).andExpect { status { isNoContent() } }
         assertThat(jdbc.queryForObject("SELECT status FROM member", String::class.java)).isEqualTo("WITHDRAWN")
     }
 
@@ -531,14 +503,9 @@ class MemberApiTest {
 
     private fun reissue(cookie: String): ResultActionsDsl = mockMvc.post("/api/v1/auth/reissue") { cookie(Cookie("refresh_token", cookie)) }
 
-    private fun withdraw(
-        token: String,
-        password: String,
-    ): ResultActionsDsl =
+    private fun withdraw(token: String): ResultActionsDsl =
         mockMvc.delete(ME) {
             header(HttpHeaders.AUTHORIZATION, "Bearer $token")
-            contentType = MediaType.APPLICATION_JSON
-            content = """{"password":"$password"}"""
         }
 
     private fun changePassword(

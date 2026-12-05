@@ -167,8 +167,8 @@ class MemberService(
     }
 
     /**
-     * 비밀번호 변경·탈퇴의 트랜잭션 안에서 부른다. 회원 행을 잠그고, 확인에 쓴 해시가 아직 그대로인지 본다.
-     * 확인과 이 사이에 다른 요청이 비밀번호를 바꿨거나 탈퇴했으면 진행하지 않는다.
+     * 비밀번호 변경 트랜잭션 안에서 부른다. 회원 행을 잠그고, 확인에 쓴 해시가 아직 그대로인지 본다.
+     * 확인과 이 사이에 다른 요청이 비밀번호를 바꾸거나 탈퇴했으면 진행하지 않는다.
      */
     fun lockVerified(
         id: Long,
@@ -180,6 +180,11 @@ class MemberService(
         if (member.passwordHash != verifiedHash) throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
         return member
     }
+
+    /** 탈퇴 트랜잭션 안에서 회원 행을 잠근다. 이미 탈퇴한 회원의 토큰은 401로 거절한다. */
+    fun lockForWithdrawal(id: Long): Member =
+        memberRepository.findByIdForUpdate(id)?.takeIf { it.status != MemberStatus.WITHDRAWN }
+            ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
 
     private fun violates(
         e: Throwable,

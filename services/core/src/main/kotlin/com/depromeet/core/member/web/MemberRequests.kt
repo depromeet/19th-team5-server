@@ -12,11 +12,6 @@ data class ChangePasswordRequest(
     val newPassword: String?,
 )
 
-data class WithdrawRequest(
-    @field:NotBlank
-    val password: String?,
-)
-
 /** 닉네임·아바타 규칙은 서비스에서 검사한다 */
 data class OnboardingRequest(
     @field:NotNull

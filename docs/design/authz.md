@@ -73,8 +73,12 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 
 | 권한 | 허용 | 조건 | 검사 |
 | --- | --- | --- | --- |
-| `profile:update` | 본인 | | core |
-| `warning:read` | 본인 | 노쇼 경고 횟수 | core |
+| `member:read` | 본인 | 내 정보와 노쇼 경고 횟수 조회 | core |
+| `profile:complete` | 본인 | 탈퇴하지 않은 회원. 온보딩은 한 번만 가능 | core |
+| `profile:update` | 본인 | 온보딩 완료 후 아바타 변경 | core |
+| `password:change` | 본인 | 현재 비밀번호 확인은 인증 규칙에서 검사 | core |
+| `member:withdraw` | 본인 | 비밀번호 확인 없이 탈퇴 | core |
+| `session:ws-ticket` | 유효한 액세스 토큰의 주인 | 토큰의 `sub`를 티켓 주체로 사용 | core |
 | `resume:write` | 본인 | | core |
 | `resume:read` | 본인 | | core |
 | `resume:read` | 같은 방 면접관 | 대상이 그 방 면접자이고, `starts_at - 1시간 <= now`부터 평가표 제출 마감(면접 종료 5분 뒤)까지 | core |
@@ -89,7 +93,7 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | `room:create`, `room:cancel` | `ADMIN` | | core (`/api/v1/admin/**`) |
 | `room-request:create` | `MEMBER` | 횟수는 예약 설계 | core |
 | `room-request:list` | `ADMIN` | | core (`/api/v1/admin/**`) |
-| `reservation:create` | `MEMBER` | `ACTIVE`, 온보딩 완료, `now <= starts_at - 1시간`. 면접자 예약은 경험·자소서·포트폴리오가 각각 1개 이상 있어야 한다 | core |
+| `reservation:create` | `MEMBER` | `ACTIVE`, 온보딩 완료, `now <= starts_at - 1시간`. 면접자 예약은 경험·자소서·포트폴리오 중 하나 이상 등록되어 있어야 한다 | core |
 | `reservation:read` | 본인 | | core |
 | `reservation:cancel` | 본인 | `now < starts_at - 1시간` | core |
 
@@ -159,6 +163,28 @@ GET /api/v1/members/2/resume/files/1
 - 목록은 방이 삭제될 때까지 보관한다. 면접 중 탈퇴한 회원은 방이 삭제될 때까지 realtime에서는 참가자 목록에 남지만, core에서는 즉시 권한이 없다
 - RSV-10 대기자 배정이 수락되면 core 예약뿐 아니라 realtime 참가자 목록에도 반영되어야 한다. 반영 경로는 미정이다
 
+## 현재 구현 라우트 매핑
+
+`PUBLIC`은 액세스 토큰 검사가 필요 없다는 뜻이다. 리프레시 API는 별도로 리프레시 쿠키를 검증한다. 여기에 없는 미래 API는 구현할 때 권한표와 라우트 목록에 먼저 추가한다.
+
+| 메서드·경로 | 권한 |
+| --- | --- |
+| `POST /api/v1/auth/signup` | `PUBLIC` |
+| `POST /api/v1/auth/login` | `PUBLIC` |
+| `POST /api/v1/auth/reissue` | `PUBLIC` (리프레시 쿠키 검증) |
+| `POST /api/v1/auth/logout` | `PUBLIC` (리프레시 쿠키가 있으면 폐기) |
+| `POST /api/v1/auth/ws-ticket` | `session:ws-ticket` |
+| `GET /.well-known/jwks.json` | `PUBLIC` |
+| `GET /api/v1/members/me` | `member:read` |
+| `POST /api/v1/members/me/onboarding` | `profile:complete` |
+| `PATCH /api/v1/members/me` | `profile:update` |
+| `PATCH /api/v1/members/me/password` | `password:change` |
+| `DELETE /api/v1/members/me` | `member:withdraw` |
+
+`GET /actuator/health`는 Spring Actuator 경로로, MVC 컨트롤러 라우트 목록과 별도로 공개 경로 설정에서 관리한다. 비밀번호 재설정 API와 경험·자소서·포트폴리오 API는 명세 초안만 있고 현재 컨트롤러가 없어 이 목록에는 넣지 않는다.
+
+현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`이다. 모든 정책 판단은 이 함수 한곳에서 한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약·면접방·서류·질문·평가 API 및 저장소가 아직 없어, 예약 도메인의 사실을 실제 DB에서 조회해 권한 검사로 전달하는 연결은 남아 있다. `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
+
 ## 테스트
 
 표의 줄마다 허용 1개와 거부 경계를 둔다. 같은 권한을 쓰는 엔드포인트가 여럿이면 엔드포인트마다 같은 시나리오를 돌린다.
@@ -193,7 +219,7 @@ GET /api/v1/members/2/resume/files/1
   ```
 
 - 테스트는 앱을 띄우고 `RequestMappingHandlerMapping.handlerMethods`로 등록된 라우트를 모두 꺼내 목록과 비교한다
-  - 앱에는 있는데 목록에 없으면 실패한다. 메시지에 그 라우트를 적는다. 예: `권한이 정해지지 않은 라우트: GET /api/v1/rooms/{roomId}/resume`
+  - 앱에는 있는데 목록에 없으면 실패한다. 메시지에 그 라우트를 적는다. 예: `권한이 정해지지 않은 라우트: GET /api/v1/interview-rooms/{roomId}/interviewees`
   - 목록에는 있는데 앱에 없으면 실패한다. 지운 API의 줄이 남지 않게 한다
   - 목록의 권한 이름이 이 문서의 권한 표에 없으면 실패한다
 - 이 테스트는 라우트마다 권한이 정해졌는지까지만 본다. 정해진 대로 거부하는지는 위의 권한별 시나리오가 본다

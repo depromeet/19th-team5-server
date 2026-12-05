@@ -166,15 +166,13 @@ stateDiagram-v2
 ### 탈퇴
 
 ```
-1. 브라우저 → core: DELETE /api/v1/members/me { password }
-2. core: 비밀번호 확인
-3. core: 한 트랜잭션에서
+1. 브라우저 → core: DELETE /api/v1/members/me (본문 없음, 비밀번호 확인 없음)
+2. core: 한 트랜잭션에서
    - member: status = WITHDRAWN, email·password_hash·nickname·avatar_id·career_level = NULL
    - 그 회원의 refresh_token, refresh_token_family 행 삭제
-4. core → 브라우저: 204 + 리프레시 쿠키 삭제
+3. core → 브라우저: 204 + 리프레시 쿠키 삭제
 ```
 
-- 비밀번호가 틀리면 400 `PASSWORD_MISMATCH`
 - 행은 남기고 개인정보만 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md)). 남는 것은 `id`, `role`, `status`, `warning_count`, `created_at`, `updated_at`뿐이다. 예약·평가가 이 `id`를 참조해도 남의 기록이 바뀌지 않는다
 - 이메일이 지워지므로 같은 이메일로 바로 다시 가입할 수 있다. 새 회원(새 `id`)이 되고 경고 횟수도 0부터다
 - 이용 제한(`RESTRICTED`) 중에도 탈퇴할 수 있다. 탈퇴 후 재가입으로 제한을 피할 수 있지만 감수한다. 이메일 인증이 없어 새 이메일로 가입해도 똑같이 피할 수 있기 때문이다. 회피가 실제로 보이면 제한 중 탈퇴자의 이메일 HMAC만 제한 기간 동안 보관하는 방법을 넣는다 (ADR-0024)
@@ -228,7 +226,7 @@ stateDiagram-v2
 
 - 이메일은 본인의 `GET /api/v1/members/me`에서만 나간다. 다른 참가자에게는 닉네임과 아바타만 보인다 (realtime은 `GetParticipants`로 닉네임만 받는다)
 - 회원 API는 모두 「내 것」만 다룬다. URL에 회원 ID를 받지 않고 액세스 토큰의 `sub`만 쓴다. 남의 회원 ID를 넣어 볼 자리가 없다
-- 비밀번호를 받는 API(비밀번호 변경, 탈퇴)는 현재 비밀번호를 다시 확인한다. 액세스 토큰만 훔친 사람이 계정을 넘겨받거나 지우지 못하게 한다
+- 비밀번호 변경 API는 현재 비밀번호를 다시 확인한다. 회원 탈퇴는 비밀번호 확인 없이 처리한다
 - 탈퇴하면 이메일, 비밀번호 해시, 프로필, 리프레시 토큰을 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
 - 로그에는 회원 ID만 남긴다. 이메일, 닉네임, 비밀번호(틀린 것 포함)는 남기지 않는다
 - 닉네임은 유일하지 않아 같은 닉네임으로 다른 사람처럼 보이는 것은 막지 않는다. 허용 목록 방식이라 보이지 않는 문자(U+200B, U+202E, U+3164 등)는 따로 막지 않아도 들어오지 못한다
@@ -288,8 +286,6 @@ stateDiagram-v2
 | 비밀번호 변경 | 현재 비밀번호 틀림, 72바이트 넘는 현재 비밀번호 | 400 `PASSWORD_MISMATCH` (500이 아니다) |
 | 비밀번호 변경 | 새 비밀번호가 규칙 밖 | 400 `INVALID_PASSWORD_FORMAT` |
 | 탈퇴 | 정상 | 204, 쿠키 삭제, `member` 개인정보 컬럼 모두 NULL, 토큰·묶음 행 0개 |
-| 탈퇴 | 비밀번호 틀림, 72바이트 넘는 비밀번호 | 400 `PASSWORD_MISMATCH`, 아무것도 안 바뀜 |
-| 탈퇴 | 비밀번호 필드 없음 | 400 `INVALID_REQUEST` |
 | 탈퇴 뒤 | 같은 액세스 토큰으로 5개 API | 모두 401 `INVALID_TOKEN` |
 | 탈퇴 뒤 | 로그인 / 옛 리프레시 쿠키로 재발급 | 401 `INVALID_CREDENTIALS` / 401 `REFRESH_TOKEN_INVALID` |
 | 탈퇴 뒤 | 같은 이메일로 회원가입 | 201, 새 `id`, 경고 0 |
