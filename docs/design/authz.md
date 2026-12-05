@@ -74,14 +74,17 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | 권한 | 허용 | 조건 | 검사 |
 | --- | --- | --- | --- |
 | `member:read` | 본인 | 내 정보와 노쇼 경고 횟수 조회 | core |
-| `profile:complete` | 본인 | 탈퇴하지 않은 회원. 온보딩은 한 번만 가능 | core |
-| `profile:update` | 본인 | 온보딩 완료 후 아바타 변경 | core |
-| `password:change` | 본인 | 현재 비밀번호 확인은 인증 규칙에서 검사 | core |
-| `member:withdraw` | 본인 | 비밀번호 확인 없이 탈퇴 | core |
+| `profile:complete` | 본인 | | core |
+| `profile:update` | 본인 | | core |
+| `password:change` | 본인 | | core |
+| `member:withdraw` | 본인 | | core |
 | `session:ws-ticket` | 유효한 액세스 토큰의 주인 | 토큰의 `sub`를 티켓 주체로 사용 | core |
 | `resume:write` | 본인 | | core |
 | `resume:read` | 본인 | | core |
 | `resume:read` | 같은 방 면접관 | 대상이 그 방 면접자이고, `starts_at - 1시간 <= now`부터 평가표 제출 마감(면접 종료 5분 뒤)까지 | core |
+
+- 회원 API(`/api/v1/members/me/**`)는 URL에 회원 ID를 받지 않고 액세스 토큰의 `sub`로만 회원을 찾는다. 다룰 수 있는 회원이 토큰 주인뿐이라 「본인」 검사는 구조상 항상 통과한다. 그래도 `check`를 부르는 것은 모든 라우트가 같은 방식으로 권한 이름을 갖게 하려는 것이다 ([ADR-0032](../adr/0032-authz-check-permission-in-one-place.md))
+- 온보딩은 한 번만, 아바타 변경은 온보딩 뒤에만, 비밀번호 변경은 현재 비밀번호 확인, 탈퇴 회원 거부(401)는 권한이 아니라 회원 규칙이라 `MemberService`·`AuthService`가 검사한다 ([회원 설계](member.md)). 탈퇴 시 비밀번호를 확인하지 않는 것은 정책 ACC-11이다
 
 `resume:read`는 텍스트 조회와 첨부파일 다운로드가 함께 쓴다.
 
@@ -183,7 +186,7 @@ GET /api/v1/members/2/resume/files/1
 
 `GET /actuator/health`는 Spring Actuator 경로로, MVC 컨트롤러 라우트 목록과 별도로 공개 경로 설정에서 관리한다. 비밀번호 재설정 API와 경험·자소서·포트폴리오 API는 명세 초안만 있고 현재 컨트롤러가 없어 이 목록에는 넣지 않는다.
 
-현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`이다. 모든 정책 판단은 이 함수 한곳에서 한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약·면접방·서류·질문·평가 API 및 저장소가 아직 없어, 예약 도메인의 사실을 실제 DB에서 조회해 권한 검사로 전달하는 연결은 남아 있다. `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
+현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`이다. 모든 정책 판단은 이 함수 한곳에서 한다. core의 `Permission`에는 검사 칸에 core가 있는 행만 둔다. 검사 위치가 realtime이거나 미정인 행(`room.setReady`, `interview.sit`, `interview.askQuestion`, `room.leave`, `recording:choose`, `chat:send`, `chat:report`)과 API가 없는 `notice:write`는 넣지 않는다. 위치가 정해지면 그때 추가한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약·면접방·서류·질문·평가 API 및 저장소가 아직 없어, 예약 도메인의 사실을 실제 DB에서 조회해 권한 검사로 전달하는 연결은 남아 있다. `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
 
 ## 테스트
 
@@ -223,7 +226,8 @@ GET /api/v1/members/2/resume/files/1
   - 목록에는 있는데 앱에 없으면 실패한다. 지운 API의 줄이 남지 않게 한다
   - 목록의 권한 이름이 이 문서의 권한 표에 없으면 실패한다
 - 이 테스트는 라우트마다 권한이 정해졌는지까지만 본다. 정해진 대로 거부하는지는 위의 권한별 시나리오가 본다
-- 목록의 `PUBLIC` 경로와 `SecurityConfig`의 `permitAll` 경로가 같은지도 비교한다
+- 목록의 `PUBLIC` 경로와 `SecurityConfig`의 `permitAll` 경로가 같은지도 비교한다. 설정 값을 읽지 않고 토큰 없이 실제로 요청해, `PUBLIC`만 Spring Security의 401 `INVALID_TOKEN`을 받지 않는지 본다
+- 구현: `RoutePermissionTest`. 권한별 시나리오는 `AuthorizationServiceTest`
 
 ## 정할 것
 

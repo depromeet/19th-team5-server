@@ -1,0 +1,112 @@
+package com.depromeet.core.global.security
+
+import com.depromeet.core.TestcontainersConfiguration
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpMethod
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+
+/**
+ * 권한을 정하지 않은 라우트가 생기면 실패한다 (ADR-0033, docs/design/authz.md 「라우트 검사」).
+ * 이 테스트는 라우트마다 권한이 정해졌는지만 본다. 정해진 대로 거부하는지는 AuthorizationServiceTest가 본다.
+ */
+@Import(TestcontainersConfiguration::class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class RoutePermissionTest {
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    lateinit var handlerMapping: RequestMappingHandlerMapping
+
+    @Autowired
+    lateinit var mockMvc: MockMvc
+
+    @Test
+    fun `앱의 라우트와 권한 목록이 같다`() {
+        val routes = appRoutes()
+
+        assertThat(routes - permissionOf.keys)
+            .withFailMessage { "권한이 정해지지 않은 라우트: ${routes - permissionOf.keys}" }
+            .isEmpty()
+        assertThat(permissionOf.keys - routes)
+            .withFailMessage { "앱에 없는 라우트가 권한 목록에 남아 있다: ${permissionOf.keys - routes}" }
+            .isEmpty()
+    }
+
+    @Test
+    fun `목록의 권한 이름은 권한 표에 있다`() {
+        val known = Permission.entries.map { it.key }.toSet() + PUBLIC
+        val unknown = permissionOf.values.toSet() - known
+
+        assertThat(unknown).withFailMessage { "권한 표에 없는 권한 이름: $unknown" }.isEmpty()
+    }
+
+    /**
+     * 목록의 PUBLIC과 SecurityConfig의 permitAll이 같은지 실제 요청으로 확인한다.
+     * 토큰 없이 부를 때 PUBLIC 라우트는 Spring Security의 401 INVALID_TOKEN을 받지 않고, 나머지는 받는다.
+     */
+    @Test
+    fun `PUBLIC 라우트만 토큰 없이 통과한다`() {
+        val mismatched =
+            permissionOf.mapNotNull { (route, permission) ->
+                val blockedBySecurity = isBlockedWithoutToken(route)
+                val expectedBlocked = permission != PUBLIC
+                if (blockedBySecurity == expectedBlocked) {
+                    null
+                } else {
+                    "$route (목록: $permission, 토큰 없이 ${if (blockedBySecurity) "막힘" else "통과"})"
+                }
+            }
+
+        assertThat(mismatched).withFailMessage { "목록과 SecurityConfig가 다르다: $mismatched" }.isEmpty()
+    }
+
+    private fun appRoutes(): Set<String> =
+        handlerMapping.handlerMethods
+            .filterValues { !it.beanType.name.startsWith("org.springframework.") } // Spring Boot 기본 /error
+            .keys
+            .flatMap { info ->
+                val methods = info.methodsCondition.methods.map { it.name }
+                val paths = info.pathPatternsCondition!!.patternValues
+                check(methods.isNotEmpty()) { "메서드를 지정하지 않은 매핑: $info" }
+                methods.flatMap { method -> paths.map { "$method $it" } }
+            }.toSet()
+
+    private fun isBlockedWithoutToken(route: String): Boolean {
+        val (method, path) = route.split(" ", limit = 2)
+        val result =
+            mockMvc
+                .perform(request(HttpMethod.valueOf(method), path.replace(PATH_VARIABLE, "1")))
+                .andReturn()
+                .response
+        return result.status == 401 && result.contentAsString.contains("\"INVALID_TOKEN\"")
+    }
+
+    private companion object {
+        const val PUBLIC = "PUBLIC"
+        val PATH_VARIABLE = Regex("\\{[^}]+}")
+
+        /** docs/design/authz.md 「현재 구현 라우트 매핑」과 같은 목록이다. API를 추가·삭제하면 함께 고친다 */
+        val permissionOf =
+            mapOf(
+                "POST /api/v1/auth/signup" to PUBLIC,
+                "POST /api/v1/auth/login" to PUBLIC,
+                "POST /api/v1/auth/reissue" to PUBLIC,
+                "POST /api/v1/auth/logout" to PUBLIC,
+                "POST /api/v1/auth/ws-ticket" to "session:ws-ticket",
+                "GET /.well-known/jwks.json" to PUBLIC,
+                "GET /api/v1/members/me" to "member:read",
+                "POST /api/v1/members/me/onboarding" to "profile:complete",
+                "PATCH /api/v1/members/me" to "profile:update",
+                "PATCH /api/v1/members/me/password" to "password:change",
+                "DELETE /api/v1/members/me" to "member:withdraw",
+            )
+    }
+}
