@@ -71,7 +71,7 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 	if err != nil {
 		return errors.Join(err, udpConn.Close())
 	}
-	driver := pion.NewDriver(udpConn, tcpListener)
+	driver := pion.NewDriver(udpConn, tcpListener, pion.Options{})
 	voiceSrv := signaling.NewServer(driver, logger)
 
 	roomSrv := room.NewServer(devTicketVerifier{}, devReservationStore{}, room.Options{

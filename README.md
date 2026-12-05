@@ -6,6 +6,7 @@
 
 ```
 .
+├── compose.yaml        # 로컬 통합 백엔드 스택 (postgres + core + realtime)
 ├── proto/              # 서비스 간 공용 gRPC 계약
 └── services/
     ├── core/           # 핵심 API 서버
@@ -18,7 +19,49 @@
 - 클라이언트 → `realtime`: 실시간 통신
 - `realtime` → `core`: gRPC (계약은 `proto/`에서 관리)
 
+## 로컬 통합 실행 (Docker Compose)
+
+JDK나 Go를 설치하지 않고 `postgres`, `core`, `realtime` 전체 백엔드 스택을 한 번에 띄울 수 있습니다.
+
+```bash
+docker compose up -d --build --wait
+```
+
+기본 바인딩 주소(`127.0.0.1`):
+- `core`: `http://localhost:8080` (`GET /actuator/health`)
+- `realtime`: `ws://localhost:8081/ws`, WebRTC `50000/udp`, `50000/tcp`
+- `postgres`: `127.0.0.1:5432` (로컬 접속 전용)
+
+### 백엔드 전체 스택 E2E 테스트
+
+Compose 스택이 떠 있는 상태에서 실행합니다.
+
+```bash
+cd services/realtime
+go test -v -tags=e2e ./test/stack
+```
+
+### 하이브리드 개발 (일부 서비스만 Compose 실행)
+
+- `realtime`만 호스트에서 개발할 때: `docker compose up -d --wait postgres core` 후 `services/realtime`에서 `go run ./cmd/realtime` 실행
+- `core`만 호스트에서 개발할 때: 기존 `services/core`의 `./gradlew bootRun`(`services/core/compose.yaml`)을 그대로 사용
+
+### 다중 노트북 시연 (LAN 또는 임시 VM)
+
+외부 기기에서 붙을 때는 바인딩 주소와 외부 IP를 환경 변수로 넘깁니다. 프론트엔드는 각 테스트 노트북에서 `http://localhost:3000`으로 실행하고 `/api`를 `http://<백엔드IP>:8080`으로 프록시합니다(자세한 전제와 방화벽 조건은 [docs/design/infra.md](docs/design/infra.md)).
+
+```bash
+BIND_HOST=0.0.0.0 \
+REALTIME_PUBLIC_IP=<백엔드IP> \
+CORE_ISSUER=http://<백엔드IP>:8080 \
+REALTIME_AUDIENCE=ws://<백엔드IP>:8081 \
+docker compose up -d --build --wait
+```
+
+종료할 때는 `docker compose down`(DB 볼륨까지 초기화하려면 `docker compose down -v`)을 실행합니다.
+
 ## 설계 문서
 
 - [docs/](docs/README.md): 현재 설계(`design/`) · 변경 제안(`rfc/`) · 결정 근거(`adr/`)
+- [docs/design/infra.md](docs/design/infra.md): 로컬 통합 컨테이너 구조, 환경 변수, E2E 실행 구조
 - [CONTRIBUTING.md](CONTRIBUTING.md): 브랜치 · 커밋 · PR 규칙

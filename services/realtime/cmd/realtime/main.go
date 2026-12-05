@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -44,6 +45,7 @@ type config struct {
 	httpAddr       string
 	voiceUDPAddr   string
 	voiceTCPAddr   string
+	voicePublicIP  netip.Addr
 	originPatterns []string
 	jwksURL        string
 	ticketIssuer   string
@@ -56,6 +58,7 @@ func main() {
 	httpAddr := flag.String("http_addr", "", "HTTP listen address (required)")
 	voiceUDPAddr := flag.String("voice_udp_addr", "", "voice UDP listen address (required)")
 	voiceTCPAddr := flag.String("voice_tcp_addr", "", "voice TCP listen address (required)")
+	voicePublicIP := flag.String("voice_public_ip", "", "public IPv4 address advertised in WebRTC ICE host candidates")
 	origins := flag.String("origins", "", "comma-separated allowed WebSocket origin patterns")
 	jwksURL := flag.String("jwks_url", "", "core JWKS URL (required)")
 	ticketIssuer := flag.String("ticket_issuer", "", "required iss claim of WebSocket tickets (required)")
@@ -98,6 +101,14 @@ func main() {
 	if len(missing) > 0 {
 		logger.Error("missing required settings", "settings", missing)
 		os.Exit(2)
+	}
+	if *voicePublicIP != "" {
+		addr, err := parsePublicIP(*voicePublicIP)
+		if err != nil {
+			logger.Error("invalid -voice_public_ip", "value", *voicePublicIP, "err", err)
+			os.Exit(2)
+		}
+		cfg.voicePublicIP = addr
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -143,7 +154,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	if err != nil {
 		return errors.Join(err, udpConn.Close())
 	}
-	driver := pion.NewDriver(udpConn, tcpListener)
+	driver := pion.NewDriver(udpConn, tcpListener, pion.Options{PublicIP: cfg.voicePublicIP})
 	voiceSrv := signaling.NewServer(driver, logger)
 
 	roomSrv := room.NewServer(verifier, reservationStore{core: interviewpb.NewInterviewServiceClient(coreConn)}, room.Options{
@@ -195,6 +206,19 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 		logger.Warn("voice driver close failed", "err", err)
 	}
 	return serveErr
+}
+
+// parsePublicIP parses s as an IPv4 address, unmapping IPv4-mapped IPv6 forms.
+func parsePublicIP(s string) (netip.Addr, error) {
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	addr = addr.Unmap()
+	if !addr.Is4() {
+		return netip.Addr{}, fmt.Errorf("must be an IPv4 address, got %s", addr)
+	}
+	return addr, nil
 }
 
 // newInterviewRoom starts each room's interview with its reserved timetable
