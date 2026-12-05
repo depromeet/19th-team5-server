@@ -17,15 +17,15 @@ enum class AuthorizationRule {
     RESERVATION_CREATE,
     RESERVATION_CANCEL,
     ROOM_INTERVIEWER,
-    ROOM_INTERVIEWEE,
-    ROOM_PARTICIPANT,
     ROOM_JOIN,
-    INTERVIEWER_TO_INTERVIEWEE,
     INTERVIEWEE_TO_INTERVIEWER,
     EVALUATION_SUBMIT,
 }
 
-/** 권한 키와 적용할 공통 규칙. */
+/**
+ * 권한 키와 적용할 공통 규칙. docs/design/authz.md 권한 표에서 검사 칸에 core가 있는 행만 둔다.
+ * realtime이 검사하거나 검사 위치가 미정인 행은 넣지 않는다.
+ */
 enum class Permission(
     val key: String,
     val rule: AuthorizationRule,
@@ -49,19 +49,11 @@ enum class Permission(
     RESERVATION_CANCEL("reservation:cancel", AuthorizationRule.RESERVATION_CANCEL),
     QUESTION_WRITE("question:write", AuthorizationRule.ROOM_INTERVIEWER),
     ROOM_JOIN("room.join", AuthorizationRule.ROOM_JOIN),
-    ROOM_SET_READY("room.setReady", AuthorizationRule.ROOM_PARTICIPANT),
-    RECORDING_CHOOSE("recording:choose", AuthorizationRule.ROOM_PARTICIPANT),
-    INTERVIEW_SIT("interview.sit", AuthorizationRule.ROOM_INTERVIEWEE),
-    INTERVIEW_ASK_QUESTION("interview.askQuestion", AuthorizationRule.INTERVIEWER_TO_INTERVIEWEE),
-    ROOM_LEAVE("room.leave", AuthorizationRule.ROOM_PARTICIPANT),
     EVALUATION_SUBMIT("evaluation:submit", AuthorizationRule.EVALUATION_SUBMIT),
     LIKE_GIVE("like:give", AuthorizationRule.INTERVIEWEE_TO_INTERVIEWER),
     LIKE_READ("like:read", AuthorizationRule.PUBLIC),
     FEEDBACK_READ("feedback:read", AuthorizationRule.SELF),
     INTERVIEW_RECORD_READ("interview-record:read", AuthorizationRule.SELF),
-    CHAT_SEND("chat:send", AuthorizationRule.MEMBER),
-    CHAT_REPORT("chat:report", AuthorizationRule.MEMBER),
-    NOTICE_WRITE("notice:write", AuthorizationRule.ADMIN),
     NOTIFICATION_READ("notification:read", AuthorizationRule.SELF),
 }
 
