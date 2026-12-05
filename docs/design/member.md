@@ -6,13 +6,13 @@
 
 core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)과 계정 상태를 관리한다. 비밀번호 변경과 탈퇴는 `auth`에 그 회원의 리프레시 토큰 폐기를 맡긴다. 회원가입과 로그인은 [인증/인가 설계](auth.md)가 다룬다.
 
-입력으로 삼은 정책 (노션 「멤버 API 명세」, 피그마 온보딩·마이페이지): 가입 직후 온보딩에서 닉네임·아바타·경력 구분을 한 번에 받고, 그 뒤에는 아바타만 바꿀 수 있다. 닉네임은 바꿀 수 없다. 이 규칙을 API 모양으로 드러내는 방법은 [ADR-0022](../adr/0022-member-set-profile-once-in-onboarding.md)가 정했다.
+입력으로 삼은 정책 (노션 「멤버 API 명세」, 피그마 온보딩·마이페이지): 가입 직후 온보딩에서 닉네임·아바타·경력 구분을 한 번에 받고, 그 뒤에는 아바타와 경력 구분을 바꿀 수 있다(ONB-06, ONB-09). 닉네임은 바꿀 수 없다. 이 규칙을 API 모양으로 드러내는 방법은 [ADR-0022](../adr/0022-member-set-profile-once-in-onboarding.md)와 [ADR-0034](../adr/0034-member-change-career-level-after-onboarding.md)가 정했다.
 
 ## 목표와 비목표
 
 **목표**
 
-- 동시에 온 요청이 서로의 변경을 덮어쓰지 않는다. 아바타 변경이 그 사이 커밋된 비밀번호 변경·탈퇴를 되돌리지 않는다 ([ADR-0026](../adr/0026-member-change-avatar-by-conditional-update.md))
+- 동시에 온 요청이 서로의 변경을 덮어쓰지 않는다. 프로필 변경이 그 사이 커밋된 비밀번호 변경·탈퇴를 되돌리지 않는다 ([ADR-0026](../adr/0026-member-change-avatar-by-conditional-update.md))
 - 비밀번호 변경이나 탈퇴가 커밋된 뒤에는 옛 비밀번호로 새 토큰이 발급되지 않는다 ([ADR-0027](../adr/0027-auth-lock-member-before-login-issue.md))
 - 탈퇴하면 같은 트랜잭션에서 개인정보가 지워지고, 다른 경로로 되살아나지 않는다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
 - 프로필 세 값(닉네임, 아바타, 경력)이 모두 있거나 모두 없다는 것을 애플리케이션이 아니라 DB 제약이 지킨다. 반쯤 온보딩한 회원이 생기지 않는다
@@ -32,7 +32,7 @@ core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)
 ## 서버별 역할
 
 - core (Kotlin)
-  - `member`: 온보딩, 내 정보, 아바타 변경, 비밀번호 변경, 탈퇴, 계정 상태
+  - `member`: 온보딩, 내 정보, 프로필 변경(아바타·경력), 비밀번호 변경, 탈퇴, 계정 상태
   - `auth`: 비밀번호 변경·탈퇴 때 그 회원의 리프레시 토큰을 전부 폐기하고, 비밀번호 변경 뒤 새 토큰을 발급한다
 - realtime (Go): 회원 정보를 직접 보지 않는다. 참가자의 닉네임은 gRPC `GetParticipants`로 받는다 ([면접방 설계](room.md))
 - PostgreSQL: `member` 테이블에 프로필 컬럼을 더한다
@@ -99,7 +99,7 @@ stateDiagram-v2
     Withdrawn --> [*]
 ```
 
-| 상태 | 내 정보 | 온보딩 | 아바타 변경 | 비밀번호 변경 | 탈퇴 | 로그인·재발급 |
+| 상태 | 내 정보 | 온보딩 | 프로필 변경 | 비밀번호 변경 | 탈퇴 | 로그인·재발급 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 온보딩 전 | 200 (프로필 null) | 200 | 409 `NOT_ONBOARDED` | 200 | 204 | 된다 |
 | 온보딩 완료 | 200 | 409 `ALREADY_ONBOARDED` | 200 | 200 | 204 | 된다 |
@@ -138,11 +138,18 @@ stateDiagram-v2
 - 온보딩 전이면 프로필 세 값이 null이다. 프론트는 이걸로 온보딩 화면을 띄운다
 - 탈퇴 회원의 액세스 토큰(최대 31분 유효)으로 부르면 401 `INVALID_TOKEN`. 블랙리스트를 두지 않으므로 토큰 검증은 통과하지만 회원 조회에서 막는다 ([ADR-0005](../adr/0005-auth-logout-without-blacklist.md))
 
-### 아바타 변경
+### 프로필 변경 (아바타·경력)
 
-- `PATCH /api/v1/members/me`는 `avatarId`만 받는다. `nickname`, `careerLevel`이 오면 400 `INVALID_REQUEST`
+- `PATCH /api/v1/members/me`는 `avatarId`와 `careerLevel` 중 하나 이상을 받는다. 보낸 필드만 바뀐다 ([ADR-0034](../adr/0034-member-change-career-level-after-onboarding.md))
+- `nickname`, 모르는 키, 빈 본문 `{}`, 값이 `null`인 필드가 오면 400 `INVALID_REQUEST`. 닉네임은 바꿀 수 없고, 온보딩 뒤 프로필 값은 지울 수 없다
 - 온보딩 전이면 409 `NOT_ONBOARDED`. 프로필 세 값이 함께 있다는 제약을 지키기 위해서다
-- 저장은 `UPDATE member SET avatar_id = ?, updated_at = ? WHERE id = ? AND nickname IS NOT NULL AND status <> 'WITHDRAWN'`로 아바타 컬럼만 쓴다. 바뀐 행이 0이면 다시 읽어 탈퇴면 401, 아니면 409
+- 저장은 아래 한 문장으로 보낸 컬럼만 쓴다. 바뀐 행이 0이면 다시 읽어 탈퇴면 401, 아니면 409
+
+  ```sql
+  UPDATE member SET avatar_id = COALESCE(?, avatar_id), career_level = COALESCE(?, career_level), updated_at = ?
+  WHERE id = ? AND nickname IS NOT NULL AND status <> 'WITHDRAWN'
+  ```
+
   - 다시 읽을 때는 온보딩돼 있을 수 있다. UPDATE와 다시 읽기 사이에 온보딩이 커밋된 경우다. 409를 주고, 다시 보내면 성공한다
   - 엔티티를 읽고 고쳐 저장하면 Hibernate가 모든 컬럼을 읽은 값으로 다시 쓴다. 읽은 뒤 쓰기 전에 비밀번호 변경이나 탈퇴가 커밋되면 옛 해시와 `ACTIVE`가 되돌아온다. 잠금 없이 이 경로를 없애려고 조건부 UPDATE를 쓴다 ([ADR-0026](../adr/0026-member-change-avatar-by-conditional-update.md))
 
@@ -215,7 +222,7 @@ stateDiagram-v2
 | --- | --- | --- | --- |
 | GET | `/api/v1/members/me` | 내 정보 | 200 |
 | POST | `/api/v1/members/me/onboarding` | 온보딩 (닉네임·아바타·경력, 한 번만) | 200 |
-| PATCH | `/api/v1/members/me` | 아바타 변경 | 200 |
+| PATCH | `/api/v1/members/me` | 프로필 변경 (아바타·경력) | 200 |
 | PATCH | `/api/v1/members/me/password` | 비밀번호 변경 | 200 |
 | DELETE | `/api/v1/members/me` | 탈퇴 | 204 |
 
@@ -242,7 +249,7 @@ stateDiagram-v2
 | 단위 | DB 잠금으로 순서를 만들 수 없는 경합 | 저장소를 가짜로 바꿔 「UPDATE 0행 → 그 사이 커밋 → 다시 읽기」 순서를 만든다 | `member/service/MemberServiceRaceTest.kt` |
 | 스키마 | V2 제약 | JDBC로 제약을 어기는 행을 직접 넣어 실패하는지 본다 | `member/MemberSchemaTest.kt` |
 | API | 5개 API의 상태 코드, 응답, DB에 남은 행 | MockMvc로 회원가입 → 액세스 토큰 → 회원 API 순서로 부른다 | `member/MemberApiTest.kt` |
-| 동시성 | 온보딩 중복, 아바타 변경·로그인과 비밀번호 변경·탈퇴의 경합 | 스레드 여러 개를 한꺼번에 출발시킨다 / 다른 연결이 회원 행을 잠근 사이에 요청을 보낸다 | `member/MemberApiTest.kt` |
+| 동시성 | 온보딩 중복, 프로필 변경·로그인과 비밀번호 변경·탈퇴의 경합 | 스레드 여러 개를 한꺼번에 출발시킨다 / 다른 연결이 회원 행을 잠근 사이에 요청을 보낸다 | `member/MemberApiTest.kt` |
 
 실행: `services/core`에서 `./gradlew test` (Docker 필요). 회원만 돌릴 때는 `./gradlew test --tests 'com.depromeet.core.member.*'`.
 
@@ -277,10 +284,11 @@ stateDiagram-v2
 | 온보딩 | 「ㅋㅋ」, 이모지 닉네임 | 200, 보낸 문자열 그대로 저장 |
 | 온보딩 | 필드 하나 빠짐, 닉네임 거절 입력, `avatarId: 3`, `careerLevel: "NEW"` | 400 `INVALID_REQUEST` |
 | 온보딩 | 두 번째 요청 | 409 `ALREADY_ONBOARDED`, 첫 값 그대로 |
-| 아바타 변경 | 정상 / 온보딩 전 | 200 / 409 `NOT_ONBOARDED` |
-| 아바타 변경 | `Content-Type: application/merge-patch+json` | 200 (`application/json`과 같다) |
-| 아바타 변경 | `nickname`이나 `careerLevel`이 같이 옴 | 400, DB 그대로 |
-| 아바타 변경 | `avatarId`가 `3`, `null`, `"1"`, `1.5`, 빈 본문 `{}` | 400 `INVALID_REQUEST` |
+| 프로필 변경 | 아바타만 / 경력만 / 둘 다 | 200, 보낸 값만 바뀌고 나머지는 그대로 |
+| 프로필 변경 | 온보딩 전 | 409 `NOT_ONBOARDED` |
+| 프로필 변경 | `Content-Type: application/merge-patch+json` | 200 (`application/json`과 같다) |
+| 프로필 변경 | `nickname`이나 모르는 키가 같이 옴 | 400, DB 그대로 |
+| 프로필 변경 | `avatarId`가 `3`, `null`, `"1"`, `1.5` / `careerLevel`이 `"SENIOR"`, `null`, `1` / 빈 본문 `{}` | 400 `INVALID_REQUEST`, DB 그대로 |
 | 비밀번호 변경 | 정상 | 200, 새 액세스 토큰과 새 리프레시 쿠키, 다른 기기의 리프레시 토큰으로 재발급 401 (폐기 이유 `PASSWORD_CHANGED`) |
 | 비밀번호 변경 | 바꾼 뒤 로그인 | 새 비밀번호 200, 옛 비밀번호 401 |
 | 비밀번호 변경 | 현재 비밀번호 틀림, 72바이트 넘는 현재 비밀번호 | 400 `PASSWORD_MISMATCH` (500이 아니다) |
@@ -299,9 +307,9 @@ stateDiagram-v2
 
 **온보딩과 탈퇴**: 회원 행을 잡은 채 온보딩을 보낸다. 온보딩의 조건부 UPDATE가 잠금을 기다리는 사이 탈퇴 처리를 커밋하면 401 `INVALID_TOKEN`이고 닉네임은 NULL로 남아야 한다.
 
-**아바타 변경과 온보딩**: 아바타 UPDATE는 온보딩 전 행을 조건 불일치로 보고 잠금을 기다리지 않아, 잠금으로는 순서를 만들 수 없다. `MemberServiceRaceTest`가 「0행 → 다시 읽으니 온보딩됨」을 만들어 500이 아니라 409 `NOT_ONBOARDED`인지 본다.
+**프로필 변경과 온보딩**: 프로필 UPDATE는 온보딩 전 행을 조건 불일치로 보고 잠금을 기다리지 않아, 잠금으로는 순서를 만들 수 없다. `MemberServiceRaceTest`가 「0행 → 다시 읽으니 온보딩됨」을 만들어 500이 아니라 409 `NOT_ONBOARDED`인지 본다.
 
-**아바타 변경과 비밀번호 변경·탈퇴**: 다른 연결이 회원 행을 `FOR UPDATE`로 잡은 채 아바타 변경을 보낸다. 요청이 잠금에서 기다리는 동안 그 연결이 `password_hash`를 바꾸거나 탈퇴 처리를 하고 커밋한다. 바꾼 해시가 남고 아바타만 바뀌어야 한다(200). 탈퇴면 401이고 `WITHDRAWN`이 그대로여야 한다.
+**프로필 변경과 비밀번호 변경·탈퇴**: 다른 연결이 회원 행을 `FOR UPDATE`로 잡은 채 아바타 변경, 경력 변경을 각각 보낸다. 요청이 잠금에서 기다리는 동안 그 연결이 `password_hash`를 바꾸거나 탈퇴 처리를 하고 커밋한다. 바꾼 해시가 남고 보낸 값만 바뀌어야 한다(200). 탈퇴면 401이고 `WITHDRAWN`이 그대로여야 한다.
 
 재발급과 비밀번호 변경·탈퇴의 경합은 막지 않으므로(「알려진 한계」) 테스트하지 않는다.
 
@@ -312,6 +320,7 @@ stateDiagram-v2
 - [ADR-0024: 탈퇴하면 회원 행은 남기고 개인정보를 즉시 지운다](../adr/0024-member-erase-personal-data-on-withdrawal.md)
 - [ADR-0025: 닉네임은 허용 목록으로 받고 보이는 글자로 센다](../adr/0025-member-nickname-allowlist-count-graphemes.md)
 - [ADR-0026: 아바타 변경은 조건부 UPDATE로 아바타 컬럼만 쓴다](../adr/0026-member-change-avatar-by-conditional-update.md)
+- [ADR-0034: 경력 구분은 온보딩 뒤에도 프로필 변경 API로 바꿀 수 있다](../adr/0034-member-change-career-level-after-onboarding.md)
 - [ADR-0027: 로그인은 토큰을 발급하기 전에 회원 행을 잠그고 해시를 다시 확인한다](../adr/0027-auth-lock-member-before-login-issue.md)
 - [ADR-0005: 로그아웃은 리프레시 토큰만 폐기한다](../adr/0005-auth-logout-without-blacklist.md)
 - [ADR-0012: 비밀번호 해시 앞에 알고리즘 이름표를 붙인다](../adr/0012-auth-prefix-password-hash.md)

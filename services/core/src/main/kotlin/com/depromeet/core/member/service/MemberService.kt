@@ -131,16 +131,17 @@ class MemberService(
     }
 
     /**
-     * 온보딩 전에는 바꿀 수 없다. 프로필 세 값이 함께 있다는 제약(ck_member_profile)을 지키려고.
-     * 조건부 UPDATE로 아바타 컬럼만 쓴다. 0행이면 탈퇴(401)인지 온보딩 전(409)인지 다시 읽어 가린다.
-     * 다시 읽을 때 온보딩돼 있을 수 있다. UPDATE와 다시 읽기 사이에 온보딩이 커밋된 경우라 409를 주고, 다시 보내면 성공한다.
+     * 아바타와 경력 구분 중 보낸 값만 바꾼다. null은 「바꾸지 않음」이다 (ADR-0034).
+     * 0행이면 다시 읽어 탈퇴면 401, 아니면 온보딩 전이라 409다.
      */
-    fun changeAvatar(
+    fun changeProfile(
         id: Long,
-        avatarId: Int,
+        avatarId: Int?,
+        careerLevel: CareerLevel?,
     ): Member {
-        if (!Avatar.isValid(avatarId)) throw BusinessException(ErrorCode.INVALID_REQUEST)
-        if (memberRepository.changeAvatar(id, avatarId.toShort(), clock.instant()) == 0) {
+        if (avatarId == null && careerLevel == null) throw BusinessException(ErrorCode.INVALID_REQUEST)
+        if (avatarId != null && !Avatar.isValid(avatarId)) throw BusinessException(ErrorCode.INVALID_REQUEST)
+        if (memberRepository.changeProfile(id, avatarId?.toShort(), careerLevel, clock.instant()) == 0) {
             getActive(id)
             throw BusinessException(ErrorCode.NOT_ONBOARDED)
         }

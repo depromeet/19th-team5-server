@@ -41,21 +41,25 @@ interface MemberRepository : JpaRepository<Member, Long> {
     ): Int
 
     /**
-     * 아바타 컬럼만 바꾼다. 엔티티를 읽고 고쳐 저장하면 Hibernate가 모든 컬럼을 읽은 값으로 다시 써서,
-     * 그 사이 커밋된 비밀번호 변경을 되돌리거나 탈퇴한 회원을 되살린다.
+     * 보낸 프로필 값만 바꾼다. null 인자는 「바꾸지 않음」이다 (ADR-0034). 엔티티로 저장하면 모든 컬럼을 다시 써서
+     * 그 사이 커밋된 비밀번호 변경을 되돌리거나 탈퇴한 회원을 되살린다 (ADR-0026).
      * 온보딩을 마쳤고 탈퇴하지 않은 회원만 바뀐다. 아니면 0을 돌려준다.
      */
     @Transactional
     @Modifying(clearAutomatically = true)
     @Query(
         """
-        update Member m set m.avatarId = :avatarId, m.updatedAt = :now
+        update Member m
+        set m.avatarId = coalesce(:avatarId, m.avatarId),
+            m.careerLevel = coalesce(:careerLevel, m.careerLevel),
+            m.updatedAt = :now
         where m.id = :id and m.nickname is not null and m.status <> com.depromeet.core.member.domain.MemberStatus.WITHDRAWN
         """,
     )
-    fun changeAvatar(
+    fun changeProfile(
         id: Long,
-        avatarId: Short,
+        avatarId: Short?,
+        careerLevel: CareerLevel?,
         now: Instant,
     ): Int
 

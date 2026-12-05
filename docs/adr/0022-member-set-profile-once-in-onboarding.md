@@ -1,6 +1,6 @@
 # 프로필은 온보딩 API에서 한 번만 정한다
 
-승인 | 2026-11-30 | 관련 RFC: 없음
+승인, 일부 대체됨 → [ADR-0034](0034-member-change-career-level-after-onboarding.md) (`PATCH`가 경력도 받는다) | 2026-11-30 | 관련 RFC: 없음
 
 ## 상황
 
