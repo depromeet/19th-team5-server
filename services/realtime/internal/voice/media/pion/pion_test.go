@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -62,7 +63,7 @@ func newTestDriver(ctx context.Context, t *testing.T) (d *Driver, udp *blockable
 	// The server checks the path every 100ms, so a connection that is not
 	// blocked never goes a second without hearing from its client.
 	s.SetICETimeouts(500*time.Millisecond, 500*time.Millisecond, 100*time.Millisecond)
-	d = newDriver(udp, tcp, s)
+	d = newDriver(udp, tcp, Options{}, s)
 	closeOnCleanup(t, d)
 	return d, udp
 }
@@ -118,7 +119,7 @@ func TestConnect(t *testing.T) {
 		}
 		t.Fatalf("Listen() failed: %v", err)
 	}
-	d := NewDriver(udp, tcp)
+	d := NewDriver(udp, tcp, Options{})
 	closeOnCleanup(t, d)
 	c, err := d.Open(ctx, "p1", func() {})
 	if err != nil {
@@ -165,7 +166,7 @@ func TestConnectTCP(t *testing.T) {
 	// Use NewDriver's production ICE timeouts: Pion learns the client's active
 	// TCP endpoint as a prflx candidate and waits defaultPrflxAcceptanceMinWait
 	// (1s) before nominating it, which exceeds newTestDriver's 1s fail timeout.
-	d := NewDriver(udp, tcp)
+	d := NewDriver(udp, tcp, Options{})
 	closeOnCleanup(t, d)
 
 	c, err := d.Open(ctx, "p1", func() {})
@@ -197,7 +198,7 @@ func TestOfferOmitsLoopbackOnUnspecified(t *testing.T) {
 		}
 		t.Fatalf("Listen() failed: %v", err)
 	}
-	d := NewDriver(udp, tcp)
+	d := NewDriver(udp, tcp, Options{})
 	closeOnCleanup(t, d)
 
 	c, err := d.Open(ctx, "p1", func() {})
@@ -216,6 +217,66 @@ func TestOfferOmitsLoopbackOnUnspecified(t *testing.T) {
 	}
 	if strings.Contains(offer, "127.0.0.1") {
 		t.Errorf("CreateOffer() on 0.0.0.0 contains loopback candidate 127.0.0.1:\n%s", offer)
+	}
+}
+
+func TestOfferRewritesHostCandidatesToPublicIP(t *testing.T) {
+	ctx := t.Context()
+	var lc net.ListenConfig
+	udp, err := lc.ListenPacket(ctx, "udp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatalf("ListenPacket() failed: %v", err)
+	}
+	tcp, err := lc.Listen(ctx, "tcp4", "0.0.0.0:0")
+	if err != nil {
+		if closeErr := udp.Close(); closeErr != nil {
+			t.Errorf("udp.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
+	publicIP := netip.MustParseAddr("203.0.113.10")
+	d := NewDriver(udp, tcp, Options{PublicIP: publicIP})
+	closeOnCleanup(t, d)
+
+	c, err := d.Open(ctx, "p1", func() {})
+	if err != nil {
+		t.Fatalf("Open() failed: %v", err)
+	}
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Errorf("Close() failed: %v", err)
+		}
+	}()
+
+	offer, err := c.CreateOffer(ctx)
+	if err != nil {
+		t.Fatalf("CreateOffer() failed: %v", err)
+	}
+
+	udpWant := fmt.Sprintf(" %s %d typ host", publicIP, udp.LocalAddr().(*net.UDPAddr).Port)
+	tcpWant := fmt.Sprintf(" %s %d typ host tcptype passive", publicIP, tcp.Addr().(*net.TCPAddr).Port)
+	var foundUDP, foundTCP bool
+	for line := range strings.SplitSeq(offer, "\r\n") {
+		if !strings.HasPrefix(line, "a=candidate:") {
+			continue
+		}
+		if strings.Contains(line, udpWant) && !strings.Contains(line, "tcptype") {
+			foundUDP = true
+		}
+		if strings.Contains(line, tcpWant) {
+			foundTCP = true
+		}
+		// ICEAddressRewriteReplace must not leave any original local IP behind.
+		fields := strings.Fields(line)
+		if len(fields) >= 5 && fields[4] != publicIP.String() {
+			t.Errorf("candidate line advertises IP %q, want %q: %s", fields[4], publicIP, line)
+		}
+	}
+	if !foundUDP {
+		t.Errorf("CreateOffer() missing rewritten UDP host candidate %q:\n%s", udpWant, offer)
+	}
+	if !foundTCP {
+		t.Errorf("CreateOffer() missing rewritten TCP host candidate %q:\n%s", tcpWant, offer)
 	}
 }
 

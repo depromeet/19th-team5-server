@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"sync/atomic"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media"
@@ -28,16 +29,23 @@ type Driver struct {
 	tcpMux ice.TCPMux
 }
 
+// Options configures a [Driver].
+type Options struct {
+	// PublicIP, when valid, replaces host ICE candidate addresses with this
+	// address, for a server behind NAT or container port forwarding.
+	PublicIP netip.Addr
+}
+
 // NewDriver returns a Driver that carries voice on packetConn and listener.
 // The Driver takes ownership of packetConn and listener, and the caller must
 // call [Driver.Close] to release them.
-func NewDriver(packetConn net.PacketConn, listener net.Listener) *Driver {
-	return newDriver(packetConn, listener, webrtc.SettingEngine{})
+func NewDriver(packetConn net.PacketConn, listener net.Listener, opts Options) *Driver {
+	return newDriver(packetConn, listener, opts, webrtc.SettingEngine{})
 }
 
 // newDriver is [NewDriver] with the settings in s, which lets tests shorten the
 // ICE timeouts.
-func newDriver(packetConn net.PacketConn, listener net.Listener, s webrtc.SettingEngine) *Driver {
+func newDriver(packetConn net.PacketConn, listener net.Listener, opts Options, s webrtc.SettingEngine) *Driver {
 	var m webrtc.MediaEngine
 	// RegisterCodec fails only for an unknown kind or a payload type that
 	// another codec has.
@@ -58,6 +66,14 @@ func newDriver(packetConn net.PacketConn, listener net.Listener, s webrtc.Settin
 	// binding to 0.0.0.0 does not advertise 127.0.0.1 to remote clients.
 	if addrIP(packetConn.LocalAddr()).IsLoopback() || addrIP(listener.Addr()).IsLoopback() {
 		s.SetIncludeLoopbackCandidate(true)
+	}
+	if opts.PublicIP.IsValid() {
+		// SetICEAddressRewriteRules fails only when NAT1To1IPs is also set.
+		_ = s.SetICEAddressRewriteRules(webrtc.ICEAddressRewriteRule{
+			External:        []string{opts.PublicIP.Unmap().String()},
+			AsCandidateType: webrtc.ICECandidateTypeHost,
+			Mode:            webrtc.ICEAddressRewriteReplace,
+		})
 	}
 	// Signaling closes the connections. Otherwise Pion closes one when the
 	// client closes its side, and later calls on it fail.

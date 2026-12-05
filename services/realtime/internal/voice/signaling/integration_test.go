@@ -293,7 +293,7 @@ func startCall(ctx context.Context, t *testing.T) (map[string]*client, error) {
 		}
 		t.Fatalf("Listen() failed: %v", err)
 	}
-	driver := pion.NewDriver(udp, tcp)
+	driver := pion.NewDriver(udp, tcp, pion.Options{})
 	t.Cleanup(func() {
 		t.Helper()
 		if err := driver.Close(); err != nil {
