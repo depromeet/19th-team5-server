@@ -107,6 +107,11 @@ class RoutePermissionTest {
                 "PATCH /api/v1/members/me" to "profile:update",
                 "PATCH /api/v1/members/me/password" to "password:change",
                 "DELETE /api/v1/members/me" to "member:withdraw",
+                // API 문서(springdoc). local 프로필에서만 켜진다
+                "GET /v3/api-docs" to PUBLIC,
+                "GET /v3/api-docs.yaml" to PUBLIC,
+                "GET /v3/api-docs/swagger-config" to PUBLIC,
+                "GET /swagger-ui.html" to PUBLIC,
             )
     }
 }

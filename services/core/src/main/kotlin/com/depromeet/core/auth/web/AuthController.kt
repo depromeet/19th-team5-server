@@ -25,27 +25,27 @@ import org.springframework.web.bind.annotation.RestController
 class AuthController(
     private val authService: AuthService,
     private val refreshTokenCookie: RefreshTokenCookie,
-) {
+) : AuthApi {
     @PostMapping("/signup")
-    fun signup(
+    override fun signup(
         @Valid @RequestBody request: SignupRequest,
     ): ResponseEntity<TokenResponse> = respond(HttpStatus.CREATED, authService.signup(request.email!!, request.password!!))
 
     @PostMapping("/login")
-    fun login(
+    override fun login(
         @Valid @RequestBody request: LoginRequest,
     ): ResponseEntity<TokenResponse> = respond(HttpStatus.OK, authService.login(request.email!!, request.password!!))
 
     /** 요청 본문 없음. 리프레시 쿠키가 자동으로 실린다 */
     @PostMapping("/reissue")
-    fun reissue(request: HttpServletRequest): ResponseEntity<TokenResponse> {
+    override fun reissue(request: HttpServletRequest): ResponseEntity<TokenResponse> {
         val refreshToken = refreshTokenCookie.read(request) ?: throw BusinessException(ErrorCode.REFRESH_TOKEN_INVALID)
         return respond(HttpStatus.OK, authService.reissue(refreshToken))
     }
 
     /** 이미 로그아웃된 상태(쿠키 없음, 폐기된 토큰)여도 204 */
     @PostMapping("/logout")
-    fun logout(request: HttpServletRequest): ResponseEntity<Void> {
+    override fun logout(request: HttpServletRequest): ResponseEntity<Void> {
         authService.logout(refreshTokenCookie.read(request))
         return ResponseEntity
             .noContent()
