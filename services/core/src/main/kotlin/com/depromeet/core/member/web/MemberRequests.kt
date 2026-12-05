@@ -1,13 +1,13 @@
 package com.depromeet.core.member.web
 
 import com.depromeet.core.member.domain.CareerLevel
+import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
 
-/**
- * 현재 비밀번호는 받지 않는다 (정책 ACC-09).
- * 새 비밀번호 규칙은 400 INVALID_PASSWORD_FORMAT으로 따로 알려 주려고 서비스에서 검사한다
- */
+/** 새 비밀번호 규칙은 400 INVALID_PASSWORD_FORMAT으로 따로 알려 주려고 서비스에서 검사한다 */
 data class ChangePasswordRequest(
+    @field:NotBlank
+    val currentPassword: String?,
     @field:NotNull
     val newPassword: String?,
 )
