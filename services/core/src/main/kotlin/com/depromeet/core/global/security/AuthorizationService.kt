@@ -59,21 +59,8 @@ class AuthorizationService(
                     hasReservationRole(context, context.subjectId, ReservationRole.INTERVIEWER)
                 }
 
-                AuthorizationRule.ROOM_INTERVIEWEE -> {
-                    hasReservationRole(context, context.subjectId, ReservationRole.INTERVIEWEE)
-                }
-
-                AuthorizationRule.ROOM_PARTICIPANT -> {
-                    isRoomParticipant(context, context.subjectId)
-                }
-
                 AuthorizationRule.ROOM_JOIN -> {
                     canJoinRoom(context, now)
-                }
-
-                AuthorizationRule.INTERVIEWER_TO_INTERVIEWEE -> {
-                    hasReservationRole(context, context.subjectId, ReservationRole.INTERVIEWER) &&
-                        hasReservationRole(context, roomAction(context)?.targetMemberId, ReservationRole.INTERVIEWEE)
                 }
 
                 AuthorizationRule.INTERVIEWEE_TO_INTERVIEWER -> {
@@ -156,11 +143,6 @@ class AuthorizationService(
         context: AuthorizationContext,
         role: MemberRole,
     ): Boolean = role in context.memberRoles
-
-    private fun isRoomParticipant(
-        context: AuthorizationContext,
-        memberId: Long?,
-    ): Boolean = roomFacts(context)?.let { isRoomParticipant(it, memberId) } == true
 
     private fun isRoomParticipant(
         room: RoomAuthorizationFacts,
