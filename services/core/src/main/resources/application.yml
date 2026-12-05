@@ -15,9 +15,29 @@ management:
       exposure:
         include: health
 
+# API 문서(Swagger UI)는 기본으로 끄고 local 프로필에서만 연다
+springdoc:
+  default-produces-media-type: application/json
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
 auth:
   jwt:
     issuer: http://localhost:8080
     audience: http://localhost:8080
     # realtime 주소. realtime이 검증하는 aud와 같아야 한다
     ws-ticket-audience: ws://localhost:8081
+
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
