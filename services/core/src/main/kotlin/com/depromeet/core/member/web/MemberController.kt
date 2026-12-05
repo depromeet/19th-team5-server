@@ -84,7 +84,7 @@ class MemberController(
     ): ResponseEntity<TokenResponse> {
         val memberId = jwt.memberId()
         authorizationService.check(Permission.PASSWORD_CHANGE, selfContext(memberId))
-        val tokens = authService.changePassword(memberId, request.currentPassword!!, request.newPassword!!)
+        val tokens = authService.changePassword(memberId, request.newPassword!!)
         return ResponseEntity
             .ok()
             .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.create(tokens.refreshToken).toString())

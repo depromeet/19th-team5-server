@@ -426,7 +426,7 @@ class MemberApiTest {
             me(token),
             onboard(token, onboardingBody()),
             changeProfile(token, """{"avatarId":2}"""),
-            changePassword(token, "abcd1234!", "newpass99!"),
+            changePassword(token, "newpass99!"),
             withdraw(token),
         ).forEach {
             it.andExpect {
@@ -489,7 +489,7 @@ class MemberApiTest {
         val (_, cookieB) = login()
 
         val response =
-            changePassword(token, "abcd1234!", "newpass99!")
+            changePassword(token, "newpass99!")
                 .andExpect {
                     status { isOk() }
                     jsonPath("$.tokenType") { value("Bearer") }
@@ -515,23 +515,10 @@ class MemberApiTest {
     @Test
     fun `새 비밀번호로 로그인되고 옛 비밀번호로는 안 된다`() {
         val token = signupAndGetAccessToken()
-        changePassword(token, "abcd1234!", "newpass99!").andExpect { status { isOk() } }
+        changePassword(token, "newpass99!").andExpect { status { isOk() } }
 
         loginStatus("newpass99!").andExpect { status { isOk() } }
         loginStatus("abcd1234!").andExpect { status { isUnauthorized() } }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["wrong1234!", "a1가가가가가가가가가가가가가가가가가가가가가가가가가"])
-    fun `현재 비밀번호가 틀리면 400 PASSWORD_MISMATCH이고 토큰은 살아 있다`(current: String) {
-        val token = signupAndGetAccessToken()
-
-        changePassword(token, current, "newpass99!").andExpect {
-            status { isBadRequest() }
-            jsonPath("$.code") { value("PASSWORD_MISMATCH") }
-        }
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_token WHERE revoked_at IS NULL", Int::class.java)).isEqualTo(1)
-        loginStatus("abcd1234!").andExpect { status { isOk() } }
     }
 
     @ParameterizedTest
@@ -539,7 +526,7 @@ class MemberApiTest {
     fun `새 비밀번호가 규칙에 어긋나면 400 INVALID_PASSWORD_FORMAT`(newPassword: String) {
         val token = signupAndGetAccessToken()
 
-        changePassword(token, "abcd1234!", newPassword).andExpect {
+        changePassword(token, newPassword).andExpect {
             status { isBadRequest() }
             jsonPath("$.code") { value("INVALID_PASSWORD_FORMAT") }
         }
@@ -577,13 +564,12 @@ class MemberApiTest {
 
     private fun changePassword(
         token: String,
-        current: String,
         new: String,
     ): ResultActionsDsl =
         mockMvc.patch("$ME/password") {
             header(HttpHeaders.AUTHORIZATION, "Bearer $token")
             contentType = MediaType.APPLICATION_JSON
-            content = """{"currentPassword":"$current","newPassword":"$new"}"""
+            content = """{"newPassword":"$new"}"""
         }
 
     private fun accessToken(body: String): String = Regex("\"accessToken\":\"([^\"]+)\"").find(body)!!.groupValues[1]

@@ -88,41 +88,32 @@ class AuthService(
      */
     fun withdraw(memberId: Long) {
         transaction.executeWithoutResult {
-            memberService.lockForWithdrawal(memberId).withdraw(clock.instant())
+            memberService.lockActive(memberId).withdraw(clock.instant())
             refreshTokenService.deleteAllOf(memberId)
         }
     }
 
     /**
-     * 비밀번호 변경. 해싱 두 번(확인, 새 해시)은 트랜잭션 밖에서 한다.
+     * 비밀번호 변경. 현재 비밀번호는 확인하지 않는다 (정책 ACC-09). 본인 확인은 액세스 토큰으로 한다.
+     * 새 비밀번호 해싱은 느려서 트랜잭션 밖에서 한다.
      * 해시 저장과 토큰 전부 폐기, 새 묶음 발급은 한 트랜잭션이다. 비밀번호만 바뀌고 옛 기기가 남거나 그 반대가 생기지 않는다.
      * 요청한 기기도 옛 토큰이 폐기되므로 새 토큰을 받아 로그인을 이어 간다.
      */
     fun changePassword(
         memberId: Long,
-        currentPassword: String,
         newPassword: String,
     ): AuthTokens {
-        val verifiedHash = verifyPassword(memberId, currentPassword)
+        // 탈퇴 회원의 토큰이면 해싱하기 전에 401로 끝낸다
+        memberService.getActive(memberId)
         val newHash = memberService.encodeNewPassword(newPassword)
         return checkNotNull(
             transaction.execute {
-                val member = memberService.lockVerified(memberId, verifiedHash)
+                val member = memberService.lockActive(memberId)
                 member.changePasswordHash(newHash, clock.instant())
                 refreshTokenService.revokeAllOf(memberId, RevokeReason.PASSWORD_CHANGED)
                 issue(member)
             },
         )
-    }
-
-    /** 현재 비밀번호가 맞으면 확인에 쓴 해시를 돌려준다. 틀리면 400 PASSWORD_MISMATCH (401은 프론트가 재발급으로 처리한다) */
-    private fun verifyPassword(
-        memberId: Long,
-        password: String,
-    ): String {
-        val hash = memberService.getActive(memberId).passwordHash
-        if (!memberService.passwordMatches(hash, password)) throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
-        return hash!!
     }
 
     private fun issue(member: Member): AuthTokens =

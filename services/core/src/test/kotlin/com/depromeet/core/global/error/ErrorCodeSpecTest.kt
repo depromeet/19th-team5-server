@@ -24,7 +24,6 @@ class ErrorCodeSpecTest {
             "REFRESH_TOKEN_INVALID" to 401,
             "REFRESH_IN_PROGRESS" to 409,
             // 회원 (docs/design/member.md 「API」)
-            "PASSWORD_MISMATCH" to 400,
             "ALREADY_ONBOARDED" to 409,
             "NOT_ONBOARDED" to 409,
         )

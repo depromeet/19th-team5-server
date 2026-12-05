@@ -8,7 +8,6 @@ import com.depromeet.core.global.error.ErrorCode.INTERNAL_ERROR
 import com.depromeet.core.global.error.ErrorCode.INVALID_PASSWORD_FORMAT
 import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
 import com.depromeet.core.global.error.ErrorCode.NOT_ONBOARDED
-import com.depromeet.core.global.error.ErrorCode.PASSWORD_MISMATCH
 import com.depromeet.core.global.openapi.ApiErrorCodes
 import com.depromeet.core.member.domain.CareerLevel
 import io.swagger.v3.oas.annotations.Operation
@@ -62,10 +61,10 @@ interface MemberApi {
 
     @Operation(
         summary = "비밀번호 변경",
-        description = "다른 기기의 리프레시 토큰은 모두 폐기된다. 이 기기는 응답의 새 토큰으로 로그인을 이어 간다",
+        description = "현재 비밀번호는 받지 않는다(ACC-09). 다른 기기의 리프레시 토큰은 모두 폐기되고, 이 기기는 응답의 새 토큰으로 로그인을 이어 간다",
     )
     @ApiResponse(responseCode = "200", description = "변경 성공", headers = [Header(name = "Set-Cookie", description = SET_REFRESH_COOKIE)])
-    @ApiErrorCodes(INVALID_REQUEST, PASSWORD_MISMATCH, INVALID_PASSWORD_FORMAT)
+    @ApiErrorCodes(INVALID_REQUEST, INVALID_PASSWORD_FORMAT)
     fun changePassword(
         jwt: Jwt,
         request: ChangePasswordRequest,
