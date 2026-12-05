@@ -5,6 +5,10 @@ import com.depromeet.core.auth.web.RefreshTokenCookie
 import com.depromeet.core.auth.web.TokenResponse
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.global.security.AuthorizationContext
+import com.depromeet.core.global.security.AuthorizationResource
+import com.depromeet.core.global.security.AuthorizationService
+import com.depromeet.core.global.security.Permission
 import com.depromeet.core.member.service.MemberService
 import jakarta.validation.Valid
 import org.springframework.http.HttpHeaders
@@ -30,18 +34,26 @@ class MemberController(
     private val memberService: MemberService,
     private val authService: AuthService,
     private val refreshTokenCookie: RefreshTokenCookie,
+    private val authorizationService: AuthorizationService,
 ) {
     @GetMapping
     fun me(
         @AuthenticationPrincipal jwt: Jwt,
-    ): MemberResponse = MemberResponse.from(memberService.getActive(jwt.memberId()))
+    ): MemberResponse {
+        val memberId = jwt.memberId()
+        authorizationService.check(Permission.MEMBER_READ, selfContext(memberId))
+        return MemberResponse.from(memberService.getActive(memberId))
+    }
 
     @PostMapping("/onboarding")
     fun onboard(
         @AuthenticationPrincipal jwt: Jwt,
         @Valid @RequestBody request: OnboardingRequest,
-    ): MemberResponse =
-        MemberResponse.from(memberService.onboard(jwt.memberId(), request.nickname!!, request.avatarId!!, request.careerLevel!!))
+    ): MemberResponse {
+        val memberId = jwt.memberId()
+        authorizationService.check(Permission.PROFILE_COMPLETE, selfContext(memberId))
+        return MemberResponse.from(memberService.onboard(memberId, request.nickname!!, request.avatarId!!, request.careerLevel!!))
+    }
 
     /**
      * 아바타만 바꾼다. 닉네임은 바꿀 수 없고(ADR-0022) 경력은 온보딩에서만 받는다.
@@ -52,9 +64,11 @@ class MemberController(
         @AuthenticationPrincipal jwt: Jwt,
         @RequestBody body: Map<String, Any?>,
     ): MemberResponse {
+        val memberId = jwt.memberId()
+        authorizationService.check(Permission.PROFILE_UPDATE, selfContext(memberId))
         val avatarId = body[AVATAR_ID]
         if (body.keys != setOf(AVATAR_ID) || avatarId !is Int) throw BusinessException(ErrorCode.INVALID_REQUEST)
-        return MemberResponse.from(memberService.changeAvatar(jwt.memberId(), avatarId))
+        return MemberResponse.from(memberService.changeAvatar(memberId, avatarId))
     }
 
     /**
@@ -66,20 +80,23 @@ class MemberController(
         @AuthenticationPrincipal jwt: Jwt,
         @Valid @RequestBody request: ChangePasswordRequest,
     ): ResponseEntity<TokenResponse> {
-        val tokens = authService.changePassword(jwt.memberId(), request.currentPassword!!, request.newPassword!!)
+        val memberId = jwt.memberId()
+        authorizationService.check(Permission.PASSWORD_CHANGE, selfContext(memberId))
+        val tokens = authService.changePassword(memberId, request.currentPassword!!, request.newPassword!!)
         return ResponseEntity
             .ok()
             .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.create(tokens.refreshToken).toString())
             .body(TokenResponse(accessToken = tokens.accessToken, expiresIn = tokens.expiresInSeconds))
     }
 
-    /** 비밀번호를 다시 확인한다. 액세스 토큰만 훔친 사람이 계정을 지우지 못하게 */
+    /** 액세스 토큰으로 본인을 확인하고 탈퇴한다. 요청 본문과 비밀번호 확인은 없다. */
     @DeleteMapping
     fun withdraw(
         @AuthenticationPrincipal jwt: Jwt,
-        @Valid @RequestBody request: WithdrawRequest,
     ): ResponseEntity<Void> {
-        authService.withdraw(jwt.memberId(), request.password!!)
+        val memberId = jwt.memberId()
+        authorizationService.check(Permission.MEMBER_WITHDRAW, selfContext(memberId))
+        authService.withdraw(memberId)
         return ResponseEntity
             .noContent()
             .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.clear().toString())
@@ -91,6 +108,12 @@ class MemberController(
         const val MERGE_PATCH_JSON = "application/merge-patch+json"
         private const val AVATAR_ID = "avatarId"
     }
+
+    private fun selfContext(memberId: Long) =
+        AuthorizationContext(
+            subjectId = memberId,
+            resource = AuthorizationResource.Owned(memberId),
+        )
 }
 
 /** 액세스 토큰 검증(RFC 9068)이 sub를 필수로 확인한다 */

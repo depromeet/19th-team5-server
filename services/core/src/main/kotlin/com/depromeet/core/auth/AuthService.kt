@@ -83,17 +83,12 @@ class AuthService(
     }
 
     /**
-     * 탈퇴. 비밀번호 확인(느린 해싱)은 트랜잭션 밖에서 하고, 개인정보 삭제와 토큰 삭제는 한 트랜잭션이다 (ADR-0024).
-     * 다른 기기의 재발급과 몇 밀리초 안에 겹치면 외래 키 에러로 실패할 수 있다. 전체가 롤백되므로 다시 하면 된다
-     * (docs/design/member.md 「알려진 한계: 재발급과 동시에 올 때」).
+     * 액세스 토큰 주체를 탈퇴 처리한다. 본인 확인은 토큰에서 하고 비밀번호는 확인하지 않는다.
+     * 개인정보 삭제와 토큰 삭제는 한 트랜잭션이다 (ADR-0024).
      */
-    fun withdraw(
-        memberId: Long,
-        password: String,
-    ) {
-        val verifiedHash = verifyPassword(memberId, password)
+    fun withdraw(memberId: Long) {
         transaction.executeWithoutResult {
-            memberService.lockVerified(memberId, verifiedHash).withdraw(clock.instant())
+            memberService.lockForWithdrawal(memberId).withdraw(clock.instant())
             refreshTokenService.deleteAllOf(memberId)
         }
     }

@@ -5,6 +5,7 @@ import com.depromeet.core.auth.jwt.EphemeralSigningKeySource
 import com.depromeet.core.auth.jwt.JwtConfig
 import com.depromeet.core.auth.jwt.WsTicketIssuer
 import com.depromeet.core.global.config.ClockConfig
+import com.depromeet.core.global.security.AuthorizationService
 import com.depromeet.core.global.security.ProblemSecurityHandler
 import com.depromeet.core.global.security.SecurityConfig
 import com.jayway.jsonpath.JsonPath
@@ -27,6 +28,7 @@ import org.springframework.test.web.servlet.post
     AccessTokenIssuer::class,
     WsTicketIssuer::class,
     ClockConfig::class,
+    AuthorizationService::class,
 )
 class WsTicketWebTest {
     @Autowired
