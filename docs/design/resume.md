@@ -71,6 +71,8 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 - 글자 수는 보이는 글자(확장 자소 클러스터)로 센다. 서버는 `BreakIterator.getCharacterInstance()`
 - 공백만 있는 값은 빈 값으로 보고 거절한다. 앞뒤 공백은 지우지 않고 그대로 저장한다
 - 제어 문자는 거절한다. 단 `description`의 줄바꿈(`\n`)은 받는다. `\r\n`은 프론트가 `\n`으로 보낸다
+- 그림 이모지는 거절한다 (ONB-13). 기본이 컬러 그림인 문자(Emoji_Presentation)와 이모지를 만드는 문자(U+FE0F, ZWJ, 키캡 U+20E3, 피부색, 국기 문자, 태그 문자)를 막는다. ★ ▶ ✔ © 같은 글자 모양 기호는 받는다. 뒤에 U+FE0F가 붙으면 막힌다
+- 보이는 글자 수가 맞아도 코드 포인트가 컬럼 크기(글자 수 × 10)를 넘으면 거절한다. 결합 문자를 많이 붙인 글자가 DB에서 500이 되지 않게 한다
 - "이번 달"은 한국 시각 기준이다 (COM-02). 시계는 주입한 `Clock`을 쓴다
 - 이 규칙을 어기면 400 `INVALID_REQUEST`
 
@@ -130,7 +132,10 @@ Content-Type: application/merge-patch+json
 - 모르는 키가 있으면 무시하지 않고 400 (아바타 변경과 같은 규칙)
 - 빈 본문 `{}`는 400
 - 시작 ≤ 종료 같은 규칙은 바뀐 뒤의 값 전체로 다시 검사한다. `startMonth`만 보내도 기존 `endMonth`와 비교한다
-- 다른 요청이 같은 경험을 동시에 고치면 나중에 커밋한 쪽이 이긴다. 한 사람이 자기 서류를 고치는 것이라 막지 않는다
+- 회원 행을 `FOR SHARE`로 잡은 뒤 경험 행을 `SELECT ... WHERE id = ? AND member_id = ? FOR UPDATE`로 읽고, 합친 값을 검사해 쓴다
+  - 잠그지 않으면: 요청 A가 `startMonth`를 2024-05로, 요청 B가 `endMonth`를 2024-04로 바꾼다(기존 2024-03 ~ 2024-06). 각자 읽은 값으로는 둘 다 통과하지만 둘 다 커밋되면 2024-05 ~ 2024-04가 되어 `ck_experience_end_month` 위반(500)이다
+  - 잠그면 B는 A의 커밋을 기다린 뒤 2024-05를 읽고 검사해 400으로 끝난다
+  - 같은 필드를 동시에 고치면 나중에 커밋한 쪽이 이긴다. 한 사람이 자기 서류를 고치는 것이라 막지 않는다
 
 ### 다른 도메인에 주는 것
 
@@ -165,7 +170,7 @@ Content-Type: application/merge-patch+json
 | 단위 | 입력 규칙 (글자 수, 월 형식, 시작·종료, 제어 문자, 이번 달 경계) | `resume/domain/ExperiencePolicyTest.kt` |
 | 스키마 | V3 제약 | `resume/ResumeSchemaTest.kt` |
 | API | 4개 API의 상태 코드, 응답, DB에 남은 행 | `resume/ExperienceApiTest.kt` |
-| 동시성 | 등록과 탈퇴의 경합 | `resume/ExperienceApiTest.kt` |
+| 동시성 | 등록과 탈퇴의 경합 | `resume/service/ExperienceServiceLockTest.kt` |
 
 ### 스키마
 
@@ -186,7 +191,8 @@ Content-Type: application/merge-patch+json
 | 목록 | 시작 월이 다른 3개, 같은 달 2개 | 정렬 순서대로 |
 | 목록 | 다른 회원의 경험 | 보이지 않는다 |
 | 등록 | 정상, `endMonth: null` | 201, DB에 저장, 응답 `endMonth: null` |
-| 등록 | `description` 700자(이모지 포함) / 701자 | 201 / 400 |
+| 등록 | `description` 700자(결합 문자 포함) / 701자 | 201 / 400 |
+| 등록 | 제목에 그림 이모지(🦦, ❤️) / 글자 모양 기호(★, ▶) | 400 / 201 |
 | 등록 | 필드 빠짐, `"2024-3"`, `"2024-13"`, 다음 달, 종료 < 시작, 공백만, 제어 문자 | 400 `INVALID_REQUEST` |
 | 등록 | `description`에 줄바꿈 | 201, 그대로 저장 |
 | 수정 | `{ "endMonth": null }` | 200, 재직 중, 다른 필드 그대로 |

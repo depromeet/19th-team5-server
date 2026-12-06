@@ -181,6 +181,7 @@ stateDiagram-v2
 3. core → 브라우저: 204 + 리프레시 쿠키 삭제
 ```
 
+- 회원 행은 `FOR UPDATE`로 잠근다. 서류 쓰기는 회원 행을 `FOR SHARE`로 잡으므로, 탈퇴는 진행 중인 서류 쓰기가 커밋된 뒤에 서류를 지우고 그 뒤의 서류 쓰기는 `WITHDRAWN`을 보고 401로 끝난다. 탈퇴도 `FOR SHARE`로 잡으면 같은 회원의 탈퇴 요청 둘이 서로를 기다려 교착된다 ([ADR-0035](../adr/0035-resume-lock-member-row-before-writing-documents.md))
 - 행은 남기고 개인정보만 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md)). 남는 것은 `id`, `role`, `status`, `warning_count`, `created_at`, `updated_at`뿐이다. 예약·평가가 이 `id`를 참조해도 남의 기록이 바뀌지 않는다
 - 이메일이 지워지므로 같은 이메일로 바로 다시 가입할 수 있다. 새 회원(새 `id`)이 되고 경고 횟수도 0부터다
 - 이용 제한(`RESTRICTED`) 중에도 탈퇴할 수 있다. 탈퇴 후 재가입으로 제한을 피할 수 있지만 감수한다. 이메일 인증이 없어 새 이메일로 가입해도 똑같이 피할 수 있기 때문이다. 회피가 실제로 보이면 제한 중 탈퇴자의 이메일 HMAC만 제한 기간 동안 보관하는 방법을 넣는다 (ADR-0024)
