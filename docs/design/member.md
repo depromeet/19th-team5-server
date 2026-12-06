@@ -22,7 +22,7 @@ core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)
 
 **비목표**
 
-- 경험·경력, 자기소개서, 포트폴리오 PDF (피그마 A-05). 면접관 서류 화면(피드백)과 함께 정한다
+- 경험·경력, 자기소개서, 포트폴리오 PDF (피그마 A-05). [서류 설계](resume.md)가 다룬다
 - 레벨, 면접 횟수, 면접권 수. 예약의 참석 기록과 면접권 내역이 있어야 계산할 수 있어서 예약 설계에서 `me` 응답에 붙인다
 - 노쇼 경고를 쌓는 규칙과 이용 제한(`RESTRICTED`) 기준. 노쇼 판정과 함께 예약 설계에서 정한다. 여기서는 경고 횟수 컬럼만 둔다
 - 직군(`jobCategory`). 온보딩 화면에 없다. 면접방 개설 요청의 직군은 예약 설계에서 정한다
@@ -177,9 +177,11 @@ stateDiagram-v2
 2. core: 한 트랜잭션에서
    - member: status = WITHDRAWN, email·password_hash·nickname·avatar_id·career_level = NULL
    - 그 회원의 refresh_token, refresh_token_family 행 삭제
+   - 그 회원의 서류(experience) 행 삭제 ([서류 설계](resume.md) 「등록·수정·삭제와 탈퇴의 순서」)
 3. core → 브라우저: 204 + 리프레시 쿠키 삭제
 ```
 
+- 회원 행은 `FOR UPDATE`로 잠근다. 서류 쓰기는 회원 행을 `FOR SHARE`로 잡으므로, 탈퇴는 진행 중인 서류 쓰기가 커밋된 뒤에 서류를 지우고 그 뒤의 서류 쓰기는 `WITHDRAWN`을 보고 401로 끝난다. 탈퇴도 `FOR SHARE`로 잡으면 같은 회원의 탈퇴 요청 둘이 서로를 기다려 교착된다 ([ADR-0035](../adr/0035-resume-lock-member-row-before-writing-documents.md))
 - 행은 남기고 개인정보만 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md)). 남는 것은 `id`, `role`, `status`, `warning_count`, `created_at`, `updated_at`뿐이다. 예약·평가가 이 `id`를 참조해도 남의 기록이 바뀌지 않는다
 - 이메일이 지워지므로 같은 이메일로 바로 다시 가입할 수 있다. 새 회원(새 `id`)이 되고 경고 횟수도 0부터다
 - 이용 제한(`RESTRICTED`) 중에도 탈퇴할 수 있다. 탈퇴 후 재가입으로 제한을 피할 수 있지만 감수한다. 이메일 인증이 없어 새 이메일로 가입해도 똑같이 피할 수 있기 때문이다. 회피가 실제로 보이면 제한 중 탈퇴자의 이메일 HMAC만 제한 기간 동안 보관하는 방법을 넣는다 (ADR-0024)
@@ -234,7 +236,7 @@ stateDiagram-v2
 - 이메일은 본인의 `GET /api/v1/members/me`에서만 나간다. 다른 참가자에게는 닉네임과 아바타만 보인다 (realtime은 `GetParticipants`로 닉네임만 받는다)
 - 회원 API는 모두 「내 것」만 다룬다. URL에 회원 ID를 받지 않고 액세스 토큰의 `sub`만 쓴다. 남의 회원 ID를 넣어 볼 자리가 없다
 - 비밀번호 변경 API는 현재 비밀번호를 다시 확인한다. 회원 탈퇴는 비밀번호 확인 없이 처리한다
-- 탈퇴하면 이메일, 비밀번호 해시, 프로필, 리프레시 토큰을 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
+- 탈퇴하면 이메일, 비밀번호 해시, 프로필, 리프레시 토큰, 서류를 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
 - 로그에는 회원 ID만 남긴다. 이메일, 닉네임, 비밀번호(틀린 것 포함)는 남기지 않는다
 - 닉네임은 유일하지 않아 같은 닉네임으로 다른 사람처럼 보이는 것은 막지 않는다. 허용 목록 방식이라 보이지 않는 문자(U+200B, U+202E, U+3164 등)는 따로 막지 않아도 들어오지 못한다
 - 닉네임에 `<`, `&`가 들어올 수 있다. 프론트는 닉네임을 HTML이 아닌 텍스트로 그린다
