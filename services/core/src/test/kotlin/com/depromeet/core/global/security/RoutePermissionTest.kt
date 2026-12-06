@@ -111,6 +111,10 @@ class RoutePermissionTest {
                 "POST /api/v1/members/me/experiences" to "resume:write",
                 "PATCH /api/v1/members/me/experiences/{experienceId}" to "resume:write",
                 "DELETE /api/v1/members/me/experiences/{experienceId}" to "resume:write",
+                "GET /api/v1/interview-rooms" to "room:list",
+                "GET /api/v1/interview-rooms/{roomId}" to "room:read",
+                "POST /api/v1/admin/interview-rooms" to "room:create",
+                "DELETE /api/v1/admin/interview-rooms/{roomId}" to "room:cancel",
                 // API 문서(springdoc). local 프로필에서만 켜진다
                 "GET /v3/api-docs" to PUBLIC,
                 "GET /v3/api-docs.yaml" to PUBLIC,

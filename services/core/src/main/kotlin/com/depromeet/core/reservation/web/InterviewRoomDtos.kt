@@ -1,0 +1,99 @@
+package com.depromeet.core.reservation.web
+
+import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.RoomStatus
+import com.depromeet.core.reservation.domain.RoomType
+import com.depromeet.core.reservation.service.RoomView
+import com.fasterxml.jackson.annotation.JsonProperty
+import io.swagger.v3.oas.annotations.media.Schema
+import jakarta.validation.constraints.NotNull
+import java.time.Instant
+
+/** 값 규칙은 서비스에서 검사한다 (docs/design/reservation.md 「입력 규칙」). 여기서는 빠진 칸만 거른다 */
+data class CreateInterviewRoomRequest(
+    @field:NotNull
+    @field:Schema(description = "방 제목. 보이는 글자 1~30자", example = "인성면접 A룸")
+    val title: String?,
+    @field:NotNull
+    @field:Schema(description = "면접 종류", example = "PERSONALITY")
+    val roomType: RoomType?,
+    @field:NotNull
+    @field:Schema(description = "시작 시각. 지금보다 뒤. RFC 3339 UTC", example = "2026-12-03T11:00:00Z")
+    val startsAt: Instant?,
+    @field:NotNull
+    @field:Schema(description = "면접자 자리. 1~2", example = "2")
+    val intervieweeSeats: Int?,
+    @field:NotNull
+    @field:Schema(description = "면접관 자리. 1~2", example = "2")
+    val interviewerSeats: Int?,
+    @field:Schema(
+        description = "목록 공개 시각. `startsAt`보다 앞. 지난 시각이면 바로 공개된다. 없으면 시작 날 한국 시각 08:00(시작이 08:00 이전이면 전날 08:00)",
+        example = "2026-12-02T23:00:00Z",
+        nullable = true,
+    )
+    val opensAt: Instant?,
+)
+
+@Schema(description = "역할 하나의 자리")
+data class SeatsResponse(
+    @field:Schema(description = "정원", example = "2")
+    val total: Int,
+    @field:Schema(description = "남은 자리. 정원에서 취소되지 않은 예약을 뺀 값이고 0보다 작지 않다", example = "1")
+    val remaining: Int,
+)
+
+@Schema(description = "역할별 자리. 키는 `INTERVIEWEE`, `INTERVIEWER`")
+data class RoomSeatsResponse(
+    @get:JsonProperty("INTERVIEWEE")
+    @field:Schema(name = "INTERVIEWEE")
+    val interviewee: SeatsResponse,
+    @get:JsonProperty("INTERVIEWER")
+    @field:Schema(name = "INTERVIEWER")
+    val interviewer: SeatsResponse,
+)
+
+/** 목록의 한 항목이자 상세·등록 응답. 시각은 RFC 3339 UTC */
+data class InterviewRoomResponse(
+    @field:Schema(example = "31")
+    val id: Long,
+    @field:Schema(example = "인성면접 A룸")
+    val title: String,
+    val roomType: RoomType,
+    @field:Schema(example = "2026-12-03T11:00:00Z")
+    val startsAt: Instant,
+    @field:Schema(description = "시작 시각 + 30분. 수동 종료가 생기면 바뀔 수 있다", example = "2026-12-03T11:30:00Z")
+    val endsAt: Instant,
+    @field:Schema(
+        description =
+            "요청 시각으로 계산한 상태. OPEN(시작 1시간 전까지) → LOCKED(15분 전까지) → WAITING(시작까지) → " +
+                "IN_PROGRESS(30분) → FINISHED. 운영자가 취소하면 CANCELED",
+    )
+    val status: RoomStatus,
+    val seats: RoomSeatsResponse,
+    @field:Schema(description = "이 방에 있는 내 예약(취소되지 않은 것)의 ID. 예약 API가 생기기 전까지는 항상 null", nullable = true)
+    val myReservationId: Long?,
+) {
+    companion object {
+        fun from(view: RoomView): InterviewRoomResponse {
+            val room = view.room
+            return InterviewRoomResponse(
+                id = checkNotNull(room.id),
+                title = room.title,
+                roomType = room.roomType,
+                startsAt = room.startsAt,
+                endsAt = room.startsAt + RoomStatus.INTERVIEW_LENGTH,
+                status = view.status,
+                seats =
+                    RoomSeatsResponse(
+                        interviewee = SeatsResponse(room.seatsOf(ReservationRole.INTERVIEWEE), view.intervieweeSeatsLeft),
+                        interviewer = SeatsResponse(room.seatsOf(ReservationRole.INTERVIEWER), view.interviewerSeatsLeft),
+                    ),
+                myReservationId = null,
+            )
+        }
+    }
+}
+
+data class InterviewRoomListResponse(
+    val items: List<InterviewRoomResponse>,
+)
