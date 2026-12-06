@@ -20,6 +20,14 @@ interface MemberRepository : JpaRepository<Member, Long> {
     fun findByIdForUpdate(id: Long): Member?
 
     /**
+     * 서류를 쓰는 트랜잭션이 맨 앞에서 부른다 (ADR-0035). 탈퇴(FOR UPDATE)와는 서로 기다리고, 서류 쓰기끼리는 기다리지 않는다.
+     * 기다렸다가 풀리면 커밋된 최신 행을 읽으므로 그 사이 탈퇴했으면 WITHDRAWN이 보인다
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select m from Member m where m.id = :id")
+    fun findByIdForShare(id: Long): Member?
+
+    /**
      * 프로필이 비어 있을 때만 세 값을 한 번에 저장한다 (ADR-0022).
      * 동시에 두 요청이 와도 두 번째 UPDATE는 커밋된 첫 값을 보고 0을 돌려준다. 잠그지 않아도 한 번만 저장된다.
      */

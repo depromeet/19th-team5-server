@@ -187,6 +187,15 @@ class MemberService(
         memberRepository.findByIdForUpdate(id)?.takeIf { it.status != MemberStatus.WITHDRAWN }
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
 
+    /**
+     * 서류를 쓰는 트랜잭션 안에서 맨 앞에 부른다. 회원 행을 FOR SHARE로 잠그고 탈퇴했는지 본다 (ADR-0035).
+     * 탈퇴와 겹치면 어느 쪽이 먼저든 탈퇴한 회원의 서류가 남지 않는다.
+     */
+    fun lockForDocumentWrite(id: Long) {
+        memberRepository.findByIdForShare(id)?.takeIf { it.status != MemberStatus.WITHDRAWN }
+            ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
+    }
+
     private fun violates(
         e: Throwable,
         constraint: String,

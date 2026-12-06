@@ -11,6 +11,7 @@ import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.resume.service.ExperienceService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -32,6 +33,7 @@ class AuthService(
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenService: RefreshTokenService,
+    private val experienceService: ExperienceService,
     private val jwtProperties: JwtProperties,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
@@ -88,8 +90,10 @@ class AuthService(
      */
     fun withdraw(memberId: Long) {
         transaction.executeWithoutResult {
+            // 회원 행 FOR UPDATE가 먼저다. 진행 중인 서류 쓰기(FOR SHARE)가 커밋된 뒤에 지우므로 서류가 남지 않는다 (ADR-0035)
             memberService.lockForWithdrawal(memberId).withdraw(clock.instant())
             refreshTokenService.deleteAllOf(memberId)
+            experienceService.deleteAllOf(memberId)
         }
     }
 
