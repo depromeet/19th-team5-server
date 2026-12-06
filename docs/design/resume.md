@@ -96,7 +96,7 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 
 ### 등록·수정·삭제와 탈퇴의 순서
 
-탈퇴 트랜잭션은 회원 행을 `FOR UPDATE`로 잠근 뒤 서류를 지운다. 서류를 쓰는 트랜잭션은 맨 앞에서 회원 행을 `FOR SHARE`로 잠그고 탈퇴했는지 본다.
+탈퇴 트랜잭션은 회원 행을 `FOR UPDATE`로 잠근 뒤 서류를 지운다. 서류를 쓰는 트랜잭션은 맨 앞에서 회원 행을 `FOR SHARE`로 잠그고 탈퇴했는지 본다. ([ADR-0035](../adr/0035-resume-lock-member-row-before-writing-documents.md))
 
 ```
 등록 (트랜잭션)
@@ -204,6 +204,7 @@ Content-Type: application/merge-patch+json
 ## 관련 결정
 
 - [ADR-0024: 탈퇴하면 회원 행은 남기고 개인정보를 즉시 지운다](../adr/0024-member-erase-personal-data-on-withdrawal.md) (삭제 범위에 서류 추가)
+- [ADR-0035: 서류를 쓰는 트랜잭션은 회원 행을 FOR SHARE로, 탈퇴는 FOR UPDATE로 잠근다](../adr/0035-resume-lock-member-row-before-writing-documents.md)
 - [ADR-0025: 닉네임은 허용 목록으로 받고 보이는 글자로 센다](../adr/0025-member-nickname-allowlist-count-graphemes.md) (글자 세는 방식)
 - [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
 - [ADR-0033: 권한을 정하지 않은 라우트는 테스트로 막는다](../adr/0033-authz-test-every-route-has-permission.md)
