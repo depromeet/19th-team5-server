@@ -1,5 +1,6 @@
 package com.depromeet.core.auth.jwt
 
+import com.depromeet.core.global.security.SecurityConfig
 import org.springframework.http.CacheControl
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -13,9 +14,9 @@ import java.util.concurrent.TimeUnit
 @RestController
 class JwksController(
     private val keys: SigningKeys,
-) {
-    @GetMapping("/.well-known/jwks.json")
-    fun jwks(): ResponseEntity<Map<String, Any>> =
+) : JwksApi {
+    @GetMapping(SecurityConfig.JWKS_PATH)
+    override fun jwks(): ResponseEntity<Map<String, Any>> =
         ResponseEntity
             .ok()
             .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES))

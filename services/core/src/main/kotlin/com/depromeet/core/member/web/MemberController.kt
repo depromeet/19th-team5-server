@@ -36,9 +36,9 @@ class MemberController(
     private val authService: AuthService,
     private val refreshTokenCookie: RefreshTokenCookie,
     private val authorizationService: AuthorizationService,
-) {
+) : MemberApi {
     @GetMapping
-    fun me(
+    override fun me(
         @AuthenticationPrincipal jwt: Jwt,
     ): MemberResponse {
         val memberId = jwt.memberId()
@@ -47,7 +47,7 @@ class MemberController(
     }
 
     @PostMapping("/onboarding")
-    fun onboard(
+    override fun onboard(
         @AuthenticationPrincipal jwt: Jwt,
         @Valid @RequestBody request: OnboardingRequest,
     ): MemberResponse {
@@ -61,7 +61,7 @@ class MemberController(
      * DTO로 받으면 모르는 필드(nickname 등)가 조용히 무시되고 「안 보냄」과 「null」을 구분할 수 없어서, 키를 직접 본다.
      */
     @PatchMapping(consumes = [MERGE_PATCH_JSON, MediaType.APPLICATION_JSON_VALUE])
-    fun changeProfile(
+    override fun changeProfile(
         @AuthenticationPrincipal jwt: Jwt,
         @RequestBody body: Map<String, Any?>,
     ): MemberResponse {
@@ -78,7 +78,7 @@ class MemberController(
      * 아바타 변경과 나눈 이유: 현재 비밀번호 확인, 토큰 폐기, 응답 모양이 다르다
      */
     @PatchMapping("/password")
-    fun changePassword(
+    override fun changePassword(
         @AuthenticationPrincipal jwt: Jwt,
         @Valid @RequestBody request: ChangePasswordRequest,
     ): ResponseEntity<TokenResponse> {
@@ -93,7 +93,7 @@ class MemberController(
 
     /** 액세스 토큰으로 본인을 확인하고 탈퇴한다. 요청 본문과 비밀번호 확인은 없다. */
     @DeleteMapping
-    fun withdraw(
+    override fun withdraw(
         @AuthenticationPrincipal jwt: Jwt,
     ): ResponseEntity<Void> {
         val memberId = jwt.memberId()
