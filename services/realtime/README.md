@@ -108,6 +108,26 @@ go run ./cmd/realtime-dev
 - `-voice_tcp` (기본 `127.0.0.1:50000`): 음성 ICE-TCP 리슨 주소
 - `-origins` (기본 비어 있음): 쉼표로 구분된 허용 WebSocket Origin 패턴
 
+### 같은 와이파이(LAN) 노트북 2대 음성 시험
+
+같은 와이파이의 다른 노트북과 실제 양방향 WebRTC 음성을 시험할 때는 `0.0.0.0`에 바인딩해 띄운다.
+
+```bash
+# 서버 노트북의 와이파이 IP 확인 (macOS)
+ipconfig getifaddr en0
+
+cd services/realtime
+go run ./cmd/realtime-dev \
+  -http 0.0.0.0:8080 \
+  -voice_udp 0.0.0.0:50000 \
+  -voice_tcp 0.0.0.0:50000
+```
+
+- 서버 노트북은 `http://localhost:8080/`으로 접속한다.
+- 다른 노트북에서 `http://<서버IP>:8080/`으로 접속할 때는 평문 HTTP라 Chrome이 마이크(`getUserMedia`)를 막는다. Chrome 주소창에 `chrome://flags/#unsafely-treat-insecure-origin-as-secure`를 열어 `http://<서버IP>:8080`(끝에 `/` 없음)을 추가하고 `Enabled`로 바꾼 뒤 Chrome을 완전히 재시작한다.
+- 같은 공간에서 시험할 때는 기기 간 스피커-마이크 하울링을 막기 위해 이어폰 착용을 권장한다.
+- 접속 자체가 안 되면 와이파이 AP 격리(Client Isolation)나 macOS 방화벽을 확인한다.
+
 ### 프로덕션 서버
 
 `cmd/realtime`은 기본값이 없다. 아래 값이 하나라도 빠지면 뜨지 않고, 켜질 때 JWKS를 받지 못해도 뜨지 않는다.
