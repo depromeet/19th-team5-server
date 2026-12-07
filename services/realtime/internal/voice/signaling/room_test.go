@@ -419,3 +419,24 @@ func TestRoomDisconnectReconnectAndLeave(t *testing.T) {
 		}
 	})
 }
+
+func TestRoomCloseClosesEveryConnectionWithoutRenegotiating(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := eventContext(t)
+		p1, p2 := &fakeDriver{}, &fakeDriver{}
+		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
+		h.receive(ctx, "p1", `{"type":"voice.join"}`)
+		h.receive(ctx, "p2", `{"type":"voice.join"}`)
+		h.receive(ctx, "p1", `{"type":"voice.setMuted","payload":{"muted":true}}`)
+		sent := len(h.sent)
+
+		h.r.Close(ctx)
+
+		if p1.closes != 1 || p2.closes != 1 {
+			t.Errorf("Close() closed p1 %d times and p2 %d times, want 1 each", p1.closes, p2.closes)
+		}
+		if diff := cmp.Diff([]sentMessage{}, h.sent[sent:]); diff != "" {
+			t.Errorf("Close() sent messages diff (-want +got):\n%s", diff)
+		}
+	})
+}
