@@ -1,0 +1,72 @@
+package com.depromeet.core.reservation.web
+
+import com.depromeet.core.global.error.ErrorCode.FORBIDDEN
+import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
+import com.depromeet.core.global.error.ErrorCode.NOT_FOUND
+import com.depromeet.core.global.error.ErrorCode.RESERVATION_LOCKED
+import com.depromeet.core.global.openapi.ApiErrorCodes
+import com.depromeet.core.reservation.domain.ReservationRole
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.responses.ApiResponse
+import io.swagger.v3.oas.annotations.tags.Tag
+import org.springframework.http.ResponseEntity
+import org.springframework.security.oauth2.jwt.Jwt
+import java.time.LocalDate
+
+/** [InterviewRoomController]의 API 문서. 명세: 노션 면접방 API 명세, 설계: docs/design/reservation.md */
+@Tag(name = "면접방", description = "로그인한 회원이면 누구나 본다(온보딩 전·이용 제한 회원 포함). 탈퇴한 회원의 토큰은 401 INVALID_TOKEN")
+interface InterviewRoomApi {
+    @Operation(
+        summary = "역할·날짜별 면접방 목록",
+        description =
+            "고른 역할의 자리가 남은 방만 준다. 공개 전·취소된 방과 시작 1시간 전이 지난 방은 나오지 않는다. " +
+                "시작 시각 순, 같으면 id 순. 없으면 `items: []`",
+    )
+    @ApiErrorCodes(INVALID_REQUEST)
+    fun list(
+        jwt: Jwt,
+        @Parameter(description = "`INTERVIEWEE` 또는 `INTERVIEWER`. 필수", required = true) role: ReservationRole,
+        @Parameter(description = "한국 날짜 `2026-12-03`. 없으면 오늘(한국 시각)", example = "2026-12-03") date: LocalDate?,
+    ): InterviewRoomListResponse
+
+    @Operation(
+        summary = "면접방 상세",
+        description = "취소된 방은 200, `status: CANCELED`. 시작 1시간 전이 지났거나 자리가 없는 방도 200이다. 없는 방과 공개 전 방은 같은 404",
+    )
+    @ApiErrorCodes(NOT_FOUND)
+    fun detail(
+        jwt: Jwt,
+        roomId: Long,
+    ): InterviewRoomResponse
+}
+
+/** [AdminInterviewRoomController]의 API 문서. `ADMIN` 역할이 아니면 403 */
+@Tag(name = "운영자 · 면접방", description = "액세스 토큰의 `roles`에 `ADMIN`이 있어야 한다. 아니면 403 FORBIDDEN")
+interface AdminInterviewRoomApi {
+    @Operation(
+        summary = "면접방 등록",
+        description =
+            "응답은 상세와 같다. `Location` 헤더는 없다. 개설 요청 연결(`roomRequestId`)은 아직 받지 않는다(보내도 무시한다). " +
+                "겹치는 시각의 방도 만들 수 있다.",
+    )
+    @ApiResponse(responseCode = "201", description = "등록 성공. 만든 방을 돌려준다")
+    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN)
+    fun create(
+        jwt: Jwt,
+        request: CreateInterviewRoomRequest,
+    ): InterviewRoomResponse
+
+    @Operation(
+        summary = "면접방 취소",
+        description =
+            "방은 지우지 않고 `CANCELED`로 바꾼다. 이미 취소된 방을 다시 취소해도 204. " +
+                "시작 시각 이후면 409 `RESERVATION_LOCKED`. 예약 취소와 면접권 환불은 예약 기능과 함께 붙는다",
+    )
+    @ApiResponse(responseCode = "204", description = "취소 성공")
+    @ApiErrorCodes(FORBIDDEN, NOT_FOUND, RESERVATION_LOCKED)
+    fun cancel(
+        jwt: Jwt,
+        roomId: Long,
+    ): ResponseEntity<Void>
+}

@@ -1,0 +1,149 @@
+package com.depromeet.core.reservation.service
+
+import com.depromeet.core.global.error.BusinessException
+import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.reservation.domain.InterviewRoom
+import com.depromeet.core.reservation.domain.InterviewRoomPolicy
+import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.RoomStatus
+import com.depromeet.core.reservation.domain.RoomType
+import com.depromeet.core.reservation.repository.InterviewRoomRepository
+import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.math.max
+
+/** 방 등록 요청. 값은 아직 검사하지 않았다 */
+data class NewRoom(
+    val title: String,
+    val roomType: RoomType,
+    val startsAt: Instant,
+    val opensAt: Instant?,
+    val intervieweeSeats: Int,
+    val interviewerSeats: Int,
+)
+
+/** 방과 그 방의 지금 상태, 역할별 남은 자리. 회원마다 다른 값(내 예약)은 예약 API가 생길 때 덧붙인다 */
+data class RoomView(
+    val room: InterviewRoom,
+    val status: RoomStatus,
+    val intervieweeSeatsLeft: Int,
+    val interviewerSeatsLeft: Int,
+) {
+    fun seatsLeft(role: ReservationRole): Int =
+        when (role) {
+            ReservationRole.INTERVIEWEE -> intervieweeSeatsLeft
+            ReservationRole.INTERVIEWER -> interviewerSeatsLeft
+        }
+}
+
+/**
+ * 면접방 등록·취소·목록·상세 (docs/design/reservation.md).
+ *
+ * - 방 상태는 요청 시각(주입한 [Clock])으로 계산한다. 저장하는 것은 취소 시각뿐이다
+ * - 입력 규칙은 [InterviewRoomPolicy]. 틀리면 400 `INVALID_REQUEST`
+ * - 액세스 토큰은 탈퇴 뒤에도 만료까지 유효하므로(ADR-0005) 부르는 회원이 탈퇴했는지 먼저 본다 (401)
+ * - 역할(ADMIN) 확인은 라우트 권한이 한다. 여기서는 하지 않는다
+ */
+@Service
+class InterviewRoomService(
+    private val repository: InterviewRoomRepository,
+    private val memberService: MemberService,
+    private val clock: Clock,
+    transactionManager: PlatformTransactionManager,
+) {
+    private val transaction = TransactionTemplate(transactionManager)
+
+    fun create(
+        adminId: Long,
+        request: NewRoom,
+    ): RoomView {
+        memberService.getActive(adminId)
+        val now = clock.instant()
+        val startsAt = InterviewRoomPolicy.toStoredPrecision(request.startsAt)
+        val opensAt = InterviewRoomPolicy.toStoredPrecision(request.opensAt ?: InterviewRoomPolicy.defaultOpensAt(startsAt))
+        val valid =
+            InterviewRoomPolicy.isValidTitle(request.title) &&
+                InterviewRoomPolicy.isValidSeats(request.intervieweeSeats) &&
+                InterviewRoomPolicy.isValidSeats(request.interviewerSeats) &&
+                InterviewRoomPolicy.isValidStart(startsAt, now) &&
+                InterviewRoomPolicy.isValidOpensAt(opensAt, startsAt)
+        if (!valid) throw BusinessException(ErrorCode.INVALID_REQUEST)
+
+        val room =
+            repository.save(
+                InterviewRoom(
+                    request.title,
+                    request.roomType,
+                    startsAt,
+                    opensAt,
+                    request.intervieweeSeats,
+                    request.interviewerSeats,
+                    now,
+                ),
+            )
+        return view(room, emptyMap(), now)
+    }
+
+    /** 방 행을 잠그고 취소한다. 이미 취소된 방은 아무것도 하지 않는다. 시작한 방은 409 */
+    fun cancel(
+        adminId: Long,
+        roomId: Long,
+    ) {
+        memberService.getActive(adminId)
+        transaction.executeWithoutResult {
+            val room = repository.findByIdForUpdate(roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
+            val now = clock.instant()
+            if (room.canceledAt != null) return@executeWithoutResult
+            if (now >= room.startsAt) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
+            room.cancel(now)
+        }
+    }
+
+    /** [date]는 한국 날짜, 없으면 오늘. 공개됐고 취소되지 않았고 예약 마감 전이며 [role]의 자리가 남은 방만 준다 */
+    fun list(
+        memberId: Long,
+        role: ReservationRole,
+        date: LocalDate?,
+    ): List<RoomView> {
+        memberService.getActive(memberId)
+        val now = clock.instant()
+        val (from, to) = InterviewRoomPolicy.dayRange(date ?: InterviewRoomPolicy.today(now))
+        val rooms = repository.findListed(from, to, now, now + RoomStatus.LOCK_BEFORE_START)
+        if (rooms.isEmpty()) return emptyList()
+        val taken = takenBy(rooms)
+        return rooms.map { view(it, taken, now) }.filter { it.seatsLeft(role) > 0 }
+    }
+
+    /** 공개 전이거나 없는 방은 구분하지 않고 404. 취소된 방과 마감된 방, 가득 찬 방은 200이다 */
+    fun detail(
+        memberId: Long,
+        roomId: Long,
+    ): RoomView {
+        memberService.getActive(memberId)
+        val now = clock.instant()
+        val room = repository.findById(roomId).orElse(null)?.takeIf { it.isOpenedAt(now) } ?: throw BusinessException(ErrorCode.NOT_FOUND)
+        return view(room, takenBy(listOf(room)), now)
+    }
+
+    private fun takenBy(rooms: List<InterviewRoom>): Map<Pair<Long, String>, Long> =
+        repository.seatCounts(rooms.map { checkNotNull(it.id) }).associate { (it.roomId to it.role) to it.taken }
+
+    private fun view(
+        room: InterviewRoom,
+        taken: Map<Pair<Long, String>, Long>,
+        now: Instant,
+    ): RoomView {
+        fun left(role: ReservationRole): Int = max(0, room.seatsOf(role) - (taken[checkNotNull(room.id) to role.name] ?: 0L).toInt())
+        return RoomView(
+            room = room,
+            status = room.status(now),
+            intervieweeSeatsLeft = left(ReservationRole.INTERVIEWEE),
+            interviewerSeatsLeft = left(ReservationRole.INTERVIEWER),
+        )
+    }
+}

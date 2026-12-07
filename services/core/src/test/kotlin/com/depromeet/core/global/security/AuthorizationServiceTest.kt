@@ -62,7 +62,22 @@ class AuthorizationServiceTest {
     @Nested
     inner class `계정 역할` {
         @Test
-        fun `PUBLIC은 주체 없이도 허용`() = allowed(Permission.ROOM_LIST, AuthorizationContext(null))
+        fun `PUBLIC은 주체 없이도 허용`() = allowed(Permission.LIKE_READ, AuthorizationContext(null))
+
+        @Test
+        fun `방 목록과 상세는 로그인한 회원이면 역할과 무관하게 허용 - ADMIN도 본다`() {
+            for (permission in listOf(Permission.ROOM_LIST, Permission.ROOM_READ)) {
+                allowed(permission, AuthorizationContext(ME))
+                allowed(permission, AuthorizationContext(ME, setOf(MemberRole.MEMBER)))
+                allowed(permission, AuthorizationContext(ME, setOf(MemberRole.ADMIN)))
+            }
+        }
+
+        @Test
+        fun `방 목록과 상세는 주체가 없으면 거부`() {
+            denied(Permission.ROOM_LIST, AuthorizationContext(null))
+            denied(Permission.ROOM_READ, AuthorizationContext(null))
+        }
 
         @Test
         fun `ADMIN 권한은 ADMIN 허용`() = allowed(Permission.ROOM_CREATE, AuthorizationContext(ME, setOf(MemberRole.ADMIN)))
