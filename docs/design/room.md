@@ -40,7 +40,7 @@ sequenceDiagram
     participant C as core
     B->>C: ① POST /api/v1/auth/ws-ticket
     C-->>B: 티켓
-    B->>R: ② /ws?ticket=티켓
+    B->>R: ② GET /ws?ticket=티켓
     R-->>B: 101 업그레이드
     B->>R: ③ room.join (interviewId)
     R->>C: ④ GetInterview("interviews/{interviewId}") (방이 없을 때만)
@@ -127,7 +127,7 @@ stateDiagram-v2
 
 **WebSocket** (브라우저 ↔ realtime)
 
-- 연결: `/ws?ticket=티켓`(인증/인가 설계)
+- 연결: `GET /ws?ticket=티켓`(인증/인가 설계). 다른 메서드는 티켓을 검증하기 전에 `405 Method Not Allowed`로 거절한다. 티켓은 검증에 성공하면 소모되기 때문이다.
 - 메시지는 `type`과 `payload`로 이루어진 JSON이다. 타입 이름은 `<기능>.` 접두사 뒤에 camelCase로 쓴다(`room.join`, `voice.offer`). 실시간 서버는 접두사로 메시지를 그 기능에 넘긴다.
 - 필드 이름, `payload` 생략과 `null`, 모르는 필드, 같은 이름이 두 번 나오는 객체를 다루는 규칙과 에러 형식은 음성 시그널링과 같다([ADR-0018](../adr/0018-voice-signaling.md)).
 
