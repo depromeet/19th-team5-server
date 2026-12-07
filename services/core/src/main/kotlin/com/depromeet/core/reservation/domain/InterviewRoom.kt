@@ -1,0 +1,91 @@
+package com.depromeet.core.reservation.domain
+
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.GeneratedValue
+import jakarta.persistence.GenerationType
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import java.time.Instant
+
+enum class RoomType { PERSONALITY }
+
+/**
+ * 면접방. 운영자가 등록한다 (docs/design/reservation.md).
+ * 상태는 저장하지 않고 [status]로 계산한다. 저장하는 상태는 운영자 취소([canceledAt]) 하나다.
+ * 입력 규칙은 [InterviewRoomPolicy]가 확인한 뒤에 만든다.
+ */
+@Entity
+@Table(name = "interview_room")
+class InterviewRoom(
+    title: String,
+    roomType: RoomType,
+    startsAt: Instant,
+    opensAt: Instant,
+    intervieweeSeats: Int,
+    interviewerSeats: Int,
+    now: Instant,
+) {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    var id: Long? = null
+        protected set
+
+    @Column(nullable = false)
+    var title: String = title
+        protected set
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var roomType: RoomType = roomType
+        protected set
+
+    @Column(nullable = false)
+    var startsAt: Instant = startsAt
+        protected set
+
+    @Column(nullable = false)
+    var opensAt: Instant = opensAt
+        protected set
+
+    @Column(nullable = false)
+    var intervieweeSeats: Short = intervieweeSeats.toShort()
+        protected set
+
+    @Column(nullable = false)
+    var interviewerSeats: Short = interviewerSeats.toShort()
+        protected set
+
+    /** null이 아니면 운영자가 취소한 방. 행은 지우지 않는다 */
+    @Column
+    var canceledAt: Instant? = null
+        protected set
+
+    @Column(nullable = false, updatable = false)
+    var createdAt: Instant = now
+        protected set
+
+    @Column(nullable = false)
+    var updatedAt: Instant = now
+        protected set
+
+    fun status(now: Instant): RoomStatus = RoomStatus.of(startsAt, canceledAt, now)
+
+    /** 공개 전이면 회원에게 없는 방이다 */
+    fun isOpenedAt(now: Instant): Boolean = opensAt <= now
+
+    fun seatsOf(role: ReservationRole): Int =
+        when (role) {
+            ReservationRole.INTERVIEWEE -> intervieweeSeats.toInt()
+            ReservationRole.INTERVIEWER -> interviewerSeats.toInt()
+        }
+
+    /** 이미 취소된 방은 처음 취소한 시각을 그대로 둔다 */
+    fun cancel(now: Instant) {
+        if (canceledAt != null) return
+        canceledAt = now
+        updatedAt = now
+    }
+}

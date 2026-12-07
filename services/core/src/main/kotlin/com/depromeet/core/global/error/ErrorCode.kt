@@ -30,4 +30,7 @@ enum class ErrorCode(
     PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
     ALREADY_ONBOARDED(HttpStatus.CONFLICT, "이미 프로필을 정했습니다."),
     NOT_ONBOARDED(HttpStatus.CONFLICT, "먼저 프로필을 정해 주세요."),
+
+    // 면접방·예약 (docs/design/reservation.md)
+    RESERVATION_LOCKED(HttpStatus.CONFLICT, "이미 시작한 면접방은 바꿀 수 없습니다."),
 }

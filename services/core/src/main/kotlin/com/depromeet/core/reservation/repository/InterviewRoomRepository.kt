@@ -1,0 +1,59 @@
+package com.depromeet.core.reservation.repository
+
+import com.depromeet.core.reservation.domain.InterviewRoom
+import jakarta.persistence.LockModeType
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Query
+import java.time.Instant
+
+/** 방 하나의 역할별 자리를 차지한 예약 수 */
+interface SeatCount {
+    val roomId: Long
+    val role: String
+    val taken: Long
+}
+
+interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
+    /**
+     * 목록에 보이는 방: 하루 범위 안, 공개됨, 취소 안 됨, 예약 마감(시작 1시간 전) 전.
+     * [bookableAfter]는 `now + 1시간`이다. 역할별 남은 자리는 [seatCounts]로 세어 호출하는 쪽에서 거른다.
+     * `idx_interview_room_starts_at`을 탄다.
+     */
+    @Query(
+        """
+        select r from InterviewRoom r
+        where r.startsAt >= :from and r.startsAt < :to
+          and r.opensAt <= :now and r.canceledAt is null and r.startsAt > :bookableAfter
+        order by r.startsAt, r.id
+        """,
+    )
+    fun findListed(
+        from: Instant,
+        to: Instant,
+        now: Instant,
+        bookableAfter: Instant,
+    ): List<InterviewRoom>
+
+    /** 취소할 방을 잠그고 읽는다. 예약이 들어오는 트랜잭션도 이 행을 잠가 취소와 순서를 맞춘다 (순서 2) */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from InterviewRoom r where r.id = :id")
+    fun findByIdForUpdate(id: Long): InterviewRoom?
+
+    /**
+     * 자리를 차지하는 예약(`CANCELED`가 아닌 것)을 방·역할별로 센다. 예약이 없는 방은 행이 없다.
+     * 탈퇴한 회원의 예약은 세지 않는다 (ACC-13). 탈퇴해도 예약 행과 회원 행이 남기 때문에 회원 상태를 함께 본다.
+     */
+    @Query(
+        value =
+            """
+            SELECT v.room_id AS roomId, v.role AS role, count(*) AS taken
+            FROM reservation v
+            JOIN member m ON m.id = v.member_id
+            WHERE v.room_id IN (:roomIds) AND v.status <> 'CANCELED' AND m.status <> 'WITHDRAWN'
+            GROUP BY v.room_id, v.role
+            """,
+        nativeQuery = true,
+    )
+    fun seatCounts(roomIds: Collection<Long>): List<SeatCount>
+}

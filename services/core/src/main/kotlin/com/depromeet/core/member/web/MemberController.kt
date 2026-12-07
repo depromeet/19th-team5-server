@@ -10,6 +10,7 @@ import com.depromeet.core.global.security.AuthorizationResource
 import com.depromeet.core.global.security.AuthorizationService
 import com.depromeet.core.global.security.Permission
 import com.depromeet.core.member.domain.CareerLevel
+import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
 import jakarta.validation.Valid
 import org.springframework.http.HttpHeaders
@@ -126,3 +127,7 @@ class MemberController(
 
 /** 액세스 토큰 검증(RFC 9068)이 sub를 필수로 확인한다 */
 internal fun Jwt.memberId(): Long = subject!!.toLong()
+
+/** 액세스 토큰의 `roles`. 모르는 값은 건너뛴다. 역할이 필요한 권한 판정에 [AuthorizationContext.memberRoles]로 넘긴다 */
+internal fun Jwt.memberRoles(): Set<MemberRole> =
+    getClaimAsStringList("roles").orEmpty().mapNotNull { name -> MemberRole.entries.firstOrNull { it.name == name } }.toSet()

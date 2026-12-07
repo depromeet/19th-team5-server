@@ -1,6 +1,6 @@
 package com.depromeet.core.resume.domain
 
-import java.text.BreakIterator
+import com.depromeet.core.global.text.VisibleText
 import java.time.Clock
 import java.time.YearMonth
 import java.time.ZoneId
@@ -18,9 +18,6 @@ object ExperiencePolicy {
     const val TITLE_MAX = 50
     const val ROLE_MAX = 30
     const val DESCRIPTION_MAX = 700
-
-    /** 컬럼 크기(VARCHAR)는 글자 수 × 이 값이다. 보이는 글자 수가 맞아도 코드 포인트가 이보다 많으면 DB에 들어가지 않으므로 함께 막는다 */
-    const val MAX_CODE_POINTS_PER_CHAR = 10
 
     /** 「이번 달」을 정하는 시간대 (COM-02) */
     val ZONE: ZoneId = ZoneId.of("Asia/Seoul")
@@ -53,10 +50,9 @@ object ExperiencePolicy {
         allowNewline: Boolean,
     ): Boolean {
         if (raw.isBlank()) return false
-        if (raw.any { Character.isISOControl(it) && !(allowNewline && it == '\n') }) return false
+        if (VisibleText.hasControlChar(raw, allowNewline)) return false
         if (raw.codePoints().anyMatch(::isEmoji)) return false
-        if (raw.codePointCount(0, raw.length) > max * MAX_CODE_POINTS_PER_CHAR) return false
-        return countChars(raw) <= max
+        return VisibleText.fits(raw, max)
     }
 
     /**
@@ -78,11 +74,4 @@ object ExperiencePolicy {
     private const val KEYCAP = 0x20E3
     private val REGIONAL_INDICATORS = 0x1F1E6..0x1F1FF
     private val TAGS = 0xE0020..0xE007F
-
-    private fun countChars(raw: String): Int {
-        val chars = BreakIterator.getCharacterInstance().apply { setText(raw) }
-        var count = 0
-        while (chars.next() != BreakIterator.DONE) count++
-        return count
-    }
 }
