@@ -193,6 +193,20 @@ class RoomRequestApiTest {
     }
 
     @Test
+    fun `다음 주 시작 이후의 요청은 이번 주 남은 횟수에 세지 않는다`() {
+        // 조회 중에 다음 주 월요일이 되어 요청이 커밋된 경우를 흉내 낸다
+        val nextWeek = RoomRequestPolicy.resetsAt(Instant.now())
+        insertRequest(createdAt = RoomRequestPolicy.weekStart(Instant.now()))
+        insertRequest(createdAt = nextWeek)
+
+        quota(member).andExpect {
+            status { isOk() }
+            jsonPath("$.used") { value(1) }
+            jsonPath("$.remaining") { value(1) }
+        }
+    }
+
+    @Test
     fun `동시에 보내도 한도 2회를 넘지 않는다`() {
         val executor =
             java.util.concurrent.Executors
@@ -464,6 +478,55 @@ class RoomRequestApiTest {
         }
     }
 
+    // 탈퇴
+
+    @Test
+    fun `탈퇴하면 그 회원의 요청이 모두 지워지고 다른 회원의 요청은 남는다`() {
+        val otherId = signupAndIdOf("other@example.com")
+        insertRequest(reason = "실명 김OO")
+        insertRequest(reason = "또 다른 사유")
+        val otherRequest = insertRequest(memberId = otherId)
+
+        mockMvc.delete("/api/v1/members/me") { bearer(member) }.andExpect { status { isNoContent() } }
+
+        assertThat(jdbc.queryForList("SELECT id FROM room_request", Long::class.java)).containsExactly(otherRequest)
+        assertThat(jdbc.queryForList("SELECT reason FROM room_request", String::class.java)).doesNotContain("실명 김OO")
+    }
+
+    @Test
+    fun `탈퇴한 회원의 요청은 운영자 목록에 나오지 않는다`() {
+        val otherId = signupAndIdOf("other@example.com")
+        insertRequest()
+        val otherRequest = insertRequest(memberId = otherId)
+
+        mockMvc.delete("/api/v1/members/me") { bearer(member) }.andExpect { status { isNoContent() } }
+
+        assertThat(idsOf(listAdmin())).containsExactly(otherRequest)
+    }
+
+    @Test
+    fun `이미 방이 열린 요청을 지워도 방은 남는다`() {
+        val id = insertRequest()
+        val roomId = createRoom(body = roomBody(roomRequestId = id))
+
+        mockMvc.delete("/api/v1/members/me") { bearer(member) }.andExpect { status { isNoContent() } }
+
+        assertThat(requestCount()).isZero()
+        assertThat(jdbc.queryForList("SELECT id FROM interview_room", Long::class.java)).containsExactly(roomId)
+    }
+
+    @Test
+    fun `탈퇴한 회원의 요청을 연결하려 하면 404이고 방이 만들어지지 않는다`() {
+        val id = insertRequest()
+        mockMvc.delete("/api/v1/members/me") { bearer(member) }.andExpect { status { isNoContent() } }
+
+        postRoom(roomBody(roomRequestId = id)).andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("NOT_FOUND") }
+        }
+        assertThat(roomCount()).isZero()
+    }
+
     // 방 등록에 요청 연결
 
     @Test
@@ -630,6 +693,11 @@ class RoomRequestApiTest {
             java.sql.Timestamp.from(createdAt),
             java.sql.Timestamp.from(createdAt),
         )!!
+
+    private fun signupAndIdOf(email: String): Long {
+        signup(email)
+        return idOf(email)
+    }
 
     private fun signup(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/signup") { json(credentials(email)) })
 

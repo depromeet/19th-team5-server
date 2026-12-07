@@ -109,10 +109,22 @@ class RoomRequestService(
         )
     }
 
+    /** 탈퇴 트랜잭션 안에서, 회원 행을 FOR UPDATE로 잠근 뒤에 부른다 (ADR-0024) */
+    fun deleteAllOf(memberId: Long) {
+        repository.deleteAllByMemberId(memberId)
+    }
+
+    /** `now`가 속한 주 `[월요일 0시, 다음 월요일 0시)`만 센다. 조회 중에 다음 주 요청이 들어와도 섞이지 않는다 */
     private fun countThisWeek(
         memberId: Long,
         now: Instant,
-    ): Int = repository.countByMemberIdAndCreatedAtGreaterThanEqual(memberId, RoomRequestPolicy.weekStart(now)).toInt()
+    ): Int =
+        repository
+            .countByMemberIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+                memberId,
+                RoomRequestPolicy.weekStart(now),
+                RoomRequestPolicy.resetsAt(now),
+            ).toInt()
 
     private fun quotaOf(
         used: Int,
