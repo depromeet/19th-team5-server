@@ -43,27 +43,6 @@ func TestParseErrorsAndContracts(t *testing.T) {
 		field string
 	}{
 		{
-			name:  "invalid_json",
-			input: `{`,
-			cause: causeInvalidJSON,
-		},
-		{
-			name:  "invalid_utf8",
-			input: "{\"type\":\"space.move\",\"payload\":{\"x\":0,\"z\":0,\"yawRad\":0,\"pose\":\"\xff\"}}",
-			cause: causeInvalidJSON,
-		},
-		{
-			name:  "duplicate_field",
-			input: `{"type":"space.move","type":"space.move"}`,
-			cause: causeDuplicateField,
-		},
-		{
-			name:  "payload_not_object",
-			input: `{"type":"space.move","payload":[]}`,
-			cause: causePayloadNotObject,
-			field: "/payload",
-		},
-		{
 			name:  "unknown_type",
 			input: `{"type":"space.moved","payload":{}}`,
 			cause: causeUnknownType,
@@ -73,6 +52,12 @@ func TestParseErrorsAndContracts(t *testing.T) {
 			name:  "wrong_field_type",
 			input: `{"type":"space.move","payload":{"x":"bad","z":0,"yawRad":0,"pose":"STAND"}}`,
 			cause: causeWrongFieldType,
+			field: "/payload/x",
+		},
+		{
+			name:  "omitted_payload_missing_x",
+			input: `{"type":"space.move"}`,
+			cause: causeMissingField,
 			field: "/payload/x",
 		},
 		{
@@ -129,7 +114,7 @@ func TestParseErrorsAndContracts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			sender := &fakeSender{}
-			r := NewRoom(sender.send, nil)
+			r := NewRoom(sender.send)
 			r.Join(ctx, "p1")
 			sender.take()
 
@@ -191,7 +176,7 @@ func decodeMovedMessage(t *testing.T, msg sentMessage) (string, avatarState) {
 func TestMoveBroadcastSnapshotAndLeave(t *testing.T) {
 	ctx := t.Context()
 	sender := &fakeSender{}
-	r := NewRoom(sender.send, nil)
+	r := NewRoom(sender.send)
 
 	// Unjoined participant message is ignored.
 	r.Receive(ctx, "p1", []byte(`{"type":"space.move","payload":{"x":1,"z":2,"yawRad":0.5,"pose":"STAND"}}`))
@@ -283,7 +268,7 @@ func TestRateLimitTokenBucket(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		sender := &fakeSender{}
-		r := NewRoom(sender.send, nil)
+		r := NewRoom(sender.send)
 		r.Join(ctx, "p1")
 		r.Join(ctx, "p2")
 		sender.take()

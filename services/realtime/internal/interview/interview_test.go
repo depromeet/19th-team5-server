@@ -47,11 +47,10 @@ var testDurations = stageDurations{
 func newTestRoom(startIn time.Duration) (*Room, *fakeSender) {
 	f := &fakeSender{}
 	r := NewRoom(f.send, Options{Schedule: Schedule{
-		StartTime:       time.Now().Add(startIn),
-		SeatingDuration: 60 * time.Second,
-		CommonDuration:  300 * time.Second,
-		CustomDuration:  300 * time.Second,
-		FreeDuration:    300 * time.Second,
+		StartTime:      time.Now().Add(startIn),
+		CommonDuration: 300 * time.Second,
+		CustomDuration: 300 * time.Second,
+		FreeDuration:   300 * time.Second,
 	}, ExpectedInterviewees: 2})
 	return r, f
 }
@@ -248,7 +247,7 @@ func TestTimersAdvanceEveryStage(t *testing.T) {
 			StageEndTime:   at("00:01:00"),
 		})
 		if diff := cmp.Diff(append(to(waiting, "p1"), to(waiting, "p2")...), f.take(), sentCmp); diff != "" {
-			t.Errorf("join in WAITING: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Join(p1), Join(p2) in WAITING: sent messages diff (-want +got):\n%s", diff)
 		}
 
 		steps := []struct {
@@ -319,7 +318,7 @@ func TestTimersAdvanceEveryStage(t *testing.T) {
 			time.Sleep(s.sleep)
 			synctest.Wait()
 			if diff := cmp.Diff(to(wantState(t, s.want), "p1", "p2"), f.take(), sentCmp); diff != "" {
-				t.Errorf("%s: sent messages diff (-want +got):\n%s", s.name, diff)
+				t.Errorf("time.Sleep(%v) for %s: sent messages diff (-want +got):\n%s", s.sleep, s.name, diff)
 			}
 		}
 
@@ -343,51 +342,51 @@ func TestSeatingAndAdvanceStage(t *testing.T) {
 		r.Join(ctx, "p1", roleInterviewer)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1"), "p1"), f.take(), sentCmp); diff != "" {
-			t.Errorf("first interviewer opens SEATING: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Join(p1, INTERVIEWER) opening SEATING: sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Join(ctx, "p2", roleInterviewee)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1"), "p2"), f.take(), sentCmp); diff != "" {
-			t.Errorf("interviewee joins: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Join(p2, INTERVIEWEE): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Join(ctx, "p3", roleInterviewer)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1", "p3"), "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
-			t.Errorf("late interviewer is seated: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Join(p3, INTERVIEWER) during SEATING: sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Join(ctx, "p3", roleInterviewer)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1", "p3"), "p3"), f.take(), sentCmp); diff != "" {
-			t.Errorf("seated interviewer reconnects: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Join(p3, INTERVIEWER) again: sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Leave(ctx, "p3")
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1"), "p1", "p2"), f.take(), sentCmp); diff != "" {
-			t.Errorf("seated interviewer leaves: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Leave(p3): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Join(ctx, "p4", roleInterviewee)
 		r.Leave(ctx, "p4")
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1"), "p4"), f.take(), sentCmp); diff != "" {
-			t.Errorf("unseated interviewee leaves: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Join(p4), Leave(p4): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		sit := []byte(`{"type":"interview.sit"}`)
 		r.Receive(ctx, "p2", sit)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1", "p2"), "p1", "p2"), f.take(), sentCmp); diff != "" {
-			t.Errorf("first interviewee sits: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Receive(p2, interview.sit): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Receive(ctx, "p2", sit)
 		synctest.Wait()
 		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
-			t.Errorf("duplicate sit: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Receive(p2, interview.sit) again: sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Join(ctx, "p4", roleInterviewee)
@@ -401,13 +400,13 @@ func TestSeatingAndAdvanceStage(t *testing.T) {
 			SeatedParticipantIDs: []string{"p1", "p2", "p4"},
 		})
 		if diff := cmp.Diff(append(to(seating("p1", "p2"), "p4"), to(common, "p1", "p2", "p4")...), f.take(), sentCmp); diff != "" {
-			t.Errorf("all interviewees seated: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Receive(p4, interview.sit): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Leave(ctx, "p4")
 		synctest.Wait()
 		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
-			t.Errorf("leave after SEATING: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Leave(p4) after SEATING: sent messages diff (-want +got):\n%s", diff)
 		}
 
 		// A COMMON timer that fires while advanceStage waits in the queue must
@@ -426,7 +425,7 @@ func TestSeatingAndAdvanceStage(t *testing.T) {
 			SeatedParticipantIDs: []string{"p1", "p2", "p4"},
 		})
 		if diff := cmp.Diff(to(custom, "p1", "p2"), f.take(), sentCmp); diff != "" {
-			t.Errorf("advance from COMMON: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Receive(p1, interview.advanceStage COMMON): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"CUSTOM"}}`))
@@ -446,13 +445,13 @@ func TestSeatingAndAdvanceStage(t *testing.T) {
 			SeatedParticipantIDs: []string{"p1", "p2", "p4"},
 		})
 		if diff := cmp.Diff(append(to(free, "p1", "p2"), to(finished, "p1", "p2")...), f.take(), sentCmp); diff != "" {
-			t.Errorf("advance to FINISHED: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Receive(p1, interview.advanceStage CUSTOM, FREE): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
-			t.Errorf("no timer after FINISHED: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("time.Sleep(1h) after FINISHED: sent messages diff (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -473,7 +472,7 @@ func TestAskQuestion(t *testing.T) {
 		r.Receive(ctx, "p1", []byte(`{"type":"interview.askQuestion","payload":{"targetParticipantId":"p1","text":"q"}}`))
 		synctest.Wait()
 		if diff := cmp.Diff(to(wantError(t, reasonFailedPrecondition, causeInvalidTarget, ""), "p1"), f.take(), sentCmp); diff != "" {
-			t.Errorf("ask an interviewer: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Receive(p1, interview.askQuestion to p1): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Receive(ctx, "p1", []byte(`{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2","text":"자기소개를 해 주세요"}}`))
@@ -492,7 +491,7 @@ func TestAskQuestion(t *testing.T) {
 			},
 		})
 		if diff := cmp.Diff(to(asked, "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
-			t.Errorf("ask an interviewee: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Receive(p1, interview.askQuestion to p2): sent messages diff (-want +got):\n%s", diff)
 		}
 
 		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"COMMON"}}`))
@@ -505,7 +504,7 @@ func TestAskQuestion(t *testing.T) {
 			SeatedParticipantIDs: []string{"p1", "p2", "p3"},
 		})
 		if diff := cmp.Diff(to(custom, "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
-			t.Errorf("advance clears the question: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Receive(p1, interview.advanceStage COMMON) with a question: sent messages diff (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -522,7 +521,7 @@ func TestCloseStopsTimer(t *testing.T) {
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
-			t.Errorf("after Close: sent messages diff (-want +got):\n%s", diff)
+			t.Errorf("Close() then time.Sleep(1h): sent messages diff (-want +got):\n%s", diff)
 		}
 	})
 }

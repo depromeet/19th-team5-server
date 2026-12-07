@@ -23,14 +23,13 @@ services/realtime/
 │       ├── protocol/      # voice.* 메시지 타입과 JSON 변환
 │       ├── signaling/     # 방 작업 큐, 방 상태, 구독 정책, 협상 상태 머신
 │       ├── media/         # 시그널링과 미디어 사이의 계약. 인터페이스와 값 타입만 둔다
-│       │   └── pion/      # Pion으로 만든 media 구현. 연결 관리, 패킷 전달, TURN
-│       └── relay/         # TURN 서버, 임시 자격 증명 생성과 검증
+│       │   └── pion/      # Pion으로 만든 media 구현. 연결 관리, 패킷 전달
 └── test/
     ├── e2e/               # Playwright 기반 Chrome 브라우저 E2E 테스트
     └── stack/             # Docker Compose 전체 스택 블랙박스 Go E2E 테스트 (//go:build e2e)
 ```
 
-`relay`는 `turn`이라고 하면 import하는 `pion/turn`과 이름이 겹쳐서 붙인 이름이다.
+TURN을 도입하면 `voice/relay`(TURN 서버, 임시 자격 증명 생성과 검증)를 더하고 `media/pion`이 이를 import한다. `turn`이라고 하면 import하는 `pion/turn`과 이름이 겹쳐서 `relay`로 한다.
 
 ```mermaid
 flowchart TD
@@ -44,7 +43,6 @@ flowchart TD
     pion["voice/media/pion"]
     media["voice/media"]
     proto["voice/protocol"]
-    relay["voice/relay"]
 
     main --> rt
     main --> tk
@@ -56,7 +54,6 @@ flowchart TD
     sig --> proto
     sig --> media
     pion --> media
-    pion --> relay
 ```
 
 화살표는 import 방향이다.
@@ -64,13 +61,13 @@ flowchart TD
 ### 음성 패키지 규칙
 
 1. 위 그림의 화살표를 거스르는 import는 하지 않는다. 지금은 리뷰로 확인하고, 자동 검사 방법은 아직 정하지 않았다.
-2. `protocol`, `media`, `relay`는 다른 음성 패키지를 import하지 않는다.
-3. Pion은 `media/pion`과 `relay`에서만 import한다. `media` 계약에는 Pion 타입이 나오지 않는다.
+2. `protocol`, `media`는 다른 음성 패키지를 import하지 않는다. TURN을 도입하면 `relay`도 같다.
+3. Pion은 `media/pion`에서만 import한다. TURN을 도입하면 `relay`도 import한다. `media` 계약에는 Pion 타입이 나오지 않는다.
 4. `room`, `space`, `interview`, `voice`, `ticket` 패키지는 서로 import하지 않는다. `room`은 음성·공간·면접 진행 방, 티켓 검증, 예약 조회를 자신의 인터페이스로 받고, `cmd/` 진입점 패키지가 나머지 패키지를 조립해 넘긴다. core gRPC 클라이언트는 `cmd/realtime`만 쓰므로 패키지로 나누지 않고, `cmd/realtime`이 생성 코드(`interviewpb`) 응답을 `room` 값으로 바로 바꾼다.
 5. 구현체를 만들어 연결하는 코드는 `cmd/` 진입점 패키지에만 둔다. 다른 패키지는 생성자로 받은 인터페이스만 쓴다. 예외로 `signaling`의 외부 통합 테스트(`signaling_test`)는 `media/pion`과 가짜 클라이언트용 Pion 패키지로, `room`의 외부 통합 테스트(`room_test`)는 `space`, `interview`, `signaling`, `voice/protocol`, `media/pion`과 가짜 클라이언트용 Pion 패키지로 실제 연결을 만든다.
 6. 디렉터리 중첩은 '부모는 계약, 자식은 구현'일 때만 쓴다. `media`와 `media/pion`만 해당한다. `voice/`에는 Go 코드를 두지 않는다.
 7. 인터페이스는 쓰는 쪽 패키지에 둔다. 예외는 `media` 계약 하나다. 구현이 이름을 써야 하는 타입(`Open`이 돌려주는 `Conn`, `AddCandidate`가 받는 `Candidate`)이 있어, 쓰는 쪽인 `signaling`에 두면 `media/pion`이 `signaling`을 import하게 된다.
-8. 단위 테스트는 `<파일명>_test.go`에 두고, 실제 구현체·전송 계층을 연결하는 통합 테스트는 패키지당 `integration_test.go` 하나에 외부 테스트 패키지(`package <패키지>_test`)로 둔다.
+8. 단위 테스트는 `<파일명>_test.go`에 둔다. 다른 패키지의 실제 구현체를 연결하는 통합 테스트는 패키지당 `integration_test.go` 하나에 외부 테스트 패키지(`package <패키지>_test`)로 둔다. 자기 패키지 코드만 시험하는 테스트는 실제 전송 계층(HTTP, WebSocket, Pion)을 써도 단위 테스트다.
 
 ### 상태와 동시성
 
@@ -103,9 +100,9 @@ go run ./cmd/realtime-dev
 
 주요 플래그:
 
-- `-http` (기본 `127.0.0.1:8080`): HTTP/WebSocket 리슨 주소 (`/`, `/ws?ticket=<회원 ID>`)
-- `-voice_udp` (기본 `127.0.0.1:50000`): 음성 UDP 리슨 주소
-- `-voice_tcp` (기본 `127.0.0.1:50000`): 음성 ICE-TCP 리슨 주소
+- `-http_addr` (기본 `127.0.0.1:8080`): HTTP/WebSocket 리슨 주소 (`/`, `/ws?ticket=<회원 ID>`)
+- `-voice_udp_addr` (기본 `127.0.0.1:50000`): 음성 UDP 리슨 주소
+- `-voice_tcp_addr` (기본 `127.0.0.1:50000`): 음성 ICE-TCP 리슨 주소
 - `-origins` (기본 비어 있음): 쉼표로 구분된 허용 WebSocket Origin 패턴
 
 ### 같은 와이파이(LAN) 노트북 2대 음성 시험
@@ -118,9 +115,9 @@ ipconfig getifaddr en0
 
 cd services/realtime
 go run ./cmd/realtime-dev \
-  -http 0.0.0.0:8080 \
-  -voice_udp 0.0.0.0:50000 \
-  -voice_tcp 0.0.0.0:50000
+  -http_addr 0.0.0.0:8080 \
+  -voice_udp_addr 0.0.0.0:50000 \
+  -voice_tcp_addr 0.0.0.0:50000
 ```
 
 - 서버 노트북은 `http://localhost:8080/`으로 접속한다.

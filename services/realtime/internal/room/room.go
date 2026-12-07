@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	// ErrRoomNotOpen reports that an interview room has not opened yet or has
+	// ErrNotOpen reports that an interview room has not opened yet or has
 	// already ended.
-	ErrRoomNotOpen = errors.New("room is not open")
+	ErrNotOpen = errors.New("room is not open")
 	// ErrNotFound reports that no interview has the requested ID.
 	ErrNotFound = errors.New("interview not found")
 )
@@ -65,7 +65,7 @@ type Reservation struct {
 }
 
 // ReservationStore returns the reservation of an interview room. It returns
-// [ErrRoomNotOpen] if the room has not opened yet or has ended, and
+// [ErrNotOpen] if the room has not opened yet or has ended, and
 // [ErrNotFound] if no interview has the ID. Rooms load their reservations
 // concurrently, so implementations must be safe for simultaneous use by
 // multiple goroutines.
@@ -93,6 +93,7 @@ type VoiceRoom interface {
 type VoiceRoomFactory func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom
 
 // SpaceRoom handles space.* avatar synchronization messages for one interview room.
+// The interview room calls its methods one at a time from the room goroutine.
 type SpaceRoom interface {
 	// Join registers participantID and sends the current avatar snapshot without blocking.
 	Join(ctx context.Context, participantID string)
@@ -272,19 +273,21 @@ func parseSetReady(payload jsontext.Value) (bool, *parseError) {
 }
 
 func unmarshalError(err error, pointer string) *parseError {
-	var semantic *json.SemanticError
-	switch {
-	case errors.As(err, &semantic):
+	if semantic, ok := errors.AsType[*json.SemanticError](err); ok {
 		return &parseError{cause: causeWrongFieldType, field: pointer + string(semantic.JSONPointer)}
-	case errors.Is(err, jsontext.ErrDuplicateName):
-		return &parseError{cause: causeDuplicateField}
-	default:
-		return &parseError{cause: causeInvalidJSON}
 	}
+	if errors.Is(err, jsontext.ErrDuplicateName) {
+		return &parseError{cause: causeDuplicateField}
+	}
+	return &parseError{cause: causeInvalidJSON}
 }
 
-func marshalServerMessage(typ string, payload any) ([]byte, error) {
-	return json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
+func marshalServerMessage(typ string, payload any) []byte {
+	// Every string in the payloads is valid UTF-8: JSON pointers come from a
+	// client message already validated, and members come from core over
+	// protobuf, which validates UTF-8. So json.Marshal cannot fail.
+	data, _ := json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
+	return data
 }
 
 type sessionState int
@@ -327,7 +330,7 @@ func (s *session) handleMessage(ctx context.Context, data []byte) {
 	case typeLeave:
 		s.handleLeave(ctx)
 	case typeSetReady:
-		s.handleSetReady(ctx, payload)
+		s.handleSetReady(payload)
 	default:
 		if strings.HasPrefix(typ, "voice.") && s.hub.newVoiceRoom != nil {
 			s.handleVoice(ctx, data)
@@ -423,7 +426,7 @@ func (s *session) handleLeave(ctx context.Context) {
 	r.post(func() { r.handleLeave(leaveCtx, s.memberID, s.conn) })
 }
 
-func (s *session) handleSetReady(ctx context.Context, payload jsontext.Value) {
+func (s *session) handleSetReady(payload jsontext.Value) {
 	s.mu.Lock()
 	if s.state != sessionJoined {
 		s.mu.Unlock()
@@ -438,8 +441,7 @@ func (s *session) handleSetReady(ctx context.Context, payload jsontext.Value) {
 		s.sendError(parseErr)
 		return
 	}
-	setReadyCtx := context.WithoutCancel(ctx)
-	r.post(func() { r.handleSetReady(setReadyCtx, s.memberID, s.conn, ready) })
+	r.post(func() { r.handleSetReady(s.memberID, s.conn, ready) })
 }
 
 func (s *session) markJoined(r *room) {
@@ -462,12 +464,7 @@ func (s *session) disconnect(ctx context.Context) {
 }
 
 func (s *session) sendError(e *parseError) {
-	data, err := marshalServerMessage(typeError, e.payload())
-	if err != nil {
-		s.hub.logger.Warn("marshal room.error failed", "err", err)
-		return
-	}
-	s.conn.send(data)
+	s.conn.send(marshalServerMessage(typeError, e.payload()))
 }
 
 // hub owns the map of active interview rooms.
@@ -499,7 +496,7 @@ func (h *hub) join(ctx context.Context, interviewID string, s *session) *room {
 	joinCtx := context.WithoutCancel(ctx)
 	h.mu.Lock()
 	r, ok := h.rooms[interviewID]
-	created := false
+	var created bool
 	if !ok {
 		r = newRoom(h, interviewID)
 		h.rooms[interviewID] = r
@@ -511,6 +508,7 @@ func (h *hub) join(ctx context.Context, interviewID string, s *session) *room {
 	h.mu.Unlock()
 
 	if created {
+		// fetchReservation exits within reservationTimeout.
 		go h.fetchReservation(joinCtx, r, interviewID)
 	}
 	return r
@@ -611,7 +609,7 @@ type participant struct {
 }
 
 func newRoom(h *hub, interviewID string) *room {
-	r := &room{
+	return &room{
 		hub:          h,
 		interviewID:  interviewID,
 		logger:       h.logger.With("interviewId", interviewID),
@@ -621,13 +619,6 @@ func newRoom(h *hub, interviewID string) *room {
 		pidToMember:  make(map[string]string),
 		participants: make(map[string]*participant),
 	}
-	if h.newVoiceRoom != nil {
-		r.voice = h.newVoiceRoom(r.sendToParticipant)
-	}
-	if h.newSpaceRoom != nil {
-		r.space = h.newSpaceRoom(r.sendToParticipant)
-	}
-	return r
 }
 
 func (r *room) sendToParticipant(_ context.Context, participantID string, msg []byte) {
@@ -637,7 +628,7 @@ func (r *room) sendToParticipant(_ context.Context, participantID string, msg []
 			return
 		}
 		p, ok := r.participants[memberID]
-		if !ok || p.state != StateConnected || p.conn == nil {
+		if !ok || p.state != StateConnected {
 			return
 		}
 		p.conn.send(msg)
@@ -646,7 +637,7 @@ func (r *room) sendToParticipant(_ context.Context, participantID string, msg []
 
 func (r *room) handleVoiceMessage(ctx context.Context, memberID string, c conn, data []byte) {
 	p, ok := r.participants[memberID]
-	if !ok || p.conn != c || r.voice == nil {
+	if !ok || p.conn != c {
 		return
 	}
 	r.voice.Receive(ctx, p.pid, data)
@@ -654,7 +645,7 @@ func (r *room) handleVoiceMessage(ctx context.Context, memberID string, c conn, 
 
 func (r *room) handleSpaceMessage(ctx context.Context, memberID string, c conn, data []byte) {
 	p, ok := r.participants[memberID]
-	if !ok || p.conn != c || r.space == nil {
+	if !ok || p.conn != c {
 		return
 	}
 	r.space.Receive(ctx, p.pid, data)
@@ -728,7 +719,7 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 	if err != nil {
 		code, reason := closeTryAgainLater, "Try Again Later"
 		switch {
-		case errors.Is(err, ErrRoomNotOpen):
+		case errors.Is(err, ErrNotOpen):
 			code, reason = closeRoomNotOpen, "ROOM_NOT_OPEN"
 		case errors.Is(err, ErrNotFound):
 			code, reason = closeForbidden, "FORBIDDEN"
@@ -745,6 +736,12 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 
 	for _, m := range res.Members {
 		r.members[m.MemberID] = m
+	}
+	if r.hub.newVoiceRoom != nil {
+		r.voice = r.hub.newVoiceRoom(r.sendToParticipant)
+	}
+	if r.hub.newSpaceRoom != nil {
+		r.space = r.hub.newSpaceRoom(r.sendToParticipant)
 	}
 	if r.hub.newInterviewRoom != nil {
 		r.interview = r.hub.newInterviewRoom(r.sendToParticipant, res)
@@ -769,7 +766,7 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 		r.pidToMember[pid] = s.memberID
 	}
 
-	reconnected := false
+	var reconnected bool
 	if existing, ok := r.participants[s.memberID]; ok {
 		if existing.state == StateConnected {
 			existing.conn.close(closeReplaced, "REPLACED")
@@ -792,8 +789,8 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 	}
 
 	s.markJoined(r)
-	r.sendTo(ctx, s.conn, typeJoined, joinedPayload{ParticipantID: pid})
-	r.broadcastParticipants(ctx)
+	s.conn.send(marshalServerMessage(typeJoined, joinedPayload{ParticipantID: pid}))
+	r.broadcastParticipants()
 	if reconnected && r.voice != nil {
 		r.voice.Reconnect(ctx, pid)
 	}
@@ -827,7 +824,7 @@ func (r *room) handleDisconnect(ctx context.Context, memberID string, c conn) {
 	if r.voice != nil {
 		r.voice.Disconnect(ctx, p.pid)
 	}
-	r.broadcastParticipants(ctx)
+	r.broadcastParticipants()
 }
 
 func (r *room) handleGraceExpired(ctx context.Context, memberID string, gen int) {
@@ -845,7 +842,7 @@ func (r *room) handleGraceExpired(ctx context.Context, memberID string, gen int)
 	if r.interview != nil {
 		r.interview.Leave(ctx, p.pid)
 	}
-	r.broadcastParticipants(ctx)
+	r.broadcastParticipants()
 }
 
 func (r *room) handleLeave(ctx context.Context, memberID string, c conn) {
@@ -864,19 +861,19 @@ func (r *room) handleLeave(ctx context.Context, memberID string, c conn) {
 		r.interview.Leave(ctx, p.pid)
 	}
 	c.close(closeNormal, "")
-	r.broadcastParticipants(ctx)
+	r.broadcastParticipants()
 }
 
-func (r *room) handleSetReady(ctx context.Context, memberID string, c conn, ready bool) {
+func (r *room) handleSetReady(memberID string, c conn, ready bool) {
 	p, ok := r.participants[memberID]
 	if !ok || p.conn != c || p.ready == ready {
 		return
 	}
 	p.ready = ready
-	r.broadcastParticipants(ctx)
+	r.broadcastParticipants()
 }
 
-func (r *room) broadcastParticipants(ctx context.Context) {
+func (r *room) broadcastParticipants() {
 	list := make([]*participant, 0, len(r.participants))
 	for _, p := range r.participants {
 		list = append(list, p)
@@ -897,25 +894,12 @@ func (r *room) broadcastParticipants(ctx context.Context) {
 			Ready:         p.ready,
 		})
 	}
-	data, err := marshalServerMessage(typeParticipants, payload)
-	if err != nil {
-		r.logger.WarnContext(ctx, "marshal room.participants failed", "err", err)
-		return
-	}
+	data := marshalServerMessage(typeParticipants, payload)
 	for _, p := range list {
-		if p.state == StateConnected && p.conn != nil {
+		if p.state == StateConnected {
 			p.conn.send(data)
 		}
 	}
-}
-
-func (r *room) sendTo(ctx context.Context, c conn, typ string, payload any) {
-	data, err := marshalServerMessage(typ, payload)
-	if err != nil {
-		r.logger.WarnContext(ctx, "marshal message failed", "type", typ, "err", err)
-		return
-	}
-	c.send(data)
 }
 
 func (r *room) shutdown(ctx context.Context) {
@@ -924,9 +908,6 @@ func (r *room) shutdown(ctx context.Context) {
 		if p.graceTimer != nil {
 			p.graceTimer.Stop()
 			p.graceTimer = nil
-		}
-		if r.space != nil {
-			r.space.Leave(ctx, p.pid)
 		}
 	}
 	clear(r.participants)
