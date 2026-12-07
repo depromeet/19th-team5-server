@@ -188,6 +188,8 @@ func (s *Server) pingLoop(ctx context.Context, wc *wsConn) {
 // Shutdown closes all active WebSocket connections with 1001 Going Away,
 // cancels grace timers, and waits for connection goroutines to exit until ctx
 // expires. If ctx expires first, remaining connections are closed immediately.
+// It then closes the voice connections and waits for them even if ctx has
+// expired.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	if s.closed {

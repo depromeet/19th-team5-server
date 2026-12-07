@@ -83,6 +83,9 @@ type VoiceRoom interface {
 	Disconnect(ctx context.Context, participantID string)
 	// Reconnect notifies voice signaling that participantID's WebSocket is back.
 	Reconnect(ctx context.Context, participantID string)
+	// Close closes every media connection and returns after they are closed,
+	// even if ctx is cancelled, when the server shuts down.
+	Close(ctx context.Context)
 }
 
 // VoiceRoomFactory creates a [VoiceRoom] for a new interview room. send
@@ -589,6 +592,7 @@ type room struct {
 	memberToPID   map[string]string
 	pidToMember   map[string]string
 	nextPID       int
+	nextSeq       int
 	participants  map[string]*participant
 	voice         VoiceRoom
 	space         SpaceRoom
@@ -777,9 +781,10 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 		existing.conn = s.conn
 		reconnected = true
 	} else {
+		r.nextSeq++
 		r.participants[s.memberID] = &participant{
 			pid:    pid,
-			seq:    r.nextPID,
+			seq:    r.nextSeq,
 			member: member,
 			state:  StateConnected,
 			conn:   s.conn,
@@ -920,14 +925,14 @@ func (r *room) shutdown(ctx context.Context) {
 			p.graceTimer.Stop()
 			p.graceTimer = nil
 		}
-		if r.voice != nil {
-			r.voice.Leave(ctx, p.pid)
-		}
 		if r.space != nil {
 			r.space.Leave(ctx, p.pid)
 		}
 	}
 	clear(r.participants)
+	if r.voice != nil {
+		r.voice.Close(ctx)
+	}
 	if r.interview != nil {
 		r.interview.Close()
 	}
