@@ -62,6 +62,7 @@ func (r *Room) Receive(ctx context.Context, participantID string, data []byte) {
 }
 
 // Leave removes participantID from voice signaling and closes its connection.
+// It returns before the connection is closed.
 func (r *Room) Leave(ctx context.Context, participantID string) {
 	ctx = context.WithoutCancel(ctx)
 	r.post(func() { r.leave(ctx, participantID) })
@@ -83,6 +84,22 @@ func (r *Room) Disconnect(_ context.Context, participantID string) {
 func (r *Room) Reconnect(ctx context.Context, participantID string) {
 	ctx = context.WithoutCancel(ctx)
 	r.post(func() { r.reconnect(ctx, participantID) })
+}
+
+// Close closes every voice connection in the room and returns after they are
+// closed. It does not renegotiate or notify anyone, because the whole room is
+// going away. It waits for every connection to close even if ctx is
+// cancelled. The room must not be used after Close.
+func (r *Room) Close(ctx context.Context) {
+	done := make(chan struct{})
+	r.post(func() {
+		for _, n := range r.negotiations {
+			n.leave(ctx)
+		}
+		clear(r.negotiations)
+		close(done)
+	})
+	<-done
 }
 
 // post runs f on the room goroutine after the functions posted before it, and

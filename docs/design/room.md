@@ -114,7 +114,7 @@ stateDiagram-v2
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 실시간 서버 → 음성 서버 | 퇴장(`room.leave`, 유예 만료), 끊김, 다시 붙음, 들어온 `voice.*` 메시지 |
+| 실시간 서버 → 음성 서버 | 퇴장(`room.leave`, 유예 만료), 끊김, 다시 붙음, 서버 종료(모든 연결을 닫고 닫힐 때까지 기다림), 들어온 `voice.*` 메시지 |
 | 음성 서버 → 실시간 서버 | 참가자 한 명에게 보낼 `voice.*` 메시지 |
 | 실시간 서버 → 공간 동기화 | 입장·재접속(`room.join`), 퇴장(`room.leave`, 유예 만료), 들어온 `space.*` 메시지 |
 | 공간 동기화 → 실시간 서버 | 참가자 한 명에게 보낼 `space.*` 메시지 |
@@ -145,7 +145,7 @@ stateDiagram-v2
 | `interviewId` | string | 면접 ID. 필수이며 빈 문자열을 허용하지 않는다. core의 예약 데이터에서 정한 값이다 |
 | `ready` | boolean | `true`면 준비 완료. 필수다 |
 | `participantId` | string | 방 참가자 ID |
-| `participants` | array | 참가자마다 `participantId`, `nickname`, `role`(`INTERVIEWER`, `INTERVIEWEE`), `avatar`(string), `state`(`CONNECTED`, `RECONNECTING`), `ready`(boolean) |
+| `participants` | array | 참가자마다 `participantId`, `nickname`, `role`(`INTERVIEWER`, `INTERVIEWEE`), `avatar`(string), `state`(`CONNECTED`, `RECONNECTING`), `ready`(boolean). 목록에 들어온 순서로 정렬한다. 퇴장했다가 다시 들어오면 참가자 ID는 그대로지만 맨 뒤에 온다 |
 
 `room.error`의 `INVALID_MESSAGE`는 아래 경우에 보낸다. `metadata`에는 `cause`와 `field`가 있다.
 

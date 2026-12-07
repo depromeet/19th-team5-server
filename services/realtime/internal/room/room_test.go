@@ -393,6 +393,54 @@ func TestRoomReplaceExistingConnection(t *testing.T) {
 	})
 }
 
+func TestRoomRejoinAfterLeaveIsListedLast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+		c1, c2 := &fakeConn{}, &fakeConn{}
+		s1 := h.newSession("m1", c1)
+		s1.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+		h.newSession("m2", c2).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+		s1.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+		synctest.Wait()
+
+		// m1 keeps p1 but joins after p2.
+		h.newSession("m1", &fakeConn{}).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+
+		want := mustMarshal(t, typeParticipants, participantsPayload{Participants: []participantPayload{
+			{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected},
+			{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected},
+		}})
+		msgs := c2.messages()
+		if diff := cmp.Diff(want, msgs[len(msgs)-1]); diff != "" {
+			t.Errorf("handleMessage(room.join) after leave: room.participants to c2 diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestRoomShutdownClosesVoice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		var vr *fakeVoiceRoom
+		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+		h.newVoiceRoom = func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom {
+			vr = &fakeVoiceRoom{send: send}
+			return vr
+		}
+		h.newSession("m1", &fakeConn{}).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+
+		h.shutdown(ctx)
+
+		if diff := cmp.Diff([]string{"close"}, vr.snapshot()); diff != "" {
+			t.Errorf("shutdown(): VoiceRoom calls diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
 func TestRoomLoadingWaitsForConcurrentJoinAndDropsDisconnectedWaiter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		block := make(chan struct{})
@@ -467,6 +515,10 @@ func (v *fakeVoiceRoom) Disconnect(_ context.Context, pid string) {
 
 func (v *fakeVoiceRoom) Reconnect(_ context.Context, pid string) {
 	v.record("reconnect:" + pid)
+}
+
+func (v *fakeVoiceRoom) Close(context.Context) {
+	v.record("close")
 }
 
 func (v *fakeVoiceRoom) snapshot() []string {
