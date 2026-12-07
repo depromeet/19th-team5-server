@@ -46,6 +46,7 @@ class AdminInterviewRoomController(
                 opensAt = request.opensAt,
                 intervieweeSeats = request.intervieweeSeats!!,
                 interviewerSeats = request.interviewerSeats!!,
+                roomRequestId = request.roomRequestId,
             )
         return InterviewRoomResponse.from(service.create(adminId, room))
     }
