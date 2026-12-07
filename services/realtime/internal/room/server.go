@@ -83,9 +83,16 @@ func NewServer(verifier TicketVerifier, store ReservationStore, opts Options) *S
 	}
 }
 
-// ServeHTTP verifies the ticket query parameter, upgrades the request to a
-// WebSocket connection, and runs the session until it closes.
+// ServeHTTP accepts only GET, verifies the ticket query parameter, upgrades
+// the request to a WebSocket connection, and runs the session until it closes.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Reject before Verify: it consumes the ticket, and websocket.Accept would
+	// reject a non-GET handshake only afterwards (RFC 6455 section 4.2.1).
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	ticket := r.URL.Query().Get("ticket")
 	if ticket == "" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)

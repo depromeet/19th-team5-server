@@ -98,6 +98,30 @@ func TestServerTicketAuthAndAcceptError(t *testing.T) {
 	}
 }
 
+func TestServerRejectsNonGETBeforeTicket(t *testing.T) {
+	srv := NewServer(fakeVerifier{}, &fakeStore{}, Options{})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	// No ticket: a 401 here would mean the ticket was checked first.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodHead, ts.URL+"/ws", nil)
+	if err != nil {
+		t.Fatalf("NewRequestWithContext(HEAD /ws) failed: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("HEAD /ws failed: %v", err)
+	}
+	// A HEAD response has no body, so a Close error cannot affect the checks.
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("HEAD /ws status = %d, want %d", resp.StatusCode, http.StatusMethodNotAllowed)
+	}
+	if got := resp.Header.Get("Allow"); got != http.MethodGet {
+		t.Errorf("HEAD /ws Allow = %q, want %q", got, http.MethodGet)
+	}
+}
+
 func TestServerJoinDisconnectReconnectAndShutdown(t *testing.T) {
 	srv := NewServer(
 		fakeVerifier{tokens: map[string]string{"t1": "m1", "t2": "m2"}},
