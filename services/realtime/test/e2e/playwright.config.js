@@ -39,7 +39,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `go run ./cmd/realtime-dev -http 127.0.0.1:${HTTP_PORT} -voice_udp 127.0.0.1:${VOICE_UDP_PORT} -voice_tcp 127.0.0.1:${VOICE_TCP_PORT}`,
+    command: `go run ./cmd/realtime-dev -http_addr 127.0.0.1:${HTTP_PORT} -voice_udp_addr 127.0.0.1:${VOICE_UDP_PORT} -voice_tcp_addr 127.0.0.1:${VOICE_TCP_PORT}`,
     cwd: "../..",
     url: `http://localhost:${HTTP_PORT}`,
     reuseExistingServer: false,

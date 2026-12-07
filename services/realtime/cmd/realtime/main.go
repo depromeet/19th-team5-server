@@ -38,9 +38,6 @@ import (
 // that the token does not show up in the process list.
 const coreTokenEnv = "REALTIME_CORE_TOKEN"
 
-// seatingDuration is a progress rule of realtime, not reservation data.
-const seatingDuration = time.Minute
-
 type config struct {
 	httpAddr       string
 	voiceUDPAddr   string
@@ -164,9 +161,9 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 			return voiceSrv.NewRoom(send)
 		},
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
-			return space.NewRoom(send, logger)
+			return space.NewRoom(send)
 		},
-		NewInterviewRoom: newInterviewRoom(logger),
+		NewInterviewRoom: newInterviewRoom,
 	})
 
 	mux := http.NewServeMux()
@@ -223,26 +220,17 @@ func parsePublicIP(s string) (netip.Addr, error) {
 
 // newInterviewRoom starts each room's interview with its reserved timetable
 // and counts the reserved interviewees.
-func newInterviewRoom(logger *slog.Logger) room.InterviewRoomFactory {
-	return func(send func(ctx context.Context, participantID string, msg []byte), res room.Reservation) room.InterviewRoom {
-		interviewees := 0
-		for _, m := range res.Members {
-			if m.Role == room.RoleInterviewee {
-				interviewees++
-			}
+func newInterviewRoom(send func(ctx context.Context, participantID string, msg []byte), res room.Reservation) room.InterviewRoom {
+	var interviewees int
+	for _, m := range res.Members {
+		if m.Role == room.RoleInterviewee {
+			interviewees++
 		}
-		return interview.NewRoom(send, interview.Options{
-			Schedule: interview.Schedule{
-				StartTime:       res.Schedule.StartTime,
-				SeatingDuration: seatingDuration,
-				CommonDuration:  res.Schedule.CommonDuration,
-				CustomDuration:  res.Schedule.CustomDuration,
-				FreeDuration:    res.Schedule.FreeDuration,
-			},
-			ExpectedInterviewees: interviewees,
-			Logger:               logger,
-		})
 	}
+	return interview.NewRoom(send, interview.Options{
+		Schedule:             interview.Schedule(res.Schedule),
+		ExpectedInterviewees: interviewees,
+	})
 }
 
 // dialCore returns a connection to the core gRPC server at target that sends
@@ -273,7 +261,7 @@ type reservationStore struct {
 }
 
 // Reservation returns the reservation of the interview with interviewID. It
-// maps FAILED_PRECONDITION to [room.ErrRoomNotOpen], NOT_FOUND and
+// maps FAILED_PRECONDITION to [room.ErrNotOpen], NOT_FOUND and
 // INVALID_ARGUMENT to [room.ErrNotFound], and rejects a response that breaks
 // the contract's validity rules (RFC-0001).
 func (s reservationStore) Reservation(ctx context.Context, interviewID string) (room.Reservation, error) {
@@ -281,7 +269,7 @@ func (s reservationStore) Reservation(ctx context.Context, interviewID string) (
 	if err != nil {
 		switch status.Code(err) {
 		case codes.FailedPrecondition:
-			return room.Reservation{}, fmt.Errorf("%w: %w", room.ErrRoomNotOpen, err)
+			return room.Reservation{}, fmt.Errorf("%w: %w", room.ErrNotOpen, err)
 		case codes.NotFound, codes.InvalidArgument:
 			return room.Reservation{}, fmt.Errorf("%w: %w", room.ErrNotFound, err)
 		}

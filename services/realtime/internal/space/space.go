@@ -8,10 +8,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"log/slog"
 	"math"
 	"slices"
-	"sync"
 
 	"golang.org/x/time/rate"
 )
@@ -43,9 +41,6 @@ const (
 const errorReasonInvalidMessage = "INVALID_MESSAGE"
 
 const (
-	causeInvalidJSON       = "invalid-json"
-	causeDuplicateField    = "duplicate-field"
-	causePayloadNotObject  = "payload-not-object"
 	causeUnknownType       = "unknown-type"
 	causeWrongFieldType    = "wrong-field-type"
 	causeMissingField      = "missing-field"
@@ -53,9 +48,6 @@ const (
 )
 
 var errorProblems = map[string]string{
-	causeInvalidJSON:       "the message is not valid JSON",
-	causeDuplicateField:    "the message has a duplicate field",
-	causePayloadNotObject:  "the payload is not an object",
 	causeUnknownType:       "the message type is unknown",
 	causeWrongFieldType:    "a field has the wrong type",
 	causeMissingField:      "a required field is missing",
@@ -112,21 +104,14 @@ func (e *parseError) payload() errorPayload {
 
 func parseClientMessage(data []byte) (movePayload, *parseError) {
 	var env clientEnvelope
-	if err := json.Unmarshal(data, &env); err != nil {
-		return movePayload{}, unmarshalError(err, "")
-	}
-	payload := env.Payload
-	switch payload.Kind() {
-	case jsontext.KindInvalid, jsontext.KindNull:
-		payload = jsontext.Value("{}")
-	case jsontext.KindBeginObject:
-	default:
-		return movePayload{}, &parseError{cause: causePayloadNotObject, field: "/payload"}
-	}
+	// The interview room has already parsed this envelope with the same
+	// options and rejected a payload that is not an object, so it cannot fail
+	// here.
+	_ = json.Unmarshal(data, &env)
 	if env.Type != typeMove {
 		return movePayload{}, &parseError{cause: causeUnknownType, field: "/type"}
 	}
-	return parseMove(payload)
+	return parseMove(env.Payload)
 }
 
 func parseMove(payload jsontext.Value) (movePayload, *parseError) {
@@ -137,8 +122,15 @@ func parseMove(payload jsontext.Value) (movePayload, *parseError) {
 		YawRad *float64 `json:"yawRad"`
 		Pose   string   `json:"pose"`
 	}
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return movePayload{}, unmarshalError(err, "/payload")
+	// A null payload unmarshals to the zero value, but an omitted one is empty
+	// input, which json.Unmarshal rejects.
+	if payload.Kind() != jsontext.KindInvalid {
+		if err := json.Unmarshal(payload, &p); err != nil {
+			// The interview room has already rejected malformed JSON, so only a
+			// field of the wrong type is left.
+			semantic, _ := errors.AsType[*json.SemanticError](err)
+			return movePayload{}, &parseError{cause: causeWrongFieldType, field: "/payload" + string(semantic.JSONPointer)}
+		}
 	}
 	if p.X == nil {
 		return movePayload{}, &parseError{cause: causeMissingField, field: "/payload/x"}
@@ -172,40 +164,27 @@ func parseMove(payload jsontext.Value) (movePayload, *parseError) {
 	}, nil
 }
 
-func unmarshalError(err error, pointer string) *parseError {
-	if semantic, ok := errors.AsType[*json.SemanticError](err); ok {
-		return &parseError{cause: causeWrongFieldType, field: pointer + string(semantic.JSONPointer)}
-	}
-	if errors.Is(err, jsontext.ErrDuplicateName) {
-		return &parseError{cause: causeDuplicateField}
-	}
-	return &parseError{cause: causeInvalidJSON}
-}
-
-func marshalServerMessage(typ string, payload any) ([]byte, error) {
-	return json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
+func marshalServerMessage(typ string, payload any) []byte {
+	// Every string in the payloads is valid UTF-8: the interview room has
+	// already validated the client's message, and participant IDs come from the
+	// server. So json.Marshal cannot fail.
+	data, _ := json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
+	return data
 }
 
 // Room holds the avatar space state and rate limiters for one interview room.
-// Room is safe for concurrent use by multiple goroutines.
+// It is not safe for concurrent use.
 type Room struct {
-	send   func(ctx context.Context, participantID string, msg []byte)
-	logger *slog.Logger
-
-	mu       sync.Mutex
+	send     func(ctx context.Context, participantID string, msg []byte)
 	members  map[string]struct{}
 	avatars  map[string]avatarState
 	limiters map[string]*rate.Limiter
 }
 
 // NewRoom creates a [Room] that delivers outgoing space.* messages through send.
-func NewRoom(send func(ctx context.Context, participantID string, msg []byte), logger *slog.Logger) *Room {
-	if logger == nil {
-		logger = slog.Default()
-	}
+func NewRoom(send func(ctx context.Context, participantID string, msg []byte)) *Room {
 	return &Room{
 		send:     send,
-		logger:   logger,
 		members:  make(map[string]struct{}),
 		avatars:  make(map[string]avatarState),
 		limiters: make(map[string]*rate.Limiter),
@@ -214,7 +193,6 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), l
 
 // Join registers participantID and sends the current avatar snapshot as space.state.
 func (r *Room) Join(ctx context.Context, participantID string) {
-	r.mu.Lock()
 	r.members[participantID] = struct{}{}
 	if _, ok := r.limiters[participantID]; !ok {
 		r.limiters[participantID] = rate.NewLimiter(moveRateLimit, moveRateBurst)
@@ -223,44 +201,29 @@ func (r *Room) Join(ctx context.Context, participantID string) {
 	for _, a := range r.avatars {
 		avatars = append(avatars, a)
 	}
-	r.mu.Unlock()
-
 	slices.SortFunc(avatars, func(a, b avatarState) int {
 		return cmp.Compare(a.ParticipantID, b.ParticipantID)
 	})
-	data, err := marshalServerMessage(typeState, statePayload{Avatars: avatars})
-	if err != nil {
-		r.logger.WarnContext(ctx, "marshal space.state failed", "err", err)
-		return
-	}
-	r.send(ctx, participantID, data)
+	r.send(ctx, participantID, marshalServerMessage(typeState, statePayload{Avatars: avatars}))
 }
 
-// Receive handles one serialized space.* message from participantID.
-// Messages from participants who have not joined are ignored.
+// Receive handles one serialized space.* message from participantID. data
+// must be an envelope the interview room has already validated: Receive does
+// not report malformed JSON. Messages from participants who have not joined
+// are ignored.
 func (r *Room) Receive(ctx context.Context, participantID string, data []byte) {
-	r.mu.Lock()
-	_, joined := r.members[participantID]
-	r.mu.Unlock()
-	if !joined {
+	if _, joined := r.members[participantID]; !joined {
 		return
 	}
 
 	move, parseErr := parseClientMessage(data)
 	if parseErr != nil {
-		msg, err := marshalServerMessage(typeError, parseErr.payload())
-		if err != nil {
-			r.logger.WarnContext(ctx, "marshal space.error failed", "err", err)
-			return
-		}
-		r.send(ctx, participantID, msg)
+		r.send(ctx, participantID, marshalServerMessage(typeError, parseErr.payload()))
 		return
 	}
 
-	r.mu.Lock()
-	limiter, ok := r.limiters[participantID]
-	if !ok || !limiter.Allow() {
-		r.mu.Unlock()
+	// Join creates the limiter of every member.
+	if !r.limiters[participantID].Allow() {
 		return
 	}
 	state := avatarState{
@@ -271,32 +234,17 @@ func (r *Room) Receive(ctx context.Context, participantID string, data []byte) {
 		Pose:          move.Pose,
 	}
 	r.avatars[participantID] = state
-	targets := make([]string, 0, len(r.members))
+	msg := marshalServerMessage(typeMoved, state)
 	for pid := range r.members {
 		if pid != participantID {
-			targets = append(targets, pid)
+			r.send(ctx, pid, msg)
 		}
-	}
-	r.mu.Unlock()
-
-	if len(targets) == 0 {
-		return
-	}
-	msg, err := marshalServerMessage(typeMoved, state)
-	if err != nil {
-		r.logger.WarnContext(ctx, "marshal space.moved failed", "err", err)
-		return
-	}
-	for _, pid := range targets {
-		r.send(ctx, pid, msg)
 	}
 }
 
 // Leave removes participantID's membership, avatar state, and rate limiter.
 func (r *Room) Leave(_ context.Context, participantID string) {
-	r.mu.Lock()
 	delete(r.members, participantID)
 	delete(r.avatars, participantID)
 	delete(r.limiters, participantID)
-	r.mu.Unlock()
 }

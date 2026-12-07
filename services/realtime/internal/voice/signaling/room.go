@@ -18,9 +18,6 @@ type Server struct {
 
 // NewServer returns a [Server] that opens media connections through driver.
 func NewServer(driver media.Driver, logger *slog.Logger) *Server {
-	if logger == nil {
-		logger = slog.Default()
-	}
 	return &Server{driver: driver, logger: logger}
 }
 
@@ -136,9 +133,8 @@ func (r *Room) run() {
 func (r *Room) handle(ctx context.Context, participantID string, data []byte) {
 	msg, err := protocol.Parse(data)
 	if err != nil {
-		var parseErr *protocol.ParseError
 		// Parse returns only a *ParseError.
-		errors.As(err, &parseErr)
+		parseErr, _ := errors.AsType[*protocol.ParseError](err)
 		r.sendMessage(ctx, participantID, parseErr.ErrorMessage())
 		return
 	}

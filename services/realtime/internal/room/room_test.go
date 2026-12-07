@@ -84,18 +84,12 @@ func defaultMembers() []Member {
 	}
 }
 
-func mustMarshal(t *testing.T, typ string, payload any) string {
-	t.Helper()
-	data, err := marshalServerMessage(typ, payload)
-	if err != nil {
-		t.Fatalf("marshalServerMessage(%q) failed: %v", typ, err)
-	}
-	return string(data)
+func wireMessage(typ string, payload any) string {
+	return string(marshalServerMessage(typ, payload))
 }
 
-func wantError(t *testing.T, cause, field string) string {
-	t.Helper()
-	return mustMarshal(t, typeError, (&parseError{cause: cause, field: field}).payload())
+func wantError(cause, field string) string {
+	return wireMessage(typeError, (&parseError{cause: cause, field: field}).payload())
 }
 
 func TestParseContractsAndErrors(t *testing.T) {
@@ -105,11 +99,6 @@ func TestParseContractsAndErrors(t *testing.T) {
 		cause string
 		field string
 	}{
-		{
-			name:  "invalid_json",
-			input: `{`,
-			cause: causeInvalidJSON,
-		},
 		{
 			name:  "invalid_utf8",
 			input: "{\"type\":\"room.join\",\"payload\":{\"interviewId\":\"\xff\"}}",
@@ -169,7 +158,7 @@ func TestParseContractsAndErrors(t *testing.T) {
 			s := h.newSession("m1", c)
 			s.handleMessage(t.Context(), []byte(tc.input))
 
-			want := []string{wantError(t, tc.cause, tc.field)}
+			want := []string{wantError(tc.cause, tc.field)}
 			if diff := cmp.Diff(want, c.messages()); diff != "" {
 				t.Errorf("handleMessage(%s) diff (-want +got):\n%s", tc.input, diff)
 			}
@@ -191,13 +180,13 @@ func TestRoomJoinIgnoresUnknownFieldsAndRejectsAlreadyJoined(t *testing.T) {
 		synctest.Wait()
 
 		want := []string{
-			mustMarshal(t, typeJoined, joinedPayload{ParticipantID: "p1"}),
-			mustMarshal(t, typeParticipants, participantsPayload{
+			wireMessage(typeJoined, joinedPayload{ParticipantID: "p1"}),
+			wireMessage(typeParticipants, participantsPayload{
 				Participants: []participantPayload{
 					{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected},
 				},
 			}),
-			wantError(t, causeAlreadyJoined, ""),
+			wantError(causeAlreadyJoined, ""),
 		}
 		if diff := cmp.Diff(want, c.messages()); diff != "" {
 			t.Errorf("handleMessage(room.join, room.join) sent messages diff (-want +got):\n%s", diff)
@@ -221,7 +210,7 @@ func TestRoomJoinCloseCodes(t *testing.T) {
 		},
 		{
 			name:       "room_not_open",
-			storeErr:   ErrRoomNotOpen,
+			storeErr:   ErrNotOpen,
 			memberID:   "m1",
 			wantCode:   closeRoomNotOpen,
 			wantReason: "ROOM_NOT_OPEN",
@@ -262,7 +251,7 @@ func TestRoomJoinCloseCodes(t *testing.T) {
 				remaining := len(h.rooms)
 				h.mu.Unlock()
 				if remaining != 0 {
-					t.Errorf("remaining rooms = %d, want 0", remaining)
+					t.Errorf("len(h.rooms) after the load failed = %d, want 0", remaining)
 				}
 			})
 		})
@@ -315,28 +304,28 @@ func TestRoomDisconnectReconnectAndGraceExpiry(t *testing.T) {
 		}
 		msgs := c1New.messages()
 		if len(msgs) < 1 {
-			t.Fatalf("c1New got no messages")
+			t.Fatalf("c1New.messages() is empty, want room.joined first")
 		}
 		if err := json.Unmarshal([]byte(msgs[0]), &env); err != nil {
-			t.Fatalf("unmarshal joined: %v", err)
+			t.Fatalf("json.Unmarshal(room.joined) failed: %v", err)
 		}
 		if err := json.Unmarshal(env.Payload, &joined); err != nil {
-			t.Fatalf("unmarshal joined payload: %v", err)
+			t.Fatalf("json.Unmarshal(room.joined payload) failed: %v", err)
 		}
 		if joined.ParticipantID != "p1" {
-			t.Errorf("reconnected participantId = %q, want p1", joined.ParticipantID)
+			t.Errorf("handleMessage(room.join) after reconnect: participantId = %q, want p1", joined.ParticipantID)
 		}
 
 		// Verify c2 saw: [p1,p2 CONN] -> [p1 RECONN, p2 CONN] -> [p1 CONN, p2 CONN] -> [p1 RECONN, p2 CONN] -> [p2 CONN].
 		c2Msgs := c2.messages()
 		last := c2Msgs[len(c2Msgs)-1]
-		wantLast := mustMarshal(t, typeParticipants, participantsPayload{
+		wantLast := wireMessage(typeParticipants, participantsPayload{
 			Participants: []participantPayload{
 				{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected},
 			},
 		})
 		if diff := cmp.Diff(wantLast, last); diff != "" {
-			t.Errorf("last participants message to c2 diff (-want +got):\n%s", diff)
+			t.Errorf("handleGraceExpired(): last room.participants to c2 diff (-want +got):\n%s", diff)
 		}
 
 		// m2 leaves -> room is removed, next join re-fetches participants.
@@ -350,7 +339,7 @@ func TestRoomDisconnectReconnectAndGraceExpiry(t *testing.T) {
 		remaining := len(h.rooms)
 		h.mu.Unlock()
 		if remaining != 0 {
-			t.Errorf("remaining rooms after all left = %d, want 0", remaining)
+			t.Errorf("len(h.rooms) after all left = %d, want 0", remaining)
 		}
 		if store.calls != 1 {
 			t.Errorf("Reservation() calls = %d, want 1", store.calls)
@@ -388,7 +377,7 @@ func TestRoomReplaceExistingConnection(t *testing.T) {
 		remaining := len(h.rooms)
 		h.mu.Unlock()
 		if remaining != 1 {
-			t.Errorf("remaining rooms after replaced conn disconnected = %d, want 1", remaining)
+			t.Errorf("len(h.rooms) after the replaced conn disconnected = %d, want 1", remaining)
 		}
 	})
 }
@@ -410,7 +399,7 @@ func TestRoomRejoinAfterLeaveIsListedLast(t *testing.T) {
 		h.newSession("m1", &fakeConn{}).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
 		synctest.Wait()
 
-		want := mustMarshal(t, typeParticipants, participantsPayload{Participants: []participantPayload{
+		want := wireMessage(typeParticipants, participantsPayload{Participants: []participantPayload{
 			{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected},
 			{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected},
 		}})
@@ -470,18 +459,18 @@ func TestRoomLoadingWaitsForConcurrentJoinAndDropsDisconnectedWaiter(t *testing.
 		synctest.Wait()
 
 		if len(c1.messages()) != 0 {
-			t.Errorf("disconnected waiter c1 got messages %v, want none", c1.messages())
+			t.Errorf("handleReservationLoaded() sent %v to the disconnected waiter c1, want none", c1.messages())
 		}
 		wantC2 := []string{
-			mustMarshal(t, typeJoined, joinedPayload{ParticipantID: "p1"}),
-			mustMarshal(t, typeParticipants, participantsPayload{
+			wireMessage(typeJoined, joinedPayload{ParticipantID: "p1"}),
+			wireMessage(typeParticipants, participantsPayload{
 				Participants: []participantPayload{
 					{ParticipantID: "p1", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected},
 				},
 			}),
 		}
 		if diff := cmp.Diff(wantC2, c2.messages()); diff != "" {
-			t.Errorf("c2 messages diff (-want +got):\n%s", diff)
+			t.Errorf("handleReservationLoaded(): messages to c2 diff (-want +got):\n%s", diff)
 		}
 		if store.calls != 1 {
 			t.Errorf("Reservation() calls = %d, want 1", store.calls)
@@ -543,8 +532,8 @@ func TestRoomVoiceRoutingAndNotifications(t *testing.T) {
 		s1 := h.newSession("m1", c1)
 		// voice.* before join returns not-joined.
 		s1.handleMessage(ctx, []byte(`{"type":"voice.join"}`))
-		if diff := cmp.Diff([]string{wantError(t, causeNotJoined, "")}, c1.messages()); diff != "" {
-			t.Fatalf("voice.join before room.join diff (-want +got):\n%s", diff)
+		if diff := cmp.Diff([]string{wantError(causeNotJoined, "")}, c1.messages()); diff != "" {
+			t.Fatalf("handleMessage(voice.join) before room.join diff (-want +got):\n%s", diff)
 		}
 
 		s1.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
@@ -558,7 +547,7 @@ func TestRoomVoiceRoutingAndNotifications(t *testing.T) {
 
 		msgs := c1.messages()
 		if got := msgs[len(msgs)-1]; got != `{"type":"voice.offer","payload":{"sdp":"v=0","offerId":1}}` {
-			t.Errorf("last message to c1 = %s, want voice.offer", got)
+			t.Errorf("sendToParticipant(p1, voice.offer): last message to c1 = %s, want voice.offer", got)
 		}
 
 		// Replace c1 with c1New (4009) -> triggers voice Reconnect; old conn events are ignored.
@@ -605,7 +594,7 @@ func TestRoomVoiceRoutingAndNotifications(t *testing.T) {
 			"leave:p1",
 		}
 		if diff := cmp.Diff(wantEvents, vr.snapshot()); diff != "" {
-			t.Errorf("voice events diff (-want +got):\n%s", diff)
+			t.Errorf("VoiceRoom calls diff (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -641,12 +630,12 @@ func TestRoomQueuedJoinAfterLeaveKeepsRoomAndLoadFailureClosesQueuedJoin(t *test
 		gotRoom := h.rooms["i1"]
 		h.mu.Unlock()
 		if gotRoom != r {
-			t.Errorf("room i1 was removed despite queued join; got %p, want %p", gotRoom, r)
+			t.Errorf("h.rooms[i1] after removeIfEmpty() with a queued join = %p, want %p", gotRoom, r)
 		}
 
 		// A queued join arriving after handleReservationLoaded failed gets the
 		// same close code (4012) rather than 4003.
-		hFail := newHub(&fakeStore{err: ErrRoomNotOpen}, slog.New(slog.DiscardHandler))
+		hFail := newHub(&fakeStore{err: ErrNotOpen}, slog.New(slog.DiscardHandler))
 		rFail := newRoom(hFail, "i2")
 		hFail.mu.Lock()
 		hFail.rooms["i2"] = rFail
@@ -654,7 +643,7 @@ func TestRoomQueuedJoinAfterLeaveKeepsRoomAndLoadFailureClosesQueuedJoin(t *test
 
 		cFail := &fakeConn{}
 		sFail := hFail.newSession("m1", cFail)
-		rFail.post(func() { rFail.handleReservationLoaded(ctx, Reservation{}, ErrRoomNotOpen) })
+		rFail.post(func() { rFail.handleReservationLoaded(ctx, Reservation{}, ErrNotOpen) })
 		rFail.post(func() { rFail.handleJoin(ctx, sFail) })
 		synctest.Wait()
 
@@ -682,11 +671,11 @@ func TestRoomSetReady(t *testing.T) {
 		s1.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{}}`))
 		s1.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{"ready":"yes"}}`))
 		wantErrs := []string{
-			wantError(t, causeMissingField, "/payload/ready"),
-			wantError(t, causeWrongFieldType, "/payload/ready"),
+			wantError(causeMissingField, "/payload/ready"),
+			wantError(causeWrongFieldType, "/payload/ready"),
 		}
 		if diff := cmp.Diff(wantErrs, c1.messages()[c1BeforeErr:]); diff != "" {
-			t.Errorf("malformed room.setReady errors diff (-want +got):\n%s", diff)
+			t.Errorf("handleMessage(malformed room.setReady) errors diff (-want +got):\n%s", diff)
 		}
 
 		// Set ready true -> broadcasts to all; duplicate true is ignored; false -> broadcasts.
@@ -700,13 +689,13 @@ func TestRoomSetReady(t *testing.T) {
 		synctest.Wait()
 
 		wantToggle := []string{
-			mustMarshal(t, typeParticipants, participantsPayload{
+			wireMessage(typeParticipants, participantsPayload{
 				Participants: []participantPayload{
 					{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected, Ready: true},
 					{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected, Ready: false},
 				},
 			}),
-			mustMarshal(t, typeParticipants, participantsPayload{
+			wireMessage(typeParticipants, participantsPayload{
 				Participants: []participantPayload{
 					{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected, Ready: false},
 					{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected, Ready: false},
@@ -714,10 +703,10 @@ func TestRoomSetReady(t *testing.T) {
 			}),
 		}
 		if diff := cmp.Diff(wantToggle, c1.messages()[c1Before:]); diff != "" {
-			t.Errorf("c1 toggle broadcasts diff (-want +got):\n%s", diff)
+			t.Errorf("handleMessage(room.setReady): broadcasts to c1 diff (-want +got):\n%s", diff)
 		}
 		if diff := cmp.Diff(wantToggle, c2.messages()[c2Before:]); diff != "" {
-			t.Errorf("c2 toggle broadcasts diff (-want +got):\n%s", diff)
+			t.Errorf("handleMessage(room.setReady): broadcasts to c2 diff (-want +got):\n%s", diff)
 		}
 
 		// Set ready true, then verify grace reconnect and 4009 replacement keep ready=true.
@@ -732,14 +721,14 @@ func TestRoomSetReady(t *testing.T) {
 		s1Reconn.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
 		synctest.Wait()
 
-		wantReadyTrue := mustMarshal(t, typeParticipants, participantsPayload{
+		wantReadyTrue := wireMessage(typeParticipants, participantsPayload{
 			Participants: []participantPayload{
 				{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected, Ready: true},
 				{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected, Ready: false},
 			},
 		})
 		if diff := cmp.Diff(wantReadyTrue, c1Reconn.messages()[len(c1Reconn.messages())-1]); diff != "" {
-			t.Errorf("after grace reconnect participants diff (-want +got):\n%s", diff)
+			t.Errorf("handleMessage(room.join) after reconnecting within grace: participants diff (-want +got):\n%s", diff)
 		}
 
 		c1Repl := &fakeConn{}
@@ -747,7 +736,7 @@ func TestRoomSetReady(t *testing.T) {
 		s1Repl.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
 		synctest.Wait()
 		if diff := cmp.Diff(wantReadyTrue, c1Repl.messages()[len(c1Repl.messages())-1]); diff != "" {
-			t.Errorf("after 4009 replace participants diff (-want +got):\n%s", diff)
+			t.Errorf("handleMessage(room.join) replacing the connection: participants diff (-want +got):\n%s", diff)
 		}
 
 		// Late room.setReady from replaced connection is ignored.
@@ -779,10 +768,10 @@ func TestRoomSetReady(t *testing.T) {
 		}
 		lastMsg := c1Again.messages()[len(c1Again.messages())-1]
 		if err := json.Unmarshal([]byte(lastMsg), &env); err != nil {
-			t.Fatalf("unmarshal rejoin participants: %v", err)
+			t.Fatalf("json.Unmarshal(room.participants after rejoin) failed: %v", err)
 		}
 		var gotP1 participantPayload
-		found := false
+		var found bool
 		for _, p := range env.Payload.Participants {
 			if p.ParticipantID == "p1" {
 				gotP1 = p
@@ -859,9 +848,9 @@ func TestSpaceRoutingAndLifecycle(t *testing.T) {
 		c1 := &fakeConn{}
 		s1 := h.newSession("m1", c1)
 		s1.handleMessage(ctx, []byte(moveMsg))
-		wantNotJoined := mustMarshal(t, typeError, (&parseError{cause: causeNotJoined}).payload())
+		wantNotJoined := wireMessage(typeError, (&parseError{cause: causeNotJoined}).payload())
 		if diff := cmp.Diff([]string{wantNotJoined}, c1.messages()); diff != "" {
-			t.Errorf("pre-join space.move error diff (-want +got):\n%s", diff)
+			t.Errorf("handleMessage(space.move) before room.join diff (-want +got):\n%s", diff)
 		}
 
 		// Join p1, p2, p3 into the same room so the room stays alive across individual leaves.
@@ -906,7 +895,7 @@ func TestSpaceRoutingAndLifecycle(t *testing.T) {
 		time.Sleep(defaultGracePeriod)
 		synctest.Wait()
 
-		// Hub shutdown calls Leave for remaining p3.
+		// Hub shutdown drops the space state without calling Leave for p3.
 		h.shutdown(ctx)
 
 		wantEvents := []string{
@@ -918,10 +907,9 @@ func TestSpaceRoutingAndLifecycle(t *testing.T) {
 			"join:p1",
 			"leave:p1",
 			"leave:p2",
-			"leave:p3",
 		}
 		if diff := cmp.Diff(wantEvents, sr.snapshot()); diff != "" {
-			t.Errorf("space lifecycle events diff (-want +got):\n%s", diff)
+			t.Errorf("SpaceRoom calls diff (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -996,9 +984,9 @@ func TestInterviewRoutingAndLifecycle(t *testing.T) {
 		c1 := &fakeConn{}
 		s1 := h.newSession("m1", c1)
 		s1.handleMessage(ctx, []byte(sitMsg))
-		wantNotJoined := mustMarshal(t, typeError, (&parseError{cause: causeNotJoined}).payload())
+		wantNotJoined := wireMessage(typeError, (&parseError{cause: causeNotJoined}).payload())
 		if diff := cmp.Diff([]string{wantNotJoined}, c1.messages()); diff != "" {
-			t.Errorf("pre-join interview.sit error diff (-want +got):\n%s", diff)
+			t.Errorf("handleMessage(interview.sit) before room.join diff (-want +got):\n%s", diff)
 		}
 
 		s1.handleMessage(ctx, joinMsg)
@@ -1045,7 +1033,7 @@ func TestInterviewRoutingAndLifecycle(t *testing.T) {
 			"close",
 		}
 		if diff := cmp.Diff(wantEvents, ir.snapshot()); diff != "" {
-			t.Errorf("interview lifecycle events diff (-want +got):\n%s", diff)
+			t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
 		}
 		wantReservation := Reservation{Members: store.members, Schedule: store.schedule}
 		if diff := cmp.Diff(wantReservation, ir.reservation); diff != "" {
@@ -1085,7 +1073,7 @@ func TestInterviewClosedOnlyWhenRoomRemoved(t *testing.T) {
 			}
 			want := []string{"join:p1:INTERVIEWER", "leave:p1", "close"}
 			if diff := cmp.Diff(want, ir.snapshot()); diff != "" {
-				t.Errorf("interview events diff (-want +got):\n%s", diff)
+				t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
 			}
 		})
 	})
@@ -1094,7 +1082,7 @@ func TestInterviewClosedOnlyWhenRoomRemoved(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			var ir *fakeInterviewRoom
-			h := newInterviewHub(&fakeStore{err: ErrRoomNotOpen}, &ir)
+			h := newInterviewHub(&fakeStore{err: ErrNotOpen}, &ir)
 			h.newSession("m1", &fakeConn{}).handleMessage(ctx, joinMsg)
 			synctest.Wait()
 

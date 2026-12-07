@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -71,7 +70,7 @@ func message(t *testing.T, participantID string, msg protocol.ServerMessage) sen
 
 func TestRoomPostWaitsForRunningFunction(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := NewServer(&fakeDriver{}, nil).NewRoom(nil)
+		r := NewServer(&fakeDriver{}, slog.New(slog.DiscardHandler)).NewRoom(nil)
 		release := make(chan struct{})
 		var ran []string
 
@@ -227,8 +226,10 @@ func TestRoomJoinAndLeaveRenegotiateOthers(t *testing.T) {
 
 		h.receive(ctx, "p2", `{"type":"voice.join"}`)
 
-		if !slices.Equal(p2.publishers, []media.Conn{p1}) {
-			t.Errorf("after p2 joined, p2 subscribed to %v, want only p1", p2.publishers)
+		// Connections are compared by identity.
+		sameConn := cmp.Comparer(func(a, b media.Conn) bool { return a == b })
+		if diff := cmp.Diff([]media.Conn{p1}, p2.publishers, sameConn); diff != "" {
+			t.Errorf("after p2 joined, p2 publishers diff (-want +got):\n%s", diff)
 		}
 		want := []sentMessage{
 			message(t, "p1", protocol.Offer{SDP: "sdp1", OfferID: 1}),
@@ -410,6 +411,9 @@ func TestRoomDisconnectReconnectAndLeave(t *testing.T) {
 		// Reconnect for a participant not in voice is ignored.
 		h.r.Reconnect(ctx, "unknown")
 		synctest.Wait()
+		if diff := cmp.Diff(want, h.sent); diff != "" {
+			t.Errorf("Reconnect(unknown) sent messages diff (-want +got):\n%s", diff)
+		}
 
 		// Public Leave closes p1's connection.
 		h.r.Leave(ctx, "p1")

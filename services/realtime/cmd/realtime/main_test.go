@@ -42,7 +42,7 @@ func TestNewInterviewRoomCountsInterviewees(t *testing.T) {
 			sent = append(sent, msg)
 			mu.Unlock()
 		}
-		ir := newInterviewRoom(nil)(send, room.Reservation{
+		ir := newInterviewRoom(send, room.Reservation{
 			Members: []room.Member{
 				{MemberID: "m1", Role: room.RoleInterviewer},
 				{MemberID: "m2", Role: room.RoleInterviewee},
@@ -383,7 +383,7 @@ func TestReservationStoreStatusErrors(t *testing.T) {
 		code codes.Code
 		want error
 	}{
-		{name: "failed_precondition", code: codes.FailedPrecondition, want: room.ErrRoomNotOpen},
+		{name: "failed_precondition", code: codes.FailedPrecondition, want: room.ErrNotOpen},
 		{name: "not_found", code: codes.NotFound, want: room.ErrNotFound},
 		{name: "unavailable", code: codes.Unavailable},
 	}
@@ -395,7 +395,7 @@ func TestReservationStoreStatusErrors(t *testing.T) {
 			if err == nil {
 				t.Fatal("Reservation() succeeded, want error")
 			}
-			for _, sentinel := range []error{room.ErrRoomNotOpen, room.ErrNotFound} {
+			for _, sentinel := range []error{room.ErrNotOpen, room.ErrNotFound} {
 				if got, want := errors.Is(err, sentinel), errors.Is(tt.want, sentinel); got != want {
 					t.Errorf("errors.Is(%v, %v) = %t, want %t", err, sentinel, got, want)
 				}

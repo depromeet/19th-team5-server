@@ -113,8 +113,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Do not use r.Context() after Accept returns (see http.Hijacker).
-	connCtx, connCancel := context.WithCancel(context.Background())
+	// The connection outlives the request's cancellation (see http.Hijacker).
+	connCtx, connCancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	wc := newWSConn(ws, connCancel)
 
 	s.mu.Lock()
@@ -296,6 +296,8 @@ func (c *wsConn) send(msg []byte) {
 // close performs an asynchronous WebSocket close handshake with code and reason.
 func (c *wsConn) close(code int, reason string) {
 	c.closeOnce.Do(func() {
+		// The goroutine exits when the close handshake ends, within the
+		// handshake timeout of coder/websocket.
 		go func() {
 			// The connection is already being torn down; read loop cleanup handles
 			// disconnect regardless of whether the close handshake succeeds.

@@ -80,6 +80,7 @@ func newWSVoiceClient(t *testing.T, baseURL, ticket string) *wsVoiceClient {
 func (c *wsVoiceClient) connectAndJoinRoom(ctx context.Context, interviewID string) (string, error) {
 	ws, resp, err := websocket.Dial(ctx, c.wsURL, nil)
 	if resp != nil && resp.Body != nil {
+		// The handshake response body is unused; Close only releases it.
 		_ = resp.Body.Close()
 	}
 	if err != nil {
@@ -117,11 +118,13 @@ func (c *wsVoiceClient) joinVoice(ctx context.Context) error {
 	}
 	mic, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus}, "mic", c.ticket)
 	if err != nil {
+		// Creating the track failed; this only releases the peer connection.
 		_ = pc.Close()
 		return err
 	}
 	pc.OnICECandidate(func(cand *webrtc.ICECandidate) {
 		if cand != nil {
+			// A lost candidate shows up as a failed connection, which the test checks.
 			_ = c.sendJSON(ctx, "voice.candidate", protocol.Candidate(cand.ToJSON()))
 		}
 	})
@@ -148,6 +151,7 @@ func (c *wsVoiceClient) joinVoice(ctx context.Context) error {
 			case <-ticker.C:
 				p.SequenceNumber++
 				p.Timestamp += 960
+				// A dropped packet shows up as missing audio, which the test checks.
 				_ = mic.WriteRTP(p)
 			}
 		}
@@ -160,7 +164,7 @@ func (c *wsVoiceClient) joinVoice(ctx context.Context) error {
 }
 
 func (c *wsVoiceClient) readLoop(ctx context.Context, ws *websocket.Conn, joinedCh chan<- string) {
-	sentJoined := false
+	var sentJoined bool
 	for {
 		_, data, err := ws.Read(ctx)
 		if err != nil {
@@ -228,6 +232,7 @@ func (c *wsVoiceClient) handleOffer(ctx context.Context, payload jsontext.Value)
 		c.t.Errorf("%s: SetLocalDescription failed: %v", c.ticket, err)
 		return
 	}
+	// A lost answer shows up as a failed connection, which the test checks.
 	_ = c.sendJSONLocked(ctx, "voice.answer", protocol.Answer{SDP: answer.SDP, OfferID: offer.OfferID})
 }
 
@@ -290,10 +295,12 @@ func (c *wsVoiceClient) close() {
 		c.stop = nil
 	}
 	if c.pc != nil {
+		// Best-effort close during test cleanup.
 		_ = c.pc.Close()
 		c.pc = nil
 	}
 	if c.ws != nil {
+		// Best-effort close during test cleanup.
 		_ = c.ws.CloseNow()
 		c.ws = nil
 	}
@@ -383,6 +390,7 @@ func TestRoomAndVoiceOverWebSocket(t *testing.T) {
 	ts := httptest.NewServer(roomSrv)
 	t.Cleanup(func() {
 		t.Helper()
+		// Best-effort server shutdown during test cleanup.
 		_ = roomSrv.Shutdown(context.WithoutCancel(ctx))
 		ts.Close()
 	})
@@ -443,7 +451,7 @@ func TestSpaceSyncOverWebSocket(t *testing.T) {
 		room.Options{
 			Logger: slog.New(slog.DiscardHandler),
 			NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
-				return space.NewRoom(send, slog.New(slog.DiscardHandler))
+				return space.NewRoom(send)
 			},
 		},
 	)
@@ -523,14 +531,12 @@ func TestInterviewStageOverWebSocket(t *testing.T) {
 			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), _ room.Reservation) room.InterviewRoom {
 				return interview.NewRoom(send, interview.Options{
 					Schedule: interview.Schedule{
-						StartTime:       time.Now(),
-						SeatingDuration: time.Minute,
-						CommonDuration:  time.Hour,
-						CustomDuration:  time.Hour,
-						FreeDuration:    time.Hour,
+						StartTime:      time.Now(),
+						CommonDuration: time.Hour,
+						CustomDuration: time.Hour,
+						FreeDuration:   time.Hour,
 					},
 					ExpectedInterviewees: 1,
-					Logger:               slog.New(slog.DiscardHandler),
 				})
 			},
 		},

@@ -32,6 +32,7 @@ func dialWS(t *testing.T, baseURL, ticket string) *websocket.Conn {
 	wsURL := "ws" + strings.TrimPrefix(baseURL, "http") + "/ws?ticket=" + ticket
 	c, resp, err := websocket.Dial(t.Context(), wsURL, nil)
 	if resp != nil && resp.Body != nil {
+		// The handshake response body is unused; Close only releases it.
 		_ = resp.Body.Close()
 	}
 	if err != nil {
@@ -39,6 +40,7 @@ func dialWS(t *testing.T, baseURL, ticket string) *websocket.Conn {
 	}
 	t.Cleanup(func() {
 		t.Helper()
+		// Best-effort close during test cleanup.
 		_ = c.CloseNow()
 	})
 	return c
@@ -77,6 +79,7 @@ func TestServerTicketAuthAndAcceptError(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GET %s failed: %v", path, err)
 		}
+		// The response body is unused; Close only releases it.
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("GET %s status = %d, want %d", path, resp.StatusCode, http.StatusUnauthorized)
@@ -92,6 +95,7 @@ func TestServerTicketAuthAndAcceptError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GET /ws?ticket=ok failed: %v", err)
 	}
+	// The response body is unused; Close only releases it.
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusUpgradeRequired {
 		t.Errorf("GET /ws?ticket=ok without upgrade status = %d, want %d", resp.StatusCode, http.StatusUpgradeRequired)
@@ -135,6 +139,7 @@ func TestServerJoinDisconnectReconnectAndShutdown(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		t.Helper()
+		// Best-effort server shutdown during test cleanup.
 		_ = srv.Shutdown(context.WithoutCancel(t.Context()))
 		ts.Close()
 	})
@@ -144,44 +149,45 @@ func TestServerJoinDisconnectReconnectAndShutdown(t *testing.T) {
 
 	ctx := t.Context()
 	if err := c1.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
-		t.Fatalf("c1 write join failed: %v", err)
+		t.Fatalf("c1.Write(room.join) failed: %v", err)
 	}
 	typ, joined1, err := readJSON[joinedPayload](ctx, c1)
 	if err != nil {
-		t.Fatalf("c1 read joined failed: %v", err)
+		t.Fatalf("readJSON(c1) for joined failed: %v", err)
 	}
 	if typ != typeJoined || joined1.ParticipantID != "p1" {
-		t.Fatalf("c1 got (%q, %+v), want (%q, p1)", typ, joined1, typeJoined)
+		t.Fatalf("readJSON(c1) = (%q, %+v), want (%q, p1)", typ, joined1, typeJoined)
 	}
 	if _, _, err := readJSON[participantsPayload](ctx, c1); err != nil {
-		t.Fatalf("c1 read participants failed: %v", err)
+		t.Fatalf("readJSON(c1) for participants failed: %v", err)
 	}
 
 	if err := c2.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
-		t.Fatalf("c2 write join failed: %v", err)
+		t.Fatalf("c2.Write(room.join) failed: %v", err)
 	}
 	typ, joined2, err := readJSON[joinedPayload](ctx, c2)
 	if err != nil {
-		t.Fatalf("c2 read joined failed: %v", err)
+		t.Fatalf("readJSON(c2) for joined failed: %v", err)
 	}
 	if typ != typeJoined || joined2.ParticipantID != "p2" {
-		t.Fatalf("c2 got (%q, %+v), want (%q, p2)", typ, joined2, typeJoined)
+		t.Fatalf("readJSON(c2) = (%q, %+v), want (%q, p2)", typ, joined2, typeJoined)
 	}
 	if _, _, err := readJSON[participantsPayload](ctx, c2); err != nil {
-		t.Fatalf("c2 read participants failed: %v", err)
+		t.Fatalf("readJSON(c2) for participants failed: %v", err)
 	}
 	if _, _, err := readJSON[participantsPayload](ctx, c1); err != nil {
-		t.Fatalf("c1 read updated participants failed: %v", err)
+		t.Fatalf("readJSON(c1) for updated participants failed: %v", err)
 	}
 
 	// Disconnect c1 and check c2 sees RECONNECTING.
+	// The test checks the disconnect through c2, not the close result.
 	_ = c1.Close(websocket.StatusNormalClosure, "")
 	typ, parts, err := readJSON[participantsPayload](ctx, c2)
 	if err != nil {
-		t.Fatalf("c2 read RECONNECTING participants failed: %v", err)
+		t.Fatalf("readJSON(c2) for RECONNECTING participants failed: %v", err)
 	}
 	if typ != typeParticipants {
-		t.Fatalf("c2 got %q, want %q", typ, typeParticipants)
+		t.Fatalf("readJSON(c2) type = %q, want %q", typ, typeParticipants)
 	}
 	wantReconnecting := participantsPayload{
 		Participants: []participantPayload{
@@ -190,30 +196,30 @@ func TestServerJoinDisconnectReconnectAndShutdown(t *testing.T) {
 		},
 	}
 	if diff := cmp.Diff(wantReconnecting, parts); diff != "" {
-		t.Errorf("participants after c1 disconnect diff (-want +got):\n%s", diff)
+		t.Errorf("readJSON(c2) after c1 disconnected: participants diff (-want +got):\n%s", diff)
 	}
 
 	// Reconnect m1 with a new WebSocket connection and check same p1 and CONNECTED.
 	c1New := dialWS(t, ts.URL, "t1")
 	if err := c1New.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
-		t.Fatalf("c1New write join failed: %v", err)
+		t.Fatalf("c1New.Write(room.join) failed: %v", err)
 	}
 	typ, rejoined, err := readJSON[joinedPayload](ctx, c1New)
 	if err != nil {
-		t.Fatalf("c1New read joined failed: %v", err)
+		t.Fatalf("readJSON(c1New) for joined failed: %v", err)
 	}
 	if typ != typeJoined || rejoined.ParticipantID != "p1" {
-		t.Fatalf("c1New got (%q, %+v), want (%q, p1)", typ, rejoined, typeJoined)
+		t.Fatalf("readJSON(c1New) = (%q, %+v), want (%q, p1)", typ, rejoined, typeJoined)
 	}
 	if _, _, err := readJSON[participantsPayload](ctx, c1New); err != nil {
-		t.Fatalf("c1New read participants failed: %v", err)
+		t.Fatalf("readJSON(c1New) for participants failed: %v", err)
 	}
 	typ, parts, err = readJSON[participantsPayload](ctx, c2)
 	if err != nil {
-		t.Fatalf("c2 read reconnected participants failed: %v", err)
+		t.Fatalf("readJSON(c2) for reconnected participants failed: %v", err)
 	}
 	if typ != typeParticipants || parts.Participants[0].State != StateConnected {
-		t.Fatalf("c2 after reconnect got (%q, %+v), want p1 CONNECTED", typ, parts)
+		t.Fatalf("readJSON(c2) after c1New joined = (%q, %+v), want p1 CONNECTED", typ, parts)
 	}
 
 	// Shutdown sends 1001 Going Away to active connections and cleans up.
@@ -252,13 +258,13 @@ func TestServerShutdownTimeoutForcesCloseNowAndRejectsNewConn(t *testing.T) {
 	c1 := dialWS(t, ts.URL, "t1")
 	ctx := t.Context()
 	if err := c1.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
-		t.Fatalf("c1 write join failed: %v", err)
+		t.Fatalf("c1.Write(room.join) failed: %v", err)
 	}
 	if _, _, err := readJSON[joinedPayload](ctx, c1); err != nil {
-		t.Fatalf("c1 read joined failed: %v", err)
+		t.Fatalf("readJSON(c1) for joined failed: %v", err)
 	}
 	if _, _, err := readJSON[participantsPayload](ctx, c1); err != nil {
-		t.Fatalf("c1 read participants failed: %v", err)
+		t.Fatalf("readJSON(c1) for participants failed: %v", err)
 	}
 
 	// c1 is not reading, so Shutdown with a short timeout falls back to CloseNow.
@@ -296,6 +302,7 @@ func TestServerPingTimeoutClosesUnresponsiveConnection(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		t.Helper()
+		// Best-effort server shutdown during test cleanup.
 		_ = srv.Shutdown(context.WithoutCancel(t.Context()))
 		ts.Close()
 	})
@@ -305,13 +312,13 @@ func TestServerPingTimeoutClosesUnresponsiveConnection(t *testing.T) {
 	c2 := dialWS(t, ts.URL, "t2")
 	for _, c := range []*websocket.Conn{c1, c2} {
 		if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
-			t.Fatalf("write join failed: %v", err)
+			t.Fatalf("Write(room.join) failed: %v", err)
 		}
 		if _, _, err := readJSON[joinedPayload](ctx, c); err != nil {
-			t.Fatalf("read joined failed: %v", err)
+			t.Fatalf("readJSON() for joined failed: %v", err)
 		}
 		if _, _, err := readJSON[participantsPayload](ctx, c); err != nil {
-			t.Fatalf("read participants failed: %v", err)
+			t.Fatalf("readJSON() for participants failed: %v", err)
 		}
 	}
 
@@ -319,7 +326,7 @@ func TestServerPingTimeoutClosesUnresponsiveConnection(t *testing.T) {
 	for {
 		typ, parts, err := readJSON[participantsPayload](ctx, c2)
 		if err != nil {
-			t.Fatalf("c2 read participants failed: %v", err)
+			t.Fatalf("readJSON(c2) for participants failed: %v", err)
 		}
 		if typ == typeParticipants && len(parts.Participants) == 2 && parts.Participants[0].State == StateReconnecting {
 			return
@@ -335,6 +342,7 @@ func TestWSConnSendOverflowClosesNow(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		t.Helper()
+		// Best-effort server shutdown during test cleanup.
 		_ = srv.Shutdown(context.WithoutCancel(t.Context()))
 		ts.Close()
 	})
@@ -342,13 +350,13 @@ func TestWSConnSendOverflowClosesNow(t *testing.T) {
 	c1 := dialWS(t, ts.URL, "t1")
 	ctx := t.Context()
 	if err := c1.Write(ctx, websocket.MessageText, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)); err != nil {
-		t.Fatalf("c1 write join failed: %v", err)
+		t.Fatalf("c1.Write(room.join) failed: %v", err)
 	}
 	if _, _, err := readJSON[joinedPayload](ctx, c1); err != nil {
-		t.Fatalf("c1 read joined failed: %v", err)
+		t.Fatalf("readJSON(c1) for joined failed: %v", err)
 	}
 	if _, _, err := readJSON[participantsPayload](ctx, c1); err != nil {
-		t.Fatalf("c1 read participants failed: %v", err)
+		t.Fatalf("readJSON(c1) for participants failed: %v", err)
 	}
 
 	// Grab the server-side wsConn and overflow its sendCh without starting a new reader.
@@ -371,5 +379,39 @@ func TestWSConnSendOverflowClosesNow(t *testing.T) {
 	defer cancel()
 	if _, _, err := c1.Read(readCtx); err == nil {
 		t.Errorf("c1.Read() error = %v, want non-nil error after send queue overflow", err)
+	}
+}
+
+func TestWSConnWriteFailureClosesNow(t *testing.T) {
+	accepted := make(chan *websocket.Conn, 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Errorf("websocket.Accept() failed: %v", err)
+			close(accepted)
+			return
+		}
+		accepted <- ws
+		<-r.Context().Done()
+	}))
+	t.Cleanup(ts.Close)
+	dialWS(t, ts.URL, "")
+	ws, ok := <-accepted
+	if !ok {
+		t.FailNow()
+	}
+
+	cancelled := make(chan struct{})
+	wc := newWSConn(ws, func() { close(cancelled) })
+	wc.startWriter(context.WithoutCancel(t.Context()))
+	// Close the socket under the writer so that its next Write fails.
+	// The socket is closed on purpose; the error does not matter.
+	_ = ws.CloseNow()
+	wc.send([]byte(`{"type":"room.error"}`))
+
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("wsConn.send() after the socket closed did not call cancel, want the writer to close the connection")
 	}
 }

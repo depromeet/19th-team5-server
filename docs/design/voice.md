@@ -37,17 +37,17 @@ flowchart LR
         R["실시간 서버<br/>WebSocket, 인증, 면접방"]
         subgraph V["음성 서버"]
             S["시그널링 모듈"]
-            M["미디어 모듈<br/>패킷 전달, TURN"]
+            M["미디어 모듈<br/>패킷 전달"]
         end
     end
     C <-->|"WebSocket (wss)"| R
     R <-->|"입장·퇴장, voice.* 메시지"| S
     S <-->|"연결 생성·종료, SDP, ICE 후보, 음소거"| M
-    C <-->|"음성 (UDP, ICE-TCP, TURN)"| M
+    C <-->|"음성 (UDP, ICE-TCP)"| M
 ```
 
 - **시그널링 모듈:** 방마다 음성 참가자와 음소거 상태를 관리하고, 누가 누구의 음성을 받을지 정하며, 참가자별 협상 상태 머신을 돌린다. v1 구독 정책은 '같은 방 전원'이다.
-- **미디어 모듈:** Pion으로 참가자마다 WebRTC 연결을 하나씩 맺는다. 들어온 음성 패킷을 압축을 풀지 않고, 받는 사람의 키로 다시 암호화해 내보낸다. TURN도 맡는다. 패킷 전달은 시그널링 처리를 거치지 않는다.
+- **미디어 모듈:** Pion으로 참가자마다 WebRTC 연결을 하나씩 맺는다. 들어온 음성 패킷을 압축을 풀지 않고, 받는 사람의 키로 다시 암호화해 내보낸다. TURN을 도입하면 TURN도 맡는다. 패킷 전달은 시그널링 처리를 거치지 않는다.
 
 경계를 오가는 내용은 아래 표가 전부다. 미디어 모듈은 Pion 타입을 밖으로 드러내지 않으므로, 미디어 모듈을 별도 서버로 떼어 낼 때는 아래 두 행만 원격 호출로 바꾼다.
 
@@ -193,10 +193,6 @@ stateDiagram-v2
   - DTX 때문에 무음 구간에는 패킷이 거의 오지 않으므로, 판정은 패킷 수가 아니라 시간으로 하고 패킷이 오지 않는 시간도 기준보다 작은 것으로 본다. 항목의 `timestamp`가 갱신되지 않거나 항목이 없으면 패킷이 오지 않는 것이다. 음소거한 참가자도 서버가 패킷을 넘기지 않으므로 같다.
   - 기준 음량은 실제 마이크로 측정해 정하고, 두 시간 값은 초기값이며 테스트로 조정한다.
 
-### 면접 전 점검
-
-클라이언트가 `voice.probe`를 보내면 서버는 점검용 연결의 offer를 보낸다. 성공 여부와 TCP 경로인지는 클라이언트가 연결 상태와 `getStats()`로 판단하고, 점검이 끝나면 `voice.leave`로 점검용 연결을 닫는다.
-
 ## API
 
 시그널링 메시지는 실시간 서버의 WebSocket으로 오가는 JSON으로, `type`과 `payload` 필드로 이루어진다.
@@ -215,21 +211,19 @@ stateDiagram-v2
 | 타입 | 방향 | payload | 용도 |
 | --- | --- | --- | --- |
 | `voice.join` | 클라이언트 → 서버 | 없음 | 현재 면접방 음성에 참여 |
-| `voice.offer` | 서버 → 클라이언트 | `sdp`, `offerId`, `iceServers` | 서버가 만든 offer. `iceServers`는 첫 offer와 ICE 재시작 offer에만 싣고, TURN을 끈 환경에서는 싣지 않는다 |
+| `voice.offer` | 서버 → 클라이언트 | `sdp`, `offerId` | 서버가 만든 offer |
 | `voice.answer` | 클라이언트 → 서버 | `sdp`, `offerId` | 받은 offer와 같은 `offerId`로 응답 |
 | `voice.candidate` | 클라이언트 → 서버 | `candidate`, `sdpMid`, `sdpMLineIndex`, `usernameFragment` | ICE 후보. 수집이 끝나면 `candidate`를 빈 문자열로 보낸다. 서버의 후보는 offer의 SDP에 모두 들어 있다 |
 | `voice.restartIce` | 클라이언트 → 서버 | 없음 | 네트워크가 바뀐 것을 클라이언트가 먼저 알았을 때 ICE 재시작 offer를 요청 |
 | `voice.setMuted` | 클라이언트 → 서버 | `muted` | 내 음소거 상태 설정. 켜기와 끄기 모두 이 메시지로 보낸다 |
 | `voice.muted` | 서버 → 클라이언트 | `participantId`, `muted` | 방 참가자의 음소거 상태 |
-| `voice.leave` | 클라이언트 → 서버 | 없음 | 음성에서 나가거나 점검을 끝냄 |
-| `voice.probe` | 클라이언트 → 서버 | 없음 | 면접 전에 음성 연결이 되는지 점검 |
-| `voice.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 요청이나 음성 연결의 실패. `reason`은 `FORBIDDEN`(방 참가자가 아니거나 게스트), `INVALID_MESSAGE`(형식 오류), `CONNECTION_FAILED`(서버가 연결을 열거나 협상하지 못해 연결을 닫음. 클라이언트는 `RTCPeerConnection`을 새로 만들고 `voice.join`을 보낸다), `NETWORK_BLOCKED`(면접 중 사용자 네트워크가 음성 포트를 막은 것으로 추정) |
+| `voice.leave` | 클라이언트 → 서버 | 없음 | 음성에서 나감 |
+| `voice.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 요청이나 음성 연결의 실패. `reason`은 `INVALID_MESSAGE`(형식 오류), `CONNECTION_FAILED`(서버가 연결을 열거나 협상하지 못해 연결을 닫음. 클라이언트는 `RTCPeerConnection`을 새로 만들고 `voice.join`을 보낸다) |
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | `sdp` | string | SDP 텍스트 |
 | `offerId` | integer | offer 식별자. 참가자마다 첫 offer가 1이고, 서버가 offer를 보낼 때마다 1씩 늘린다. answer는 응답하는 offer의 `offerId`를 그대로 싣는다 |
-| `iceServers` | array | W3C `RTCIceServer` 배열. 각 항목은 `urls`, `username`, `credential`. 필드가 없으면 클라이언트는 이전 설정을 그대로 쓰고, 첫 offer에 없으면 TURN 없이 연결한다 |
 | `candidate` | string | ICE 후보 문자열. 필수다. 수집이 끝나면 빈 문자열이고, 이때도 필드를 빼지 않는다 |
 | `sdpMid` | string \| null | W3C `RTCIceCandidate.sdpMid` |
 | `sdpMLineIndex` | integer \| null | W3C `RTCIceCandidate.sdpMLineIndex` |
@@ -240,13 +234,12 @@ stateDiagram-v2
 | `message` | string | 개발자용 영어 메시지. 원인마다 고정된 문구에 해결 방법을 붙인다. 바뀔 수 있으므로 클라이언트는 파싱하지 않는다 |
 | `metadata` | object | 같은 `reason` 안에서 달라지는 값. 키와 값은 문자열이고, 같은 `reason`이면 늘 같은 키가 있다. 모든 `reason`에 원인 `cause`가 있고, `INVALID_MESSAGE`에는 잘못된 필드의 JSON Pointer `field`(가리킬 필드가 없으면 빈 문자열)도 있다 |
 
+방 참가자가 아닌 연결의 `voice.*` 메시지는 면접방이 `room.error`(`not-joined`)로 거절하므로 음성 서버에 오지 않는다([면접방 설계](room.md) "입장"). 봉투 단계의 오류(JSON 형식 오류, 잘못된 UTF-8, 같은 필드 이름 중복, 객체가 아닌 `payload`)도 면접방이 봉투를 파싱하며 먼저 걸러 `room.error`로 답하므로 `voice.error`로는 나가지 않는다.
+
 아래 경우는 모두 `INVALID_MESSAGE`로 응답한다.
 
 | 경우 | `cause` | `field` |
 | --- | --- | --- |
-| JSON 형식 오류, 잘못된 UTF-8 | `invalid-json` | 빈 문자열 |
-| 같은 필드 이름이 두 번 나오는 객체 | `duplicate-field` | 빈 문자열 |
-| 객체가 아닌 `payload` | `payload-not-object` | `/payload` |
 | 모르는 `type`. 클라이언트가 서버 → 클라이언트 전용 타입(`voice.offer`, `voice.muted`, `voice.error`)을 보낸 경우도 포함한다 | `unknown-type` | `/type` |
 | 필드 타입 오류 | `wrong-field-type` | 그 필드 |
 | 필수 필드 누락. 필드 이름의 대소문자가 다르면 그 필드는 없는 것으로 본다 | `missing-field` | 그 필드 |
@@ -266,14 +259,7 @@ stateDiagram-v2
   "type": "voice.offer",
   "payload": {
     "sdp": "v=0\r\n...",
-    "offerId": 1,
-    "iceServers": [
-      {
-        "urls": ["turns:turn.example.com:443?transport=tcp"],
-        "username": "<만료 시각>:<participantId>",
-        "credential": "<HMAC>"
-      }
-    ]
+    "offerId": 1
   }
 }
 ```
@@ -295,6 +281,25 @@ ICE 후보 수집 끝:
   "payload": { "reason": "INVALID_MESSAGE", "message": "a field has the wrong type; fix the message and send it again", "metadata": { "cause": "wrong-field-type", "field": "/payload/offerId" } }
 }
 ```
+
+## 후속
+
+아래는 설계만 하고 아직 만들지 않은 계약이다. 만들기 전에는 서버가 보내지도 받지도 않는다.
+
+- **면접 전 점검(`voice.probe`, 클라이언트 → 서버, payload 없음):** 클라이언트가 보내면 서버는 점검용 연결의 offer를 보낸다. 성공 여부와 TCP 경로인지는 클라이언트가 연결 상태와 `getStats()`로 판단하고, 점검이 끝나면 `voice.leave`로 점검용 연결을 닫는다.
+- **`voice.offer`의 `iceServers`(TURN 도입 시):** W3C `RTCIceServer` 배열. 각 항목은 `urls`, `username`, `credential`. 첫 offer와 ICE 재시작 offer에만 싣고, TURN을 끈 환경에서는 싣지 않는다. 필드가 없으면 클라이언트는 이전 설정을 그대로 쓰고, 첫 offer에 없으면 TURN 없이 연결한다.
+
+  ```json
+  "iceServers": [
+    {
+      "urls": ["turns:turn.example.com:443?transport=tcp"],
+      "username": "<만료 시각>:<participantId>",
+      "credential": "<HMAC>"
+    }
+  ]
+  ```
+
+- **`voice.error`의 `NETWORK_BLOCKED`:** answer를 받고 10초(초기값) 안에 연결 확인 패킷이 UDP로도 TCP로도 오지 않고, 같은 때 다른 참가자는 정상이면 보낸다(면접 중 사용자 네트워크가 음성 포트를 막은 것으로 추정). 아무도 연결되지 않으면 서버 쪽 포트 문제로 보고 경고 로그를 남긴다.
 
 ## 관련 결정
 
@@ -340,8 +345,7 @@ v1에서 외부에 여는 포트는 세 개(시그널링 443, 음성 UDP 1개, �
 | --- | --- |
 | 네트워크가 잠깐 끊김 | 연결이 '끊김' 상태가 돼도 바로 정리하지 않는다. 대부분 몇 초 안에 저절로 복구된다 |
 | Wi-Fi에서 LTE로 바뀌는 등 경로를 완전히 잃음 | 서버 쪽 연결이 경로에서 30초(초기값) 동안 아무것도 받지 못하면 '실패' 상태가 되고, 서버가 ICE 재시작 offer를 보낸다. 클라이언트가 먼저 알아차리면 `voice.restartIce`로 요청한다. WebSocket도 함께 끊겼다면 다시 붙은 뒤에 보낸다. 트랙과 협상 내용은 그대로 두고 경로만 새로 찾는다. 재시작한 뒤에도 실패하면 횟수 제한 없이 다시 재시작한다 |
-| 사용자 네트워크가 음성 포트를 막음 | answer를 받고 10초(초기값) 안에 연결 확인 패킷이 UDP로도 TCP로도 오지 않고, 같은 때 다른 참가자는 정상이면 `voice.error`로 `NETWORK_BLOCKED`를 보낸다. 아무도 연결되지 않으면 서버 쪽 포트 문제로 보고 경고 로그를 남긴다 |
-| answer가 늦거나 적용에 실패함 | 연결을 닫고 `voice.error`(`CONNECTION_FAILED`)를 보낸다. 클라이언트는 연결을 새로 만들고 `voice.join`을 보낸다 |
+| answer가 늦거나 적용에 실패함 | 연결을 닫고 `voice.error`(`CONNECTION_FAILED`)를 보낸다. 클라이언트는 연결을 새로 만들고 `voice.join`을 보낸다. 나머지 참가자 연결에서는 그 사람의 트랙을 빼기만 하고, 재협상은 그 사람이 다시 `voice.join`할 때 함께 한다 |
 | WebSocket만 끊김 | 30초(초기값) 동안 음성 연결을 유지하고 그동안 울린 answer 타임아웃은 무시한다. 그 안에 다시 붙으면 대기 중인 offer를 같은 SDP, 새 `offerId`로 다시 보내고 다른 참가자의 음소거 상태(`voice.muted`)도 동기화한다. 지나면 퇴장으로 처리한다 |
 | 퇴장 | 연결을 닫고, 나머지 참가자 연결에서 그 사람의 트랙을 빼며 재협상한다 |
 | 서버 재시작 또는 배포 | 서버는 종료할 때 모든 음성 연결을 닫고, 닫힐 때까지 기다린 뒤 음성 포트를 닫는다. 재협상이나 음소거 알림은 보내지 않는다. 모든 연결이 사라진다. 클라이언트는 WebSocket에 다시 접속해 `voice.join`을 보낸다. 배포는 면접이 없는 시간에 한다 |
@@ -374,17 +378,17 @@ CPU는 주로 패킷마다 암호를 풀고 다시 거는 데 쓰인다. TURN으
 OpenTelemetry로 로그, 메트릭, 트레이스를 남긴다.
 
 - **트레이스:** 입장부터 첫 음성 패킷 도착까지(`voice.join`, offer, answer, ICE 연결, DTLS 완료)를 하나의 트레이스로 남기고, 재협상도 매번 남긴다. 패킷 전달은 트레이스하지 않는다.
-- **메트릭:** 경로(UDP, ICE-TCP, TURN)별 활성 연결 수, 연결 성립에 걸린 시간, 협상 실패와 타임아웃 수, 트랙별 패킷 손실률과 지터, 초당 패킷 수
+- **메트릭:** 경로(UDP, ICE-TCP, TURN 도입 시 TURN)별 활성 연결 수, 연결 성립에 걸린 시간, 협상 실패와 타임아웃 수, 트랙별 패킷 손실률과 지터, 초당 패킷 수
 - **로그:** 항상 `roomId`, `participantId`, `offerId`와 트레이스 ID를 남긴다.
 
 ## 테스트
 
 | 종류 | 확인할 것 | 방법 | 통과 기준 |
 | --- | --- | --- | --- |
-| 단위 테스트 | 협상 상태(answer 대기 중 변화 합치기, `offerId`가 다른 answer, answer 타임아웃, answer보다 먼저 온 ICE 후보), 구독 정책, TURN 자격 증명 검증 | Go 테스트 | 협상 상태 머신은 코드 경로마다 한 건씩 검사하고, 같은 코드를 지나는 전이는 직접 확인한다. 만료되거나 위조된 TURN 자격 증명은 거부한다 |
+| 단위 테스트 | 협상 상태(answer 대기 중 변화 합치기, `offerId`가 다른 answer, answer 타임아웃, answer보다 먼저 온 ICE 후보), 구독 정책, TURN 자격 증명 검증(TURN 도입 시) | Go 테스트 | 협상 상태 머신은 코드 경로마다 한 건씩 검사하고, 같은 코드를 지나는 전이는 직접 확인한다. 만료되거나 위조된 TURN 자격 증명은 거부한다 |
 | 통합 테스트 | 동시 입장, 입장과 퇴장 반복, 같은 계정 재입장, WebSocket 재접속 유예, ICE 재시작, 서버 재시작 후 재입장, 음소거 중 전달 중단, 입장 시 음소거 상태 전달, 음량 값 전달 | Pion으로 만든 가짜 클라이언트 4개를 실제 서버에 붙인다 | 협상 오류 없이 모든 참가자가 나머지 참가자의 음성을 받는다. 한 참가자가 보낸 음량 값을 다른 참가자가 같은 값으로 받는다. 입장과 퇴장을 100번 반복해도 SDP의 미디어 항목 수가 처음보다 하나 넘게 늘지 않는다([ADR-0017](../adr/0017-voice-renegotiate-single-connection.md)) |
 | 호환성 테스트 | Chrome, Edge, Safari, Firefox 최신 버전 | 서로 다른 브라우저로 한 방을 채워 통화한다 | 모든 조합에서 입장, 대화, 음소거, 발화 감지, 퇴장이 동작한다 |
-| 장애 주입 테스트 | 패킷 손실, 지연, 지터, 회선 전환, UDP 차단 | tc netem으로 손실 1%, 5%, 10%와 지연 100ms, 지터 30ms를 넣는다. Wi-Fi와 LTE를 오간다. 방화벽으로 UDP를 막은 경우와 443 외의 포트를 모두 막은 경우도 시험한다 | 재입장 없이 대화가 이어진다. 회선 전환은 ICE 재시작으로 복구된다. UDP를 막으면 ICE-TCP로, 443만 열어 두면 TURN으로 연결된다. TURN을 끈 환경에서는 `NETWORK_BLOCKED`를 받는다 |
+| 장애 주입 테스트 | 패킷 손실, 지연, 지터, 회선 전환, UDP 차단 | tc netem으로 손실 1%, 5%, 10%와 지연 100ms, 지터 30ms를 넣는다. Wi-Fi와 LTE를 오간다. 방화벽으로 UDP를 막은 경우와 443 외의 포트를 모두 막은 경우도 시험한다 | 재입장 없이 대화가 이어진다. 회선 전환은 ICE 재시작으로 복구된다. UDP를 막으면 ICE-TCP로 연결된다. 443만 열어 둔 경우는 TURN을 도입한 뒤 TURN으로 연결되고, TURN을 끈 환경에서는 `NETWORK_BLOCKED`를 받는다(둘 다 "후속") |
 | 지연 시간 테스트 | 말소리가 상대에게 들리기까지 걸리는 시간 | 가정용 인터넷과 LTE 같은 실제 사용자 네트워크에서 가짜 클라이언트 두 개를 배포할 지역의 서버에 붙이고, 한쪽이 받은 패킷을 곧바로 되돌려 보내 왕복 시간을 잰다 | 왕복 시간의 절반이 90ms 이내다. 클라이언트 쪽 지연(음성을 20ms 단위로 묶는 시간과 지터 버퍼)은 초기값 60ms로 잡고, 브라우저 통계로 확인해 조정한다 |
 | 부하 테스트 | 서버 한 대의 수용량 | 가짜 클라이언트로 4명 방을 늘려 가며 참가자마다 초당 50개의 Opus 패킷을 보낸다 | CPU 사용률이 70%에 이를 때의 방 수를 수용량으로 기록한다 |
 | 내구성 테스트 | 자원 누수 | 입장과 퇴장을 반복하며 24시간 돌린다 | 끝난 뒤 고루틴 수와 메모리가 시작 수준으로 돌아온다 |

@@ -51,7 +51,7 @@ sequenceDiagram
 
 1. 브라우저는 티켓을 받아 WebSocket을 연다(①②). 티켓 검증은 업그레이드 전에 끝난다(인증/인가 설계 "WebSocket 연결 (티켓)").
 2. 연결이 열리면 `room.join`으로 들어갈 방을 고른다(③). 연결 하나는 방 하나에만 들어가고, `room.join`은 연결마다 한 번만 보낸다.
-3. 메모리에 그 방이 없으면 core에서 시간표와 참가자 목록을 받아 방을 만든다(④). 면접 진행 방은 이때 받은 시간표로 만든다. 방을 만드는 동안 들어온 다른 `room.join`은 기다렸다가 같은 목록으로 처리한다. 방이 이미 있으면 core에 다시 묻지 않는다.
+3. 메모리에 그 방이 없으면 core에서 시간표와 참가자 목록을 받아 방을 만든다(④). 음성·공간·면접 진행 방은 예약을 받은 뒤 만들고, 받지 못하면 만들지 않는다. 면접 진행 방에는 받은 시간표를 넘긴다. 방을 만드는 동안 들어온 다른 `room.join`은 기다렸다가 같은 목록으로 처리한다. 방이 이미 있으면 core에 다시 묻지 않는다.
 4. 목록에 없는 계정이거나 그런 면접이 없으면(`NOT_FOUND`, 형식이 틀린 ID의 `INVALID_ARGUMENT`) 연결을 `4003 FORBIDDEN`으로 닫는다. 대기실 오픈 전이거나 면접이 끝났으면(`FAILED_PRECONDITION`) `4012 ROOM_NOT_OPEN`으로, core가 응답하지 않거나 응답이 계약의 유효성 규칙을 어기면 `1013 Try Again Later`로 닫는다. 상태 코드 대응은 [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절을 따른다.
 5. 들어온 참가자에게 방 참가자 ID를 알리고(⑤), 참가자 목록이 바뀌었으므로 방의 모든 연결에 새 목록을 보낸다(⑥).
 
@@ -151,7 +151,11 @@ stateDiagram-v2
 
 | 경우 | `cause` | `field` |
 | --- | --- | --- |
-| JSON 형식 오류, 잘못된 UTF-8, 같은 필드 이름이 두 번 나오는 객체, 객체가 아닌 `payload`, 필드 타입 오류, 필수 필드 누락(`interviewId` 누락·빈 문자열, `ready` 누락) | 음성 시그널링과 같다 | 음성 시그널링과 같다(`/payload/interviewId`, `/payload/ready` 등) |
+| JSON 형식 오류, 잘못된 UTF-8. 어느 기능의 메시지든 면접방이 봉투를 먼저 파싱하므로 여기서 걸린다 | `invalid-json` | 빈 문자열 |
+| 같은 필드 이름이 두 번 나오는 객체(`payload` 안 포함) | `duplicate-field` | 빈 문자열 |
+| 객체가 아닌 `payload` | `payload-not-object` | `/payload` |
+| `room.*` 메시지의 필드 타입 오류 | `wrong-field-type` | 그 필드 |
+| `room.*` 메시지의 필수 필드 누락(`interviewId` 누락·빈 문자열, `ready` 누락). 필드 이름의 대소문자가 다르면 누락으로 본다 | `missing-field` | `/payload/interviewId`, `/payload/ready` |
 | 접두사를 아는 기능이 없거나, `room.` 뒤의 타입을 모름 | `unknown-type` | `/type` |
 | `room.joined`를 받기 전에 다른 메시지를 보냄 | `not-joined` | 빈 문자열 |
 | 같은 연결에서 `room.join`을 또 보냄 | `already-joined` | 빈 문자열 |
