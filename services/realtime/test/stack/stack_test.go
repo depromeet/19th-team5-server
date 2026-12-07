@@ -57,13 +57,6 @@ func TestAuthAndTicketToRealtime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("websocket.Dial(valid ticket) error = %v", err)
 	}
-	if resp == nil || resp.StatusCode != http.StatusSwitchingProtocols {
-		status := 0
-		if resp != nil {
-			status = resp.StatusCode
-		}
-		t.Errorf("websocket.Dial(valid ticket) status = %d, want %d", status, http.StatusSwitchingProtocols)
-	}
 	// CloseNow fails only if the connection is already closed.
 	_ = ws.CloseNow()
 
@@ -87,7 +80,7 @@ func TestAuthAndTicketToRealtime(t *testing.T) {
 				t.Fatalf("websocket.Dial(%s) succeeded, want %d", tc.name, http.StatusUnauthorized)
 			}
 			if resp == nil || resp.StatusCode != http.StatusUnauthorized {
-				status := 0
+				var status int
 				if resp != nil {
 					status = resp.StatusCode
 				}

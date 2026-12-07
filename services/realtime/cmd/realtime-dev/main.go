@@ -30,25 +30,21 @@ const (
 	// devStartDelay is how long after a room is created its interview
 	// starts, so WAITING can be tried locally.
 	devStartDelay = 30 * time.Second
-	// seatingDuration is a progress rule of realtime, not reservation data.
-	seatingDuration = time.Minute
 )
 
 func main() {
-	httpAddr := flag.String("http", "127.0.0.1:8080", "HTTP listen address")
-	voiceUDPAddr := flag.String("voice_udp", "127.0.0.1:50000", "voice UDP listen address")
-	voiceTCPAddr := flag.String("voice_tcp", "127.0.0.1:50000", "voice TCP listen address")
-	originsFlag := flag.String("origins", "", "comma-separated allowed WebSocket origin patterns")
+	httpAddr := flag.String("http_addr", "127.0.0.1:8080", "HTTP listen address")
+	voiceUDPAddr := flag.String("voice_udp_addr", "127.0.0.1:50000", "voice UDP listen address")
+	voiceTCPAddr := flag.String("voice_tcp_addr", "127.0.0.1:50000", "voice TCP listen address")
+	origins := flag.String("origins", "", "comma-separated allowed WebSocket origin patterns")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	var originPatterns []string
-	if *originsFlag != "" {
-		for p := range strings.SplitSeq(*originsFlag, ",") {
-			if p = strings.TrimSpace(p); p != "" {
-				originPatterns = append(originPatterns, p)
-			}
+	for p := range strings.SplitSeq(*origins, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			originPatterns = append(originPatterns, p)
 		}
 	}
 
@@ -81,9 +77,9 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 			return voiceSrv.NewRoom(send)
 		},
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
-			return space.NewRoom(send, logger)
+			return space.NewRoom(send)
 		},
-		NewInterviewRoom: newInterviewRoom(logger),
+		NewInterviewRoom: newInterviewRoom,
 	})
 
 	mux := http.NewServeMux()
@@ -160,24 +156,15 @@ func (devReservationStore) Reservation(_ context.Context, _ string) (room.Reserv
 
 // newInterviewRoom starts each room's interview with its reserved timetable
 // and counts the reserved interviewees.
-func newInterviewRoom(logger *slog.Logger) room.InterviewRoomFactory {
-	return func(send func(ctx context.Context, participantID string, msg []byte), res room.Reservation) room.InterviewRoom {
-		interviewees := 0
-		for _, m := range res.Members {
-			if m.Role == room.RoleInterviewee {
-				interviewees++
-			}
+func newInterviewRoom(send func(ctx context.Context, participantID string, msg []byte), res room.Reservation) room.InterviewRoom {
+	var interviewees int
+	for _, m := range res.Members {
+		if m.Role == room.RoleInterviewee {
+			interviewees++
 		}
-		return interview.NewRoom(send, interview.Options{
-			Schedule: interview.Schedule{
-				StartTime:       res.Schedule.StartTime,
-				SeatingDuration: seatingDuration,
-				CommonDuration:  res.Schedule.CommonDuration,
-				CustomDuration:  res.Schedule.CustomDuration,
-				FreeDuration:    res.Schedule.FreeDuration,
-			},
-			ExpectedInterviewees: interviewees,
-			Logger:               logger,
-		})
 	}
+	return interview.NewRoom(send, interview.Options{
+		Schedule:             interview.Schedule(res.Schedule),
+		ExpectedInterviewees: interviewees,
+	})
 }

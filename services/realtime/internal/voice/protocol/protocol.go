@@ -163,15 +163,13 @@ func parseSetMuted(payload jsontext.Value) (ClientMessage, error) {
 // unmarshalError describes an error from [json.Unmarshal] without the details
 // of the Go types. pointer is where the unmarshaled value is in the message.
 func unmarshalError(err error, pointer string) *ParseError {
-	var semantic *json.SemanticError
-	switch {
-	case errors.As(err, &semantic):
+	if semantic, ok := errors.AsType[*json.SemanticError](err); ok {
 		return &ParseError{Cause: causeWrongFieldType, Field: pointer + string(semantic.JSONPointer)}
-	case errors.Is(err, jsontext.ErrDuplicateName):
-		return &ParseError{Cause: causeDuplicateField}
-	default:
-		return &ParseError{Cause: causeInvalidJSON}
 	}
+	if errors.Is(err, jsontext.ErrDuplicateName) {
+		return &ParseError{Cause: causeDuplicateField}
+	}
+	return &ParseError{Cause: causeInvalidJSON}
 }
 
 // Marshal encodes msg in an envelope with its type and payload. Maps are

@@ -88,13 +88,10 @@ sequenceDiagram
 | `participantId` | string | 방 참가자 ID |
 | `avatars` | array | 참가자마다 `participantId`, `x`, `z`, `yawRad`, `pose` |
 
-`space.error`의 `INVALID_MESSAGE`는 아래 경우에 보낸다. `metadata`에는 `cause`와 `field`가 있다.
+`space.error`의 `INVALID_MESSAGE`는 아래 경우에 보낸다. `metadata`에는 `cause`와 `field`가 있다. 봉투 단계의 오류(JSON 형식 오류, 잘못된 UTF-8, 같은 필드 이름 중복, 객체가 아닌 `payload`)는 면접방이 봉투를 파싱하며 먼저 걸러 `room.error`로 답하므로 `space.error`로는 나가지 않는다.
 
 | 경우 | `cause` | `field` |
 | --- | --- | --- |
-| JSON 형식 오류, 잘못된 UTF-8 | `invalid-json` | 빈 문자열 |
-| 같은 필드 이름이 두 번 나오는 객체 | `duplicate-field` | 빈 문자열 |
-| 객체가 아닌 `payload` | `payload-not-object` | `/payload` |
 | `space.` 뒤의 타입을 모름. 클라이언트가 서버 → 클라이언트 전용 타입(`space.moved`, `space.state`, `space.error`)을 보낸 경우도 포함한다 | `unknown-type` | `/type` |
 | 필드 타입 오류(문자열 `"NaN"`/`"Infinity"`, `float64` 오버플로 포함) | `wrong-field-type` | 그 필드 |
 | 필수 필드 누락(`x`, `z`, `yawRad` 누락, `pose` 누락·빈 문자열). 필드 이름의 대소문자가 다르면 누락으로 본다 | `missing-field` | `/payload/x`, `/payload/z`, `/payload/yawRad`, `/payload/pose` |

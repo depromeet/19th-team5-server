@@ -292,7 +292,7 @@ func TestVerifyRejects(t *testing.T) {
 					t.Error("Verify() succeeded, want error")
 				}
 				if got := jwks.fetchCount(); got != 1 {
-					t.Errorf("JWKS fetches = %d, want 1", got)
+					t.Errorf("Verify(): JWKS fetches = %d, want 1", got)
 				}
 			})
 		})
@@ -321,7 +321,7 @@ func TestVerifyRefetchesUnknownKIDOncePerMinute(t *testing.T) {
 			t.Error("Verify() with a second unknown kid within a minute succeeded, want error")
 		}
 		if got := jwks.fetchCount(); got != 2 {
-			t.Errorf("JWKS fetches = %d, want 2", got)
+			t.Errorf("Verify(second unknown kid): JWKS fetches = %d, want 2", got)
 		}
 	})
 }
@@ -351,7 +351,7 @@ func TestPeriodicRefreshDropsRemovedKey(t *testing.T) {
 			t.Error("Verify() with a removed key succeeded, want error")
 		}
 		if got := jwks.fetchCount(); got != 3 {
-			t.Errorf("JWKS fetches = %d, want 3", got)
+			t.Errorf("Verify(unknown kid) after the refresh interval: JWKS fetches = %d, want 3", got)
 		}
 	})
 }

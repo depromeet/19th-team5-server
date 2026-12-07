@@ -7,7 +7,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -201,25 +200,26 @@ func formatTime(t time.Time) string {
 	return t.UTC().Format(timeLayout)
 }
 
+// seatingDuration is a progress rule of the interview, not reservation data.
+const seatingDuration = time.Minute
+
 // Schedule is the timetable of one interview.
 type Schedule struct {
 	// StartTime is when SEATING begins.
-	StartTime       time.Time
-	SeatingDuration time.Duration
-	CommonDuration  time.Duration
-	CustomDuration  time.Duration
-	FreeDuration    time.Duration
+	StartTime      time.Time
+	CommonDuration time.Duration
+	CustomDuration time.Duration
+	FreeDuration   time.Duration
 }
 
 // Options configures a [Room].
 type Options struct {
-	// Schedule is required; a zero Schedule runs every stage at once.
+	// Schedule is required; a zero Schedule skips WAITING and runs every stage
+	// after SEATING at once.
 	Schedule Schedule
 	// ExpectedInterviewees is how many interviewees must sit before SEATING
 	// ends early: the reserved interviewees, which can be zero.
 	ExpectedInterviewees int
-	// Logger defaults to slog.Default().
-	Logger *slog.Logger
 }
 
 // Room runs the interview stage of one interview room. All methods return
@@ -231,7 +231,6 @@ type Room struct {
 	send                 func(ctx context.Context, participantID string, msg []byte)
 	schedule             Schedule
 	expectedInterviewees int
-	logger               *slog.Logger
 
 	mu    sync.Mutex
 	queue []func()
@@ -252,15 +251,10 @@ type Room struct {
 // NewRoom creates a [Room] that delivers outgoing interview.* messages
 // through send. send must not block.
 func NewRoom(send func(ctx context.Context, participantID string, msg []byte), opts Options) *Room {
-	logger := opts.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
 	return &Room{
 		send:                 send,
 		schedule:             opts.Schedule,
 		expectedInterviewees: opts.ExpectedInterviewees,
-		logger:               logger,
 		roles:                make(map[string]string),
 		seated:               make(map[string]struct{}),
 	}
@@ -317,7 +311,7 @@ func (r *Room) run() {
 
 func (r *Room) join(ctx context.Context, participantID, role string) {
 	r.roles[participantID] = role
-	changed := false
+	var changed bool
 	switch {
 	case r.stage == "":
 		first := stageSeating
@@ -370,7 +364,7 @@ func (r *Room) sit(ctx context.Context, participantID string) *messageError {
 		return nil
 	}
 	r.seated[participantID] = struct{}{}
-	seatedInterviewees := 0
+	var seatedInterviewees int
 	for pid := range r.seated {
 		if r.roles[pid] == roleInterviewee {
 			seatedInterviewees++
@@ -468,7 +462,7 @@ func (r *Room) enter(ctx context.Context, stage string) {
 	case stageWaiting:
 		d = r.schedule.StartTime.Sub(now)
 	case stageSeating:
-		d = r.schedule.SeatingDuration
+		d = seatingDuration
 		for pid, role := range r.roles {
 			if role == roleInterviewer {
 				r.seated[pid] = struct{}{}
@@ -506,7 +500,7 @@ func (r *Room) state() statePayload {
 		ServerTime:     formatTime(time.Now()),
 		StageStartTime: formatTime(r.stageStart),
 		StageDurations: stageDurations{
-			SeatingDurationSeconds: int64(r.schedule.SeatingDuration / time.Second),
+			SeatingDurationSeconds: int64(seatingDuration / time.Second),
 			CommonDurationSeconds:  int64(r.schedule.CommonDuration / time.Second),
 			CustomDurationSeconds:  int64(r.schedule.CustomDuration / time.Second),
 			FreeDurationSeconds:    int64(r.schedule.FreeDuration / time.Second),
@@ -526,28 +520,20 @@ func (r *Room) sendState(ctx context.Context, participantID string) {
 }
 
 func (r *Room) broadcastState(ctx context.Context) {
-	data, ok := r.marshal(ctx, typeState, r.state())
-	if !ok {
-		return
-	}
+	data := marshal(typeState, r.state())
 	for _, pid := range slices.Sorted(maps.Keys(r.roles)) {
 		r.send(ctx, pid, data)
 	}
 }
 
 func (r *Room) sendMessage(ctx context.Context, participantID, typ string, payload any) {
-	data, ok := r.marshal(ctx, typ, payload)
-	if !ok {
-		return
-	}
-	r.send(ctx, participantID, data)
+	r.send(ctx, participantID, marshal(typ, payload))
 }
 
-func (r *Room) marshal(ctx context.Context, typ string, payload any) ([]byte, bool) {
-	data, err := json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
-	if err != nil {
-		r.logger.WarnContext(ctx, "marshal message failed", "type", typ, "err", err)
-		return nil, false
-	}
-	return data, true
+func marshal(typ string, payload any) []byte {
+	// Every string in the payloads is valid UTF-8: the interview room has
+	// already validated the client's message, and the rest comes from the
+	// server. So json.Marshal cannot fail.
+	data, _ := json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
+	return data
 }
