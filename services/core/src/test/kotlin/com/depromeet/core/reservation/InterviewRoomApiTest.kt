@@ -3,6 +3,7 @@ package com.depromeet.core.reservation
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.reservation.domain.InterviewRoomPolicy
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -227,10 +228,20 @@ class InterviewRoomApiTest {
     fun `날짜를 안 보내면 오늘 한국 날짜다`() {
         val soon = insertRoomStartingIn(Duration.ofHours(2))
 
+        val todayBefore = InterviewRoomPolicy.today(Instant.now())
         val ids = idsOf(list(member, "INTERVIEWEE").andExpect { status { isOk() } })
+        val todayAfter = InterviewRoomPolicy.today(Instant.now())
 
-        val todayKst = InterviewRoomPolicy.today(Instant.now())
-        val soonIsToday = dateOf(Instant.now().plus(Duration.ofHours(2))) == todayKst
+        // 호출 중에 한국 날짜가 바뀌었으면 기대값을 정할 수 없어서 건너뛴다
+        assumeTrue(todayBefore == todayAfter)
+        // 기대 날짜는 저장된 시작 시각으로 계산한다
+        val storedStart =
+            jdbc.queryForObject(
+                "SELECT starts_at FROM interview_room WHERE id = ?",
+                java.time.OffsetDateTime::class.java,
+                soon,
+            )!!
+        val soonIsToday = dateOf(storedStart.toInstant()) == todayBefore
         assertThat(ids.contains(soon)).isEqualTo(soonIsToday)
     }
 

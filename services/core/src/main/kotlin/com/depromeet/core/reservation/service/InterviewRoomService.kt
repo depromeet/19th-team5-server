@@ -64,13 +64,14 @@ class InterviewRoomService(
     ): RoomView {
         memberService.getActive(adminId)
         val now = clock.instant()
-        val opensAt = request.opensAt ?: InterviewRoomPolicy.defaultOpensAt(request.startsAt)
+        val startsAt = InterviewRoomPolicy.toStoredPrecision(request.startsAt)
+        val opensAt = InterviewRoomPolicy.toStoredPrecision(request.opensAt ?: InterviewRoomPolicy.defaultOpensAt(startsAt))
         val valid =
             InterviewRoomPolicy.isValidTitle(request.title) &&
                 InterviewRoomPolicy.isValidSeats(request.intervieweeSeats) &&
                 InterviewRoomPolicy.isValidSeats(request.interviewerSeats) &&
-                InterviewRoomPolicy.isValidStart(request.startsAt, now) &&
-                InterviewRoomPolicy.isValidOpensAt(opensAt, request.startsAt)
+                InterviewRoomPolicy.isValidStart(startsAt, now) &&
+                InterviewRoomPolicy.isValidOpensAt(opensAt, startsAt)
         if (!valid) throw BusinessException(ErrorCode.INVALID_REQUEST)
 
         val room =
@@ -78,7 +79,7 @@ class InterviewRoomService(
                 InterviewRoom(
                     request.title,
                     request.roomType,
-                    request.startsAt,
+                    startsAt,
                     opensAt,
                     request.intervieweeSeats,
                     request.interviewerSeats,

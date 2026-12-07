@@ -61,6 +61,18 @@ class InterviewRoomPolicyTest {
     }
 
     @Test
+    fun `마이크로초 미만만 다르면 DB에서 같은 값이라 공개 시각으로 거절한다`() {
+        val start = kst(12, 3, 20).plusNanos(200)
+        assertThat(InterviewRoomPolicy.isValidOpensAt(start.minusNanos(100), start)).isFalse()
+        assertThat(InterviewRoomPolicy.isValidOpensAt(start.minusNanos(1_000), start)).isTrue()
+    }
+
+    @Test
+    fun `시작이 08시 직후 1마이크로초 미만이면 기본 공개 시각은 전날 08시`() {
+        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 8).plusNanos(500))).isEqualTo(kst(12, 2, 8))
+    }
+
+    @Test
     fun `기본 공개 시각은 시작 날 오전 8시`() {
         assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 20))).isEqualTo(kst(12, 3, 8))
         assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 8, 1))).isEqualTo(kst(12, 3, 8))

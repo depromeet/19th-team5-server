@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /** 방 등록 입력 규칙과 공개 시각·날짜 계산 (docs/design/reservation.md 「입력 규칙」). 받은 값을 고치지 않고 그대로 검사한다 */
 object InterviewRoomPolicy {
@@ -27,14 +28,18 @@ object InterviewRoomPolicy {
         now: Instant,
     ): Boolean = startsAt > now
 
-    /** 보낸 `opensAt`은 시작보다 앞이어야 한다. 지난 시각이면 등록하자마자 공개된다 */
+    /** DB `TIMESTAMPTZ`는 마이크로초까지만 저장한다. 검사와 저장이 같은 값을 보도록 마이크로초 미만은 버린다 */
+    fun toStoredPrecision(instant: Instant): Instant = instant.truncatedTo(ChronoUnit.MICROS)
+
+    /** 보낸 `opensAt`은 시작보다 앞이어야 한다. 지난 시각이면 등록하자마자 공개된다. 저장 정밀도로 맞춘 뒤 비교한다 */
     fun isValidOpensAt(
         opensAt: Instant,
         startsAt: Instant,
-    ): Boolean = opensAt < startsAt
+    ): Boolean = toStoredPrecision(opensAt) < toStoredPrecision(startsAt)
 
     /** 시작 날 한국 시각 08:00. 그 시각이 시작보다 늦거나 같으면(시작이 08:00 이전) 전날 08:00 */
-    fun defaultOpensAt(startsAt: Instant): Instant {
+    fun defaultOpensAt(rawStartsAt: Instant): Instant {
+        val startsAt = toStoredPrecision(rawStartsAt)
         val startDate = startsAt.atZone(ZONE).toLocalDate()
         val sameDay = startDate.atTime(DEFAULT_OPEN_TIME).atZone(ZONE).toInstant()
         return if (sameDay < startsAt) {

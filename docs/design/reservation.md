@@ -143,6 +143,7 @@ SELECT r.*,
        count(*) FILTER (WHERE v.role = 'INTERVIEWER') AS interviewers
 FROM interview_room r
 LEFT JOIN reservation v ON v.room_id = r.id AND v.status <> 'CANCELED'
+  AND EXISTS (SELECT 1 FROM member m WHERE m.id = v.member_id AND m.status <> 'WITHDRAWN')
 WHERE r.starts_at >= :dayStart AND r.starts_at < :dayEnd
   AND r.opens_at <= :now AND r.canceled_at IS NULL
   AND r.starts_at > :now + interval '1 hour'

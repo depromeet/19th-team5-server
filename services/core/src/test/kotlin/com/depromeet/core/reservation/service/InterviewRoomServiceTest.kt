@@ -9,6 +9,7 @@ import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.domain.RoomType
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -184,7 +185,8 @@ class InterviewRoomServiceTest {
 
     @Test
     fun `목록은 고른 역할에 자리가 남은 방만 준다`() {
-        val startsAt = inDays(3)
+        // 같은 한국 날짜 안의 고정 시각. 지금 시각에 따라 다음 날로 넘어가지 않는다
+        val startsAt = dateOf(inDays(3)).atTime(10, 0).atZone(InterviewRoomPolicy.ZONE).toInstant()
         val full = service.create(adminId, request(startsAt, opensAt = Instant.now().minusSeconds(60), intervieweeSeats = 1)).room.id!!
         val open = service.create(adminId, request(startsAt.plusSeconds(60), opensAt = Instant.now().minusSeconds(60))).room.id!!
         reserve(full, memberId, "INTERVIEWEE")
@@ -202,11 +204,15 @@ class InterviewRoomServiceTest {
         service.create(adminId, request(soon, opensAt = Instant.now().minusSeconds(60)))
         val farther = service.create(adminId, request(inDays(5), opensAt = Instant.now().minusSeconds(60))).room.id!!
 
+        val todayBefore = InterviewRoomPolicy.today(Instant.now())
         val today = service.list(memberId, ReservationRole.INTERVIEWER, null).map { it.room.id }
+        val todayAfter = InterviewRoomPolicy.today(Instant.now())
 
+        // 호출 중에 한국 날짜가 바뀌었으면 기대값을 정할 수 없어서 건너뛴다
+        assumeTrue(todayBefore == todayAfter)
         assertThat(today).doesNotContain(farther)
         // 2시간 뒤가 오늘이 아닐 수 있는 시각(자정 직전)에는 비어 있다
-        assertThat(today.size).isEqualTo(if (dateOf(soon) == InterviewRoomPolicy.today(Instant.now())) 1 else 0)
+        assertThat(today.size).isEqualTo(if (dateOf(soon) == todayBefore) 1 else 0)
     }
 
     @Test
