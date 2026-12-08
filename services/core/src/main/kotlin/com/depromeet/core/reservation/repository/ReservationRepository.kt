@@ -3,7 +3,10 @@ package com.depromeet.core.reservation.repository
 import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.Reservation
 import com.depromeet.core.reservation.domain.ReservationStatus
+import com.depromeet.core.reservation.domain.RoomReservationFact
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import java.time.Instant
@@ -111,6 +114,57 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         roomId: Long,
         role: String,
     ): Long
+
+    /**
+     * 이 방에서 내 취소되지 않은 예약을 잠그고 읽는다. 평가표 제출은 이 행에서 줄을 선다 (ADR-0040).
+     * 취소되지 않은 예약은 방마다 하나뿐이다 (`uk_reservation_room_member`).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+        """
+        select v from Reservation v
+        where v.roomId = :roomId and v.memberId = :memberId
+          and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED
+        """,
+    )
+    fun findActiveForUpdate(
+        roomId: Long,
+        memberId: Long,
+    ): Reservation?
+
+    /** 이 방에서 내 취소되지 않은 예약. 잠그지 않고 읽는다 */
+    @Query(
+        """
+        select v from Reservation v
+        where v.roomId = :roomId and v.memberId = :memberId
+          and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED
+        """,
+    )
+    fun findActiveReservation(
+        roomId: Long,
+        memberId: Long,
+    ): Reservation?
+
+    /** 권한 판단에 넘기는 방 참가 사실. 취소된 예약도 상태와 함께 준다 (참가 중인지는 권한 판단이 정한다) */
+    @Query(
+        """
+        select new com.depromeet.core.reservation.domain.RoomReservationFact(v.roomId, v.memberId, v.role, v.status, m.status)
+        from Reservation v, Member m
+        where v.roomId = :roomId and m.id = v.memberId
+        """,
+    )
+    fun findRoomFacts(roomId: Long): List<RoomReservationFact>
+
+    /**
+     * 면접관 보상 지급. 아직 받지 않은 예약만 바뀐다. 1이면 지금 지급한 것이고 0이면 이미 받았다.
+     * 면접권은 `rewarded_at`이 있는 면접관 예약마다 1장으로 계산한다 (ADR-0037).
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Reservation v set v.rewardedAt = :now, v.updatedAt = :now where v.id = :id and v.rewardedAt is null")
+    fun grantReward(
+        id: Long,
+        now: Instant,
+    ): Int
 
     /** 방 목록·상세의 `myReservationId`. 취소되지 않은 예약은 방마다 하나뿐이다 (`uk_reservation_room_member`) */
     @Query(
