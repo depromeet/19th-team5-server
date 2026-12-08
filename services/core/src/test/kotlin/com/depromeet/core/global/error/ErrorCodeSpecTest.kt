@@ -29,6 +29,11 @@ class ErrorCodeSpecTest {
             "NOT_ONBOARDED" to 409,
             // 면접방 (노션 운영자 API 명세 「면접방 취소」, docs/design/reservation.md 「API」)
             "RESERVATION_LOCKED" to 409,
+            // 예약 (노션 예약 API 명세 「에러 코드」, docs/design/reservation.md 「API」)
+            "ROOM_FULL" to 409,
+            "ALREADY_RESERVED" to 409,
+            "NOT_ENOUGH_TICKETS" to 409,
+            "PROFILE_INCOMPLETE" to 409,
             // 개설 요청 (노션 면접방 API 명세 「면접방 개설 요청」, docs/design/reservation.md 「개설 요청」)
             "MEMBER_RESTRICTED" to 403,
             "ROOM_REQUEST_LIMIT_EXCEEDED" to 409,

@@ -117,6 +117,10 @@ class RoutePermissionTest {
                 "DELETE /api/v1/admin/interview-rooms/{roomId}" to "room:cancel",
                 "POST /api/v1/room-requests" to "room-request:create",
                 "GET /api/v1/room-requests/quota" to "room-request:create",
+                "POST /api/v1/reservations" to "reservation:create",
+                "GET /api/v1/reservations" to "reservation:read",
+                "GET /api/v1/reservations/{reservationId}" to "reservation:read",
+                "DELETE /api/v1/reservations/{reservationId}" to "reservation:cancel",
                 "GET /api/v1/admin/room-requests" to "room-request:list",
                 "PATCH /api/v1/admin/room-requests/{requestId}" to "room-request:review",
                 // API 문서(springdoc). local 프로필에서만 켜진다
