@@ -195,9 +195,9 @@ class RoomRequestApiTest {
     @Test
     fun `다음 주 시작 이후의 요청은 이번 주 남은 횟수에 세지 않는다`() {
         // 조회 중에 다음 주 월요일이 되어 요청이 커밋된 경우를 흉내 낸다
-        val nextWeek = RoomRequestPolicy.resetsAt(Instant.now())
-        insertRequest(createdAt = RoomRequestPolicy.weekStart(Instant.now()))
-        insertRequest(createdAt = nextWeek)
+        val now = Instant.now() // 한 값에서 두 경계를 구해야 호출 사이에 월요일 0시가 지나도 두 행이 경계 양쪽에 놓인다
+        insertRequest(createdAt = RoomRequestPolicy.weekStart(now))
+        insertRequest(createdAt = RoomRequestPolicy.resetsAt(now))
 
         quota(member).andExpect {
             status { isOk() }
