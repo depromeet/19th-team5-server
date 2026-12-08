@@ -21,7 +21,10 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @ExceptionHandler(BusinessException::class)
-    fun handleBusiness(e: BusinessException): ProblemDetail = ProblemDetails.of(e.errorCode, e.message ?: e.errorCode.message)
+    fun handleBusiness(e: BusinessException): ProblemDetail =
+        ProblemDetails.of(e.errorCode, e.message ?: e.errorCode.message).apply {
+            e.properties.forEach { (name, value) -> setProperty(name, value) }
+        }
 
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(e: Exception): ProblemDetail {

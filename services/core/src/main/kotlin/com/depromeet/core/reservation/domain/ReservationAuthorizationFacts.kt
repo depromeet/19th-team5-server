@@ -16,16 +16,6 @@ enum class ReservationStatus {
     NO_SHOW,
 }
 
-/** 예약 생성 권한을 판단할 때 예약 도메인이 조회해 전달하는 사실. */
-data class ReservationCreationFacts(
-    val memberId: Long,
-    val memberStatus: MemberStatus,
-    val onboardingCompleted: Boolean,
-    val startsAt: Instant,
-    val role: ReservationRole,
-    val hasInterviewProfile: Boolean,
-)
-
 /** 한 방의 예약 참가 관계와 권한 판단에 필요한 시간 정보. */
 data class RoomAuthorizationFacts(
     val roomId: Long,
