@@ -1,0 +1,131 @@
+# 평가 설계
+
+담당: 노을 | 최종 갱신: 2026-12-09
+
+## 개요
+
+core의 `reservation` 모듈이 면접관의 평가표 제출과 면접관 보상(면접권 1장)을 맡는다. 평가표는 면접관이 면접자 한 명에게 내는 키워드와 한 줄 평이다. 결과 봉투(면접자가 받는 피드백 조회)와 좋아요, 신고는 이 문서의 범위가 아니다.
+
+입력으로 삼은 정책 (원본은 노션 「MOING 정책 문서」와 「피드백 API 명세」): EVL-03, EVL-04, EVL-06, EVL-07, TKT-04, TKT-06. 정책이 정하지 않아 개발에서 정한 값은 정책 문서에 「개발 임시값」으로 표시하고, 이 문서에는 컬럼, 계산 방법, 검사 위치만 적는다.
+
+#43의 세 번째 PR이다. 예약 PR(#90)의 `reservation.rewarded_at`과 권한 규칙 `EVALUATION_SUBMIT`을 그대로 쓴다.
+
+## 목표와 비목표
+
+**목표**
+
+- 면접자마다 평가표 한 장. 제출한 뒤에는 고칠 수 없다
+- 면접관이 맡은 평가표를 모두 낸 순간 면접권 1장을 한 번만 준다. 동시에 두 장을 내도 지급이 빠지거나 두 번 들어가지 않는다
+- 키워드 목록은 서버 코드에 고정하고 조회 API는 두지 않는다 (프론트도 고정 목록을 가진다)
+
+**비목표**
+
+- 결과 봉투 조회. 공개 시점(EVL-14)과 질문 구성(EVL-05)이 정해진 뒤 다음 PR에서 한다
+- 한 줄 평 신고·가리기(EVL-16), 좋아요(EVL-15), 준비 질문(EVL-02)
+- 노쇼 면접자를 평가 대상에서 빼는 일. 입장 확정(`ATTENDED`/`NO_SHOW`)을 core에 알리는 계약이 없어, 지금은 취소되지 않은 예약을 모두 대상으로 본다 (개발 임시값)
+
+## 서버별 역할
+
+- core (Kotlin): 평가표 저장, 제출 현황, 지급
+- realtime (Go): 관여하지 않는다
+
+## 데이터
+
+### `evaluation`, `evaluation_keyword` (Flyway V7)
+
+```sql
+CREATE TABLE evaluation (
+    id                         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    interviewer_reservation_id BIGINT       NOT NULL REFERENCES reservation (id),
+    interviewee_reservation_id BIGINT       NOT NULL REFERENCES reservation (id),
+    comment                    VARCHAR(1000),            -- 100글자, 글자당 코드 포인트 10개까지 (ADR-0025)
+    created_at                 TIMESTAMPTZ  NOT NULL,
+    CONSTRAINT uk_evaluation_pair UNIQUE (interviewer_reservation_id, interviewee_reservation_id),
+    CONSTRAINT ck_evaluation_distinct CHECK (interviewer_reservation_id <> interviewee_reservation_id)
+);
+
+CREATE TABLE evaluation_keyword (
+    evaluation_id BIGINT      NOT NULL REFERENCES evaluation (id) ON DELETE CASCADE,
+    code          VARCHAR(40) NOT NULL,
+    PRIMARY KEY (evaluation_id, code)
+);
+```
+
+- 평가표는 회원이 아니라 **예약** 쌍에 건다. API의 `intervieweeId`도 면접자 예약 ID라서 다른 회원의 회원 ID가 나가지 않는다 (명세)
+- 좋은 점인지 개선점인지는 저장하지 않는다. 키워드 코드 하나가 한 그룹에만 속하므로 코드에서 정해진다
+- 키워드 코드는 DB CHECK로 막지 않는다. 목록이 바뀔 때마다 마이그레이션을 거치지 않으려는 것이고, 값은 코드의 enum이 막는다
+- 탈퇴해도 평가표는 남는다 (ACC-13). 탈퇴한 면접자는 평가 대상과 현황에서 빠진다
+
+### 키워드 (EVL-07)
+
+코드 이름은 개발에서 붙인 값이다(개발 임시값). 프론트와 맞춰야 한다.
+
+| 그룹 | 코드 | 라벨 |
+| --- | --- | --- |
+| 좋았던 점 | `QUESTION_UNDERSTANDING` | 질문 이해 |
+| | `LOGICAL_STRUCTURE` | 논리적 구성 |
+| | `SPECIFIC_EXAMPLE` | 구체적 사례 |
+| | `JOB_KNOWLEDGE` | 직무 지식 |
+| | `KEY_DELIVERY` | 핵심 전달 |
+| | `LISTENING_COMMUNICATION` | 경청·소통 |
+| 개선점 | `QUESTION_INTENT` | 질문 의도 파악 |
+| | `ANSWER_STRUCTURE` | 답변 구조화 |
+| | `EXAMPLE_SPECIFICITY` | 사례 구체화 |
+| | `JOB_KNOWLEDGE_GAP` | 직무 지식 보강 |
+| | `KEY_SUMMARY` | 핵심 요약 |
+| | `SPEAKING_PACE` | 말하기 속도 조절 |
+
+## 제출 시간
+
+- 낼 수 있는 시간: `endsAt <= now <= endsAt + 5분` (`endsAt = startsAt + 30분`). 마감 정각까지는 된다. 권한 규칙 `EVALUATION_SUBMIT`이 이미 이 구간으로 판단한다 ([권한 설계](authz.md))
+- 구간 밖(면접 전, 마감 뒤)은 둘 다 409 `EVALUATION_CLOSED`다. 면접 전에 내려는 요청은 정상 화면에서는 나오지 않아 코드를 따로 두지 않았다 (개발 임시값)
+- 조기 종료(RUN-10)와 30분 타이머 시작 기준(RUN-11)이 정해지면 `endsAt` 계산만 바꾼다
+
+## 흐름
+
+### 제출 `POST /api/v1/interview-rooms/{roomId}/evaluations`
+
+검증 순서. 여러 조건이 겹치면 먼저 나온 하나만 준다.
+
+| 순서 | 상태 | 코드 | 언제 |
+| --- | --- | --- | --- |
+| 0 | 400 | `INVALID_REQUEST` | 필드 없음, 모르는 키워드 코드, 그룹이 다른 키워드, 그룹별 1~3개 벗어남, 중복, 한 줄 평 100자 초과·제어 문자 |
+| 1 | 404 | `NOT_FOUND` | 없는 방 |
+| 2 | 403 | `FORBIDDEN` | 이 방의 면접관 예약자가 아님 (`evaluation:read`) |
+| 3 | 404 | `NOT_FOUND` | 이 방의 면접자 예약이 아니거나 취소됨·탈퇴함 |
+| 4 | 409 | `EVALUATION_CLOSED` | 낼 수 있는 시간이 아님 |
+| 5 | 409 | `ALREADY_EVALUATED` | 같은 면접자에게 이미 냄 |
+
+트랜잭션 안에서 이 순서를 지킨다.
+
+1. 방과 참가 사실로 권한 확인 (2)
+2. **내 면접관 예약 행을 `FOR UPDATE`로 잠근다** ([ADR-0040](../adr/0040-evaluation-lock-interviewer-reservation.md))
+3. 대상 확인 (3), `now`를 잠근 뒤에 읽어 시간 확인 (4), `evaluation:submit` 검사
+4. 이미 냈는지 확인 (5), 평가표와 키워드 INSERT
+5. 맡은 면접자 수(`totalCount`)와 낸 수(`submittedCount`)를 센다. 같으면 `rewarded_at`이 비어 있는 경우에만 지금 시각을 넣고 `ticketGranted = 1`
+
+맡은 평가표는 "그 방의 취소되지 않고 탈퇴하지 않은 면접자 예약 전부"다. 제출 뒤에 면접자가 탈퇴해 총수가 줄면, 그 시점에 이미 다 냈어도 지급은 다음 제출이 있을 때만 일어난다. 그 경우 면접관은 더 낼 평가표가 없어 지급되지 않는다. 이 틈은 면접자 탈퇴가 평가 마감 안에 일어나는 드문 경우라서 지금은 받아들이고, 마감 뒤 지급 정산을 만들 때 함께 다룬다.
+
+### 현황 `GET /api/v1/interview-rooms/{roomId}/evaluations`
+
+이 방의 면접관 예약자만 부른다(`evaluation:read`). 시간 제한은 없다. 마감 시각 `deadline = endsAt + 5분`과 맡은 면접자 목록(예약 ID, 닉네임, 제출 여부)을 예약 ID 순으로 준다.
+
+## API
+
+| 메서드 | URL | 성공 | 권한 |
+| --- | --- | --- | --- |
+| GET | `/api/v1/interview-rooms/{roomId}/evaluations` | 200 | `evaluation:read` |
+| POST | `/api/v1/interview-rooms/{roomId}/evaluations` | 201 | `evaluation:submit` |
+
+에러 코드 `EVALUATION_CLOSED`, `ALREADY_EVALUATED`(둘 다 409)를 더한다. 요청·응답 모양은 노션 「피드백 API 명세」를 따른다.
+
+## 테스트
+
+- API: 정상 제출·지급, 검증 순서, 권한, 시간 경계(고정 시계), 현황 목록
+- 동시성: 같은 면접관이 서로 다른 면접자 평가표를 동시에 내도 지급이 정확히 한 번, 같은 평가표를 동시에 두 번 내도 한 번만 저장
+- 잠금 확인: 예약 행 잠금을 빼면 실패하는 테스트를 하나 둔다
+
+## 관련 결정
+
+- [평가 제출은 내 면접관 예약 행을 잠그고 확인한다](../adr/0040-evaluation-lock-interviewer-reservation.md)
+- [면접권 잔액은 예약 행에서 계산한다](../adr/0037-reservation-derive-ticket-balance-from-reservations.md)
