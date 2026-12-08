@@ -178,6 +178,7 @@ stateDiagram-v2
    - member: status = WITHDRAWN, email·password_hash·nickname·avatar_id·career_level = NULL
    - 그 회원의 refresh_token, refresh_token_family 행 삭제
    - 그 회원의 서류(experience) 행 삭제 ([서류 설계](resume.md) 「등록·수정·삭제와 탈퇴의 순서」)
+   - 그 회원의 개설 요청(room_request) 행 삭제 ([예약 설계](reservation.md) 「개설 요청」). 사유가 자유 입력이라 개인정보가 들어갈 수 있다
 3. core → 브라우저: 204 + 리프레시 쿠키 삭제
 ```
 
@@ -236,7 +237,7 @@ stateDiagram-v2
 - 이메일은 본인의 `GET /api/v1/members/me`에서만 나간다. 다른 참가자에게는 닉네임과 아바타만 보인다 (realtime은 `GetParticipants`로 닉네임만 받는다)
 - 회원 API는 모두 「내 것」만 다룬다. URL에 회원 ID를 받지 않고 액세스 토큰의 `sub`만 쓴다. 남의 회원 ID를 넣어 볼 자리가 없다
 - 비밀번호 변경 API는 현재 비밀번호를 다시 확인한다. 회원 탈퇴는 비밀번호 확인 없이 처리한다
-- 탈퇴하면 이메일, 비밀번호 해시, 프로필, 리프레시 토큰, 서류를 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
+- 탈퇴하면 이메일, 비밀번호 해시, 프로필, 리프레시 토큰, 서류, 개설 요청을 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
 - 로그에는 회원 ID만 남긴다. 이메일, 닉네임, 비밀번호(틀린 것 포함)는 남기지 않는다
 - 닉네임은 유일하지 않아 같은 닉네임으로 다른 사람처럼 보이는 것은 막지 않는다. 허용 목록 방식이라 보이지 않는 문자(U+200B, U+202E, U+3164 등)는 따로 막지 않아도 들어오지 못한다
 - 닉네임에 `<`, `&`가 들어올 수 있다. 프론트는 닉네임을 HTML이 아닌 텍스트로 그린다

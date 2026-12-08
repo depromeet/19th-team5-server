@@ -4,6 +4,7 @@ import com.depromeet.core.global.error.ErrorCode.FORBIDDEN
 import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
 import com.depromeet.core.global.error.ErrorCode.NOT_FOUND
 import com.depromeet.core.global.error.ErrorCode.RESERVATION_LOCKED
+import com.depromeet.core.global.error.ErrorCode.ROOM_REQUEST_ALREADY_OPENED
 import com.depromeet.core.global.openapi.ApiErrorCodes
 import com.depromeet.core.reservation.domain.ReservationRole
 import io.swagger.v3.oas.annotations.Operation
@@ -47,11 +48,11 @@ interface AdminInterviewRoomApi {
     @Operation(
         summary = "면접방 등록",
         description =
-            "응답은 상세와 같다. `Location` 헤더는 없다. 개설 요청 연결(`roomRequestId`)은 아직 받지 않는다(보내도 무시한다). " +
+            "응답은 상세와 같다. `Location` 헤더는 없다. `roomRequestId`를 보내면 그 개설 요청으로 만든 방이 되어 요청이 `OPENED`가 된다. " +
                 "겹치는 시각의 방도 만들 수 있다.",
     )
     @ApiResponse(responseCode = "201", description = "등록 성공. 만든 방을 돌려준다")
-    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN)
+    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN, NOT_FOUND, ROOM_REQUEST_ALREADY_OPENED)
     fun create(
         jwt: Jwt,
         request: CreateInterviewRoomRequest,

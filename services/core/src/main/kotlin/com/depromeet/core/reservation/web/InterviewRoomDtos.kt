@@ -32,6 +32,12 @@ data class CreateInterviewRoomRequest(
         nullable = true,
     )
     val opensAt: Instant?,
+    @field:Schema(
+        description = "개설 요청으로 만드는 방이면 요청 ID. 없는 요청이면 404, 이미 방이 열린 요청이면 409. 성공하면 요청이 `OPENED`가 된다",
+        example = "12",
+        nullable = true,
+    )
+    val roomRequestId: Long? = null,
 )
 
 @Schema(description = "역할 하나의 자리")

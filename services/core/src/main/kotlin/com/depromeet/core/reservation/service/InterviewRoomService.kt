@@ -9,6 +9,7 @@ import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.domain.RoomType
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
+import com.depromeet.core.reservation.repository.RoomRequestRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -25,6 +26,8 @@ data class NewRoom(
     val opensAt: Instant?,
     val intervieweeSeats: Int,
     val interviewerSeats: Int,
+    /** 개설 요청으로 만드는 방이면 그 요청. 방이 만들어지면 요청은 `OPENED`가 된다 */
+    val roomRequestId: Long? = null,
 )
 
 /** 방과 그 방의 지금 상태, 역할별 남은 자리. 회원마다 다른 값(내 예약)은 예약 API가 생길 때 덧붙인다 */
@@ -52,6 +55,7 @@ data class RoomView(
 @Service
 class InterviewRoomService(
     private val repository: InterviewRoomRepository,
+    private val roomRequestRepository: RoomRequestRepository,
     private val memberService: MemberService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
@@ -74,19 +78,31 @@ class InterviewRoomService(
                 InterviewRoomPolicy.isValidOpensAt(opensAt, startsAt)
         if (!valid) throw BusinessException(ErrorCode.INVALID_REQUEST)
 
-        val room =
-            repository.save(
-                InterviewRoom(
-                    request.title,
-                    request.roomType,
-                    startsAt,
-                    opensAt,
-                    request.intervieweeSeats,
-                    request.interviewerSeats,
-                    now,
-                ),
-            )
-        return view(room, emptyMap(), now)
+        return checkNotNull(
+            transaction.execute {
+                // 개설 요청으로 만드는 방이면 요청 행을 잠그고 확인한다. 같은 요청에 방 두 개가 붙지 않는다
+                val roomRequest =
+                    request.roomRequestId?.let {
+                        roomRequestRepository.findByIdForUpdate(it) ?: throw BusinessException(ErrorCode.NOT_FOUND)
+                    }
+                if (roomRequest?.isOpened() == true) throw BusinessException(ErrorCode.ROOM_REQUEST_ALREADY_OPENED)
+
+                val room =
+                    repository.save(
+                        InterviewRoom(
+                            request.title,
+                            request.roomType,
+                            startsAt,
+                            opensAt,
+                            request.intervieweeSeats,
+                            request.interviewerSeats,
+                            now,
+                        ),
+                    )
+                roomRequest?.open(checkNotNull(room.id), now)
+                view(room, emptyMap(), now)
+            },
+        )
     }
 
     /** 방 행을 잠그고 취소한다. 이미 취소된 방은 아무것도 하지 않는다. 시작한 방은 409 */
