@@ -14,7 +14,7 @@ core의 `reservation` 모듈이 면접방, 예약, 면접권, 개설 요청을 �
 | --- | --- | --- |
 | 1 | 면접방 테이블, 운영자 방 등록·취소, 방 목록·상세 | 이 문서 |
 | 2 | 예약·취소, 내 예약, 면접권 (가입 때 2장 포함), 방 취소의 예약 취소·환불 | 다음 |
-| 3 | 개설 요청과 이번 주 남은 횟수, 운영자 요청 목록·검토 | |
+| 3 | 개설 요청과 이번 주 남은 횟수, 운영자 요청 목록·검토 | 「개설 요청」 |
 | 4 | 면접자 서류 열람, 면접자별 준비 질문 | 예약·서류 API가 생긴 뒤 |
 
 ## 목표와 비목표
@@ -32,7 +32,7 @@ core의 `reservation` 모듈이 면접방, 예약, 면접권, 개설 요청을 �
 - 운영자 방 수정. 명세대로 취소하고 새로 등록한다
 - 운영자 화면. API 계약만 둔다
 - 방끼리 시간이 겹치는지 검사. 같은 시각에 방이 여러 개 있을 수 있다. 회원이 겹치는 방을 예약하지 못하게 하는 것은 예약 쪽(RSV-07)이다
-- 개설 요청과 방 연결(`roomRequestId`). 순서 3에서 등록 API에 더한다
+- 개설 요청과 방 연결(`roomRequestId`). 순서 3에서 등록 API에 더했다. 「개설 요청」을 본다
 - 알림 (방 취소 알림 등)
 
 ## 서버별 역할
@@ -236,6 +236,117 @@ ORDER BY r.starts_at, r.id;
 | 상세 | 취소된 방 | 200, `CANCELED` |
 | 취소 | 정상 / 다시 취소 | 204 / 204 |
 | 취소 | 시작 시각 이후 | 409 `RESERVATION_LOCKED` |
+
+## 개설 요청 (순서 3)
+
+회원이 면접방 개설을 요청하면 운영자가 검토한 뒤 방을 등록한다. 요청 즉시 예약 가능한 방이 만들어지지는 않는다. 요청·응답 형식은 노션 「면접방 API 명세」(개설 요청)와 「운영자 API 명세」(요청 목록·검토)를 따른다.
+
+### 데이터 (Flyway V5)
+
+```sql
+CREATE TABLE room_request (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    member_id  BIGINT        NOT NULL REFERENCES member (id),
+    title      VARCHAR(300)  NOT NULL,
+    starts_at  TIMESTAMPTZ   NOT NULL,
+    reason     VARCHAR(1000) NOT NULL,
+    status     VARCHAR(20)   NOT NULL,   -- RECEIVED / IN_REVIEW / OPENED
+    room_id    BIGINT REFERENCES interview_room (id),
+    created_at TIMESTAMPTZ   NOT NULL,
+    updated_at TIMESTAMPTZ   NOT NULL,
+    CONSTRAINT ck_room_request_room CHECK ((status = 'OPENED') = (room_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX uk_room_request_room ON room_request (room_id) WHERE room_id IS NOT NULL;
+CREATE INDEX idx_room_request_member_created ON room_request (member_id, created_at);
+CREATE INDEX idx_room_request_created ON room_request (created_at, id);
+```
+
+- 상태는 `RECEIVED` → `IN_REVIEW` → `OPENED` 한 방향이다. 되돌리는 경로는 없다
+- 방을 만들 때만 `room_id`가 생기고, 이때 상태가 `OPENED`가 된다. 둘이 어긋난 행은 `ck_room_request_room`이 막는다
+- 한 방은 요청 하나에서만 만들어진다(`uk_room_request_room`). 요청을 지우거나 방과 떼는 API는 없다
+- 글자 수 상한은 방 제목과 같은 방식이다. 제목 30자는 300, 사유 100자는 1000 코드 포인트 (ADR-0025)
+
+### 입력 규칙
+
+| 필드 | 규칙 |
+| --- | --- |
+| `title` | 방 제목과 같다. 1~30글자(화면에 보이는 글자), 공백만·제어 문자 불가 |
+| `reason` | 1~100글자. 자유 형식이라 줄바꿈은 허용하고 다른 제어 문자는 막는다 |
+| `startsAt` | 지금보다 뒤, 지금부터 14일 이내, 정각(분·초·나노초 0). 한국은 UTC와 정각이 같아서 UTC 기준으로 검사한다 |
+| `jobCategory` 등 모르는 필드 | 무시한다 |
+
+### 주간 한도
+
+- 한도는 회원당 주 2회다. 주는 한국 시각 월요일 0시에 시작한다
+- 이번 주 접수 수는 `이번 주 월요일 0시 <= created_at < 다음 월요일 0시`인 행 수다. 위쪽 경계가 없으면 조회 도중 다음 주 요청이 섞여 `used`가 한도를 넘어 보일 수 있다. 따로 저장한 카운터가 없어서 행과 어긋나는 일이 없다. 접수에 성공한 요청만 행이 되므로 입력이 틀려 거절된 요청은 세지 않는다
+- 요청의 상태나 처리 결과(`OPENED`)와 상관없이 접수된 행은 모두 센다
+- `resetsAt`은 다음 월요일 0시(한국 시각)다. 연말·월말에도 날짜 계산이 그대로 맞는다
+- 한도 검사는 회원 행을 `FOR UPDATE`로 잠근 뒤 센다. 같은 회원이 동시에 보내도 세 번째 요청이 끼어들지 못한다. 회원 행 잠금은 탈퇴(`lockForWithdrawal`)와도 순서를 맞춘다
+
+### 탈퇴
+
+- 탈퇴 트랜잭션이 그 회원의 요청 행을 모두 지운다 (`DELETE FROM room_request WHERE member_id = ?`). 사유가 100자 자유 입력이라 실명 같은 개인정보가 들어갈 수 있고, 운영자 목록이 원문을 주기 때문이다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
+- 방이 열린 요청도 지운다. 면접방은 요청을 참조하지 않아 방은 그대로 남는다
+- 지우는 순서는 회원 행 `FOR UPDATE`가 먼저다. 접수도 같은 잠금을 먼저 잡으므로 탈퇴가 커밋된 뒤에 들어오는 요청은 없다. 운영자가 방을 등록하는 순간과 겹치면 요청 행 잠금에서 순서가 갈려, 삭제가 먼저면 404 `NOT_FOUND`, 등록이 먼저면 방이 열린 뒤 요청이 지워진다
+- 탈퇴 뒤에도 남기는 요청 이력이나 상태 변경 타임라인은 두지 않는다. 필요해지면 알림 도메인과 함께 정한다
+
+### 접수 흐름
+
+1. 회원 행을 `FOR UPDATE`로 잠근다. 탈퇴한 회원이면 401 `INVALID_TOKEN`
+2. 입력 규칙을 검사한다. 틀리면 400 `INVALID_REQUEST`
+3. 온보딩 전(`nickname IS NULL`)이면 409 `NOT_ONBOARDED`
+4. `RESTRICTED`이면 403 `MEMBER_RESTRICTED`
+5. 이번 주 접수 수가 2 이상이면 409 `ROOM_REQUEST_LIMIT_EXCEEDED`
+6. `RECEIVED`로 저장하고 접수 뒤의 한도를 돌려준다
+
+- 오류 순서는 400 → 온보딩 → 이용 제한 → 한도다. 여러 조건이 겹치면 먼저 나온 오류 하나만 준다
+- 남은 횟수 조회는 온보딩 전·이용 제한 회원도 볼 수 있다. 막는 것은 접수뿐이다
+
+### 검토 시작
+
+1. 요청 행을 `FOR UPDATE`로 잠근다. 없으면 404
+2. `RECEIVED`이면 `IN_REVIEW`로 바꾼다. 이미 `IN_REVIEW`나 `OPENED`이면 바꾸지 않고 현재 상태를 돌려준다(200)
+
+- 본문의 `status`는 `IN_REVIEW`만 받는다. 다른 값과 빠진 값은 400이다. 개설 완료는 이 API가 아니라 방 등록이 정한다
+- 되돌릴 수 없는 `OPENED`를 이 API가 건드리지 않게 하려고 1의 잠금 안에서 상태를 본다
+
+### 방 등록에 요청 연결
+
+`POST /api/v1/admin/interview-rooms`가 `roomRequestId`를 받는다. 방 입력 검사(400)를 먼저 하고, 한 트랜잭션에서 아래를 한다.
+
+1. 요청 행을 `FOR UPDATE`로 잠근다. 없으면 404 `NOT_FOUND`(방은 만들지 않는다)
+2. 이미 `OPENED`이면 409 `ROOM_REQUEST_ALREADY_OPENED`(방은 만들지 않는다)
+3. 방을 저장하고, 요청에 `room_id`를 붙이며 `OPENED`로 바꾼다
+
+- 방과 요청의 변경은 한 트랜잭션이라 둘 중 하나만 남는 일이 없다
+- 같은 요청에 방 등록이 동시에 들어와도 1의 잠금 때문에 하나만 성공하고 나머지는 2에서 409를 받는다. `uk_room_request_room`은 마지막 방어선이다
+- `roomRequestId`가 없으면 기존 흐름 그대로다. 방 `startsAt`과 요청 `startsAt`이 같아야 한다는 검사는 두지 않는다. 운영자가 시각을 조정해서 열 수 있다
+
+### API
+
+| Method | URL | 권한 | 성공 |
+| --- | --- | --- | --- |
+| POST | `/api/v1/room-requests` | `room-request:create` | 201 |
+| GET | `/api/v1/room-requests/quota` | `room-request:create` | 200 |
+| GET | `/api/v1/admin/room-requests` | `room-request:list` | 200 |
+| PATCH | `/api/v1/admin/room-requests/{requestId}` | `room-request:review` | 200 |
+
+- 운영자 목록은 오래된 요청부터 준다(`created_at` 오름차순, 같으면 `id` 순). 검토할 요청을 오래 기다린 순서로 보려는 것이다. 페이지는 나누지 않는다
+- 새 에러 코드: `MEMBER_RESTRICTED`(403), `ROOM_REQUEST_LIMIT_EXCEEDED`(409), `ROOM_REQUEST_ALREADY_OPENED`(409)
+- 목록 응답에 요청자 정보(회원 ID, 닉네임)는 없다. 명세가 정한 필드만 준다
+- 인앱 알림(접수·검토 시작·개설 완료)은 알림 도메인 계약이 정해지면 붙인다. 이번에는 보내지 않는다
+
+### 테스트
+
+| 종류 | 무엇을 | 파일 |
+| --- | --- | --- |
+| 단위 | 제목·사유·시작 규칙, 주 시작·초기화 시각(월요일 0시, 연말) | `reservation/domain/RoomRequestPolicyTest.kt` |
+| API | 접수·한도·검사 순서·목록 순서·검토·방 연결, 동시 요청 | `reservation/RoomRequestApiTest.kt` |
+
+- 한도: 3번째 409, 회원별 따로, 입력 오류는 안 셈, 지난 주는 안 셈, 다음 주 시작 이후는 안 셈, 주 시작 직후는 셈, 동시 6건이면 정확히 2건 성공
+- 오류 순서: 입력 오류가 온보딩보다 먼저, 온보딩이 한도보다 먼저, 이용 제한이 한도보다 먼저
+- 탈퇴: 그 회원의 요청만 지워지고 다른 회원 것은 남음, 운영자 목록에서 사라짐, 열린 요청을 지워도 방은 남음, 지워진 요청을 연결하면 404와 방 미생성
+- 방 연결: 연결하면 `OPENED`와 `room_id`, 없는 요청 404와 방 미생성, 이미 열린 요청 409와 방 미증가, 방 입력 오류 400이면 요청 그대로, 같은 요청 동시 연결 시 방 하나
 
 ## 관련 결정
 

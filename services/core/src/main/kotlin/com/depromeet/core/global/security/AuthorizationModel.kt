@@ -44,6 +44,7 @@ enum class Permission(
     ROOM_CANCEL("room:cancel", AuthorizationRule.ADMIN),
     ROOM_REQUEST_CREATE("room-request:create", AuthorizationRule.MEMBER),
     ROOM_REQUEST_LIST("room-request:list", AuthorizationRule.ADMIN),
+    ROOM_REQUEST_REVIEW("room-request:review", AuthorizationRule.ADMIN),
     RESERVATION_CREATE("reservation:create", AuthorizationRule.RESERVATION_CREATE),
     RESERVATION_READ("reservation:read", AuthorizationRule.SELF),
     RESERVATION_CANCEL("reservation:cancel", AuthorizationRule.RESERVATION_CANCEL),
