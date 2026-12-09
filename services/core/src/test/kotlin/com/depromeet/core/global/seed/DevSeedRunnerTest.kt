@@ -91,4 +91,12 @@ class DevSeedRunnerTest {
             assertThat(2 - used + rewarded).isGreaterThanOrEqualTo(1)
         }
     }
+
+    @Test
+    fun `공개 전 방은 하나뿐이고 나머지는 바로 보인다`() {
+        runner().seed()
+
+        val hidden = jdbc.queryForList("SELECT title FROM interview_room WHERE opens_at > now()", String::class.java)
+        assertThat(hidden).containsExactly("[시험] 공개 전 인성면접")
+    }
 }
