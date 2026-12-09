@@ -22,14 +22,14 @@ import java.time.ZoneId
 /**
  * 로컬 개발용 시험 데이터 (docs/design/dev-seed.md). 프론트가 가입 없이 조회 화면을 확인하려고 만든다.
  *
- * - `local`과 `dev` 프로필에서만 뜬다. 끄려면 `dev.seed.enabled=false`.
- *   비밀번호는 `dev.seed.password` 설정값이다. local은 application.yml에 기본값이 있고, dev는 환경 변수로 받으며 비어 있으면 넣지 않는다.
+ * - `local` 프로필에서만 뜬다. 끄려면 `dev.seed.enabled=false`.
+ *   비밀번호는 `dev.seed.password` 설정값이다. application.yml의 local 블록에 있고, 비어 있으면 넣지 않는다.
  * - 시작할 때마다 시험 계정(`@moing.test`)의 서류·예약·평가·요청과 제목이 `[시험]`으로 시작하는 방을 지우고 다시 만든다.
  *   시각은 지금 기준 상대값이라 며칠 뒤에 켜도 방 상태가 현재와 맞는다. 계정 행은 그대로 둔다. 다만 로컬 서명 키가 켤 때마다 새로 만들어지므로 재시작하면 이전 액세스 토큰은 무효다(다시 로그인).
  * - 엔티티를 거치지 않고 SQL로 넣는다. 정책(예약 마감, 면접권 등)을 건너뛰고 원하는 상태를 바로 만들기 위해서다.
  */
 @Component
-@Profile("local", "dev")
+@Profile("local")
 @ConditionalOnProperty(name = ["dev.seed.enabled"], havingValue = "true", matchIfMissing = true)
 class DevSeedRunner(
     private val jdbc: JdbcTemplate,
@@ -53,14 +53,16 @@ class DevSeedRunner(
         val now = clock.instant()
         clear()
 
-        val admin1 = member("admin1@$EMAIL_DOMAIN", "ADMIN", "운영자1", 1, "OVER_3Y", now)
-        val admin2 = member("admin2@$EMAIL_DOMAIN", "ADMIN", "운영자2", 2, "OVER_3Y", now)
-        val user1 = member("user1@$EMAIL_DOMAIN", "MEMBER", "면접자노을", 1, "UNDER_1Y", now)
-        val user2 = member("user2@$EMAIL_DOMAIN", "MEMBER", "면접관하늘", 2, "Y1_TO_3", now)
-        check(setOf(admin1, admin2, user1, user2).size == 4)
+        val admin1 = member("admin1@$EMAIL_DOMAIN", "ADMIN", "운영1(T)", 1, "OVER_3Y", now)
+        val admin2 = member("admin2@$EMAIL_DOMAIN", "ADMIN", "운영2(T)", 2, "OVER_3Y", now)
+        // 닉네임은 6글자까지라 이름 뒤에 (T)를 붙여 시험 계정임을 드러낸다
+        val user1 = member("user1@$EMAIL_DOMAIN", "MEMBER", "김재현(T)", 1, "UNDER_1Y", now)
+        val user2 = member("user2@$EMAIL_DOMAIN", "MEMBER", "정혜연(T)", 2, "Y1_TO_3", now)
+        val user3 = member("user3@$EMAIL_DOMAIN", "MEMBER", "김호중(T)", 1, "OVER_3Y", now)
+        check(setOf(admin1, admin2, user1, user2, user3).size == 5)
 
-        documents(user1, user2, now)
-        rooms(user1, user2, now)
+        documents(user1, user2, user3, now)
+        rooms(user1, user2, user3, now)
     }
 
     /** 시험 데이터만 지운다. 평가·질문·예약·요청·서류를 참조 순서대로 지우고, 방은 제목으로 찾는다 */
@@ -95,8 +97,11 @@ class DevSeedRunner(
         if (existing.isNotEmpty()) {
             // 이미 있는 계정도 설정한 비밀번호로 맞춘다. 비밀번호 설정을 바꿔도 계정을 지우지 않아도 된다
             jdbc.update(
-                "UPDATE member SET password_hash = ?, updated_at = ? WHERE id = ?",
+                "UPDATE member SET password_hash = ?, nickname = ?, avatar_id = ?, career_level = ?, updated_at = ? WHERE id = ?",
                 passwordEncoder.encode(password),
+                nickname,
+                avatarId,
+                careerLevel,
                 ts(now),
                 existing.first(),
             )
@@ -120,6 +125,7 @@ class DevSeedRunner(
     private fun documents(
         user1: Long,
         user2: Long,
+        user3: Long,
         now: Instant,
     ) {
         experience(user1, "배달 앱 주문 서비스 개발", "백엔드 개발자", "주문·결제 API를 만들고 장애 대응 문서를 정리했습니다.", "2024-03-01", "2025-02-01", now)
@@ -127,13 +133,18 @@ class DevSeedRunner(
         experience(user2, "커머스 플랫폼 운영", "서버 개발자", "트래픽이 몰리는 쿠폰 발급 API의 응답 시간을 800ms에서 120ms로 줄였습니다.", "2022-01-01", "2024-12-01", now)
         experience(user2, "스타트업 초기 멤버", "풀스택 개발자", "MVP부터 정식 출시까지 6개월간 프론트와 서버를 함께 맡았습니다.", "2025-01-01", null, now)
 
+        experience(user3, "결제 시스템 리뉴얼", "테크 리드", "레거시 결제 모듈을 나눠 장애 시간을 월 3시간에서 20분으로 줄였습니다.", "2020-02-01", "2024-06-01", now)
+        experience(user3, "개발자 스터디 운영", "운영자", "주 1회 모의 면접 스터디를 1년간 운영했습니다.", "2024-07-01", null, now)
+
         coverLetter(user1, "저는 문제를 작게 나눠 먼저 동작하는 것을 만든 뒤 고치는 방식으로 일합니다. 해커톤에서 이 방식으로 2주 만에 결과물을 냈습니다.", now)
+        coverLetter(user3, "팀이 같은 방향을 보도록 기준을 글로 남기는 일을 좋아합니다. 면접에서도 근거를 설명하는 연습을 해 왔습니다.", now)
         coverLetter(user2, "서비스가 느려지는 순간을 숫자로 보는 일에 흥미를 느껴 백엔드를 선택했습니다. 병목을 찾아 줄여 본 경험을 이야기하고 싶습니다.", now)
     }
 
     private fun rooms(
         user1: Long,
         user2: Long,
+        user3: Long,
         now: Instant,
     ) {
         val past1 = room("지난주 인성면접", days(-3, 19), 2, 2, now)
@@ -158,6 +169,17 @@ class DevSeedRunner(
         )
         question(p1Interviewer, p1Interviewee, 0, "가장 기억에 남는 협업 경험을 말씀해 주세요.", "협업 방식과 역할을 확인한다", "상황-행동-결과 순서로", now)
         question(p1Interviewer, p1Interviewee, 1, "실패한 경험에서 배운 점은 무엇인가요?", "회고 습관을 확인한다", null, now)
+
+        // 면접관이 둘이라 결과 봉투에 한 줄 평이 두 개 나온다
+        val p1Interviewer2 = reservation(past1, user3, "INTERVIEWER", "ATTENDED", days(-3, 19).plus(Duration.ofMinutes(35)), now)
+        evaluation(
+            p1Interviewer2,
+            p1Interviewee,
+            listOf("LOGICAL_STRUCTURE", "KEY_DELIVERY"),
+            listOf("EXAMPLE_SPECIFICITY", "KEY_SUMMARY"),
+            "차분하게 답변해서 믿음이 갔어요.",
+            now,
+        )
 
         val p2Interviewee = reservation(past2, user2, "INTERVIEWEE", "ATTENDED", null, now)
         val p2Interviewer = reservation(past2, user1, "INTERVIEWER", "ATTENDED", days(-1, 20).plus(Duration.ofMinutes(35)), now)

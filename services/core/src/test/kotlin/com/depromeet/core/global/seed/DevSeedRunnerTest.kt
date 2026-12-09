@@ -38,13 +38,13 @@ class DevSeedRunnerTest {
     private fun count(table: String) = jdbc.queryForObject("SELECT count(*) FROM $table", Int::class.java)!!
 
     @Test
-    fun `운영자 2명과 유저 2명이 들어간다`() {
+    fun `운영자 2명과 회원 3명이 들어간다`() {
         runner().seed()
 
         assertThat(jdbc.queryForList("SELECT email FROM member WHERE role = 'ADMIN' ORDER BY email", String::class.java))
             .containsExactly("admin1@moing.test", "admin2@moing.test")
         assertThat(jdbc.queryForList("SELECT email FROM member WHERE role = 'MEMBER' ORDER BY email", String::class.java))
-            .containsExactly("user1@moing.test", "user2@moing.test")
+            .containsExactly("user1@moing.test", "user2@moing.test", "user3@moing.test")
         val hash = jdbc.queryForObject("SELECT password_hash FROM member WHERE email = 'user1@moing.test'", String::class.java)!!
         assertThat(passwordEncoder.matches(PASSWORD, hash)).isTrue()
     }
