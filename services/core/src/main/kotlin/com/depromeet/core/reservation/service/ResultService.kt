@@ -8,6 +8,7 @@ import com.depromeet.core.global.security.AuthorizationService
 import com.depromeet.core.global.security.Permission
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.reservation.domain.ActivityLevel
 import com.depromeet.core.reservation.domain.EvaluationKeyword
 import com.depromeet.core.reservation.domain.EvaluationPolicy
 import com.depromeet.core.reservation.domain.InterviewRoom
@@ -32,11 +33,12 @@ data class ResultComment(
     val text: String,
 )
 
-/** 면접자가 받는 결과 봉투. 질문 기록과 활동 레벨은 정책이 정해지지 않아 아직 담지 않는다 */
+/** 면접자가 받는 결과 봉투. 질문 기록은 정책이 정해지지 않아 아직 담지 않는다 */
 data class FeedbackResult(
     val room: InterviewRoom,
     val keywords: List<ResultKeyword>,
     val comments: List<ResultComment>,
+    val activityLevel: ActivityLevel,
     val ticketBalance: Int,
 )
 
@@ -52,6 +54,7 @@ class ResultService(
     private val reservationRepository: ReservationRepository,
     private val evaluationRepository: EvaluationRepository,
     private val memberService: MemberService,
+    private val activityService: ActivityService,
     private val authorizationService: AuthorizationService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
@@ -91,6 +94,7 @@ class ResultService(
                         evaluations.withIndex().mapNotNull { (index, evaluation) ->
                             evaluation.comment?.let { ResultComment("면접관 ${index + 1}", it) }
                         },
+                    activityLevel = activityService.of(memberId).level,
                     ticketBalance = reservationRepository.ticketBalance(memberId).toInt(),
                 )
             },

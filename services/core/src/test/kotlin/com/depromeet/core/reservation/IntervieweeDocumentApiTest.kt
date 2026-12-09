@@ -97,14 +97,15 @@ class IntervieweeDocumentApiTest {
     }
 
     @Test
-    fun `응답에 회원 ID와 이메일이 없고 activityLevel도 없다`() {
+    fun `응답에 회원 ID와 이메일이 없고 activityLevel이 있다`() {
         val body =
             mockMvc
                 .get(path(room)) { bearer(interviewerToken) }
                 .andReturn()
                 .response.contentAsString
 
-        assertThat(body).doesNotContain("a@example.com", "b@example.com", "memberId", "activityLevel")
+        assertThat(body).doesNotContain("a@example.com", "b@example.com", "memberId")
+        assertThat(body).contains("\"activityLevel\":{\"current\":1")
     }
 
     @Test

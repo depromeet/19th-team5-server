@@ -18,6 +18,12 @@ interface MyReservationId {
     val id: Long
 }
 
+/** 회원별 면접 횟수 */
+interface MemberInterviewCount {
+    val memberId: Long
+    val count: Long
+}
+
 /** 한 쿼리로 읽은 예약과 그 방. 예약 상태와 방 취소가 같은 시점의 값이다 */
 data class ReservationWithRoom(
     val reservation: Reservation,
@@ -231,4 +237,22 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         roomId: Long,
         now: Instant,
     ): Int
+
+    /**
+     * 활동 레벨의 면접 횟수. [statuses] 상태이고 시작 시각이 [startedBefore] 이하인(끝난) 방의 예약을 회원별로 센다.
+     * 기록이 없는 회원은 결과에 없다.
+     */
+    @Query(
+        """
+        select v.memberId as memberId, count(v) as count
+        from Reservation v, InterviewRoom r
+        where r.id = v.roomId and v.memberId in :memberIds and v.status in :statuses and r.startsAt <= :startedBefore
+        group by v.memberId
+        """,
+    )
+    fun countEndedInterviews(
+        memberIds: Collection<Long>,
+        statuses: Collection<ReservationStatus>,
+        startedBefore: Instant,
+    ): List<MemberInterviewCount>
 }

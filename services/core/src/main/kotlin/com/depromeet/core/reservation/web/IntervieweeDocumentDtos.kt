@@ -28,6 +28,7 @@ data class IntervieweeDocumentResponse(
     val nickname: String,
     @field:Schema(example = "UNDER_1Y", nullable = true)
     val careerLevel: String?,
+    val activityLevel: ActivityLevelResponse,
     val coverLetters: List<DocumentCoverLetterResponse>,
     val experiences: List<DocumentExperienceResponse>,
     @field:Schema(description = "포트폴리오 API가 생기기 전까지 항상 빈 배열이다(개발 임시값)")
@@ -39,6 +40,7 @@ data class IntervieweeDocumentResponse(
                 intervieweeId = documents.reservationId,
                 nickname = documents.nickname,
                 careerLevel = documents.careerLevel?.name,
+                activityLevel = ActivityLevelResponse.from(documents.activityLevel),
                 coverLetters = documents.coverLetters.map { DocumentCoverLetterResponse(it.title, it.content) },
                 experiences =
                     documents.experiences.map {
