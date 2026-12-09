@@ -12,6 +12,7 @@ import com.depromeet.core.reservation.domain.EvaluationPolicy
 import com.depromeet.core.reservation.domain.InterviewQuestion
 import com.depromeet.core.reservation.domain.InterviewQuestionPolicy
 import com.depromeet.core.reservation.domain.InterviewRoom
+import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.RoomAuthorizationFacts
 import com.depromeet.core.reservation.repository.EvaluationRepository
 import com.depromeet.core.reservation.repository.InterviewQuestionRepository
@@ -63,7 +64,9 @@ class InterviewQuestionService(
             transaction.execute {
                 val room = findOpenRoom(roomId)
                 authorizationService.check(Permission.QUESTION_READ, context(memberId, roles, room))
-                val mine = reservationRepository.findActiveReservation(roomId, memberId) ?: throw BusinessException(ErrorCode.FORBIDDEN)
+                val mine =
+                    reservationRepository.findActiveReservation(roomId, memberId)?.takeIf { it.role == ReservationRole.INTERVIEWER }
+                        ?: throw BusinessException(ErrorCode.FORBIDDEN)
                 val mineId = checkNotNull(mine.id)
                 requireTarget(roomId, mineId, intervieweeId)
                 questionRepository.findAllByInterviewerReservationIdAndIntervieweeReservationIdOrderByPosition(mineId, intervieweeId)
@@ -84,7 +87,10 @@ class InterviewQuestionService(
             transaction.execute {
                 val room = findOpenRoom(roomId)
                 authorizationService.check(Permission.QUESTION_WRITE, context(memberId, roles, room))
-                val mine = reservationRepository.findActiveForUpdate(roomId, memberId) ?: throw BusinessException(ErrorCode.FORBIDDEN)
+                // 권한 검사 뒤 잠금 사이에 면접자로 다시 예약했을 수 있으니 잠근 예약의 역할을 다시 본다
+                val mine =
+                    reservationRepository.findActiveForUpdate(roomId, memberId)?.takeIf { it.role == ReservationRole.INTERVIEWER }
+                        ?: throw BusinessException(ErrorCode.FORBIDDEN)
                 val mineId = checkNotNull(mine.id)
                 requireTarget(roomId, mineId, intervieweeId)
 
