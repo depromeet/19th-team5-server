@@ -326,8 +326,22 @@ class ReservationApiTest {
             status { isConflict() }
             jsonPath("$.code") { value("PROFILE_INCOMPLETE") }
             jsonPath("$.requiredOneOf[0]") { value("EXPERIENCE") }
-            jsonPath("$.requiredOneOf.length()") { value(1) }
+            jsonPath("$.requiredOneOf[1]") { value("COVER_LETTER") }
+            jsonPath("$.requiredOneOf.length()") { value(2) }
         }
+    }
+
+    @Test
+    fun `자소서만 있는 회원도 면접자로 예약된다`() {
+        val onlyLetter = signup("letter@example.com")
+        onboard(onlyLetter, nickname = "자소서만")
+        mockMvc
+            .post("/api/v1/members/me/cover-letters") {
+                bearer(onlyLetter)
+                json("""{"title":"지원 동기","content":"자유롭게 쓴 자기소개서"}""")
+            }.andExpect { status { isCreated() } }
+
+        create(onlyLetter, insertRoom(), "INTERVIEWEE").andExpect { status { isCreated() } }
     }
 
     @Test
