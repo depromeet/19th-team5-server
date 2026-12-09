@@ -40,6 +40,7 @@ enum class ErrorCode(
     PROFILE_INCOMPLETE(HttpStatus.CONFLICT, "면접자 예약 전에 경험·자소서·포트폴리오 중 하나를 등록해 주세요."),
     EVALUATION_CLOSED(HttpStatus.CONFLICT, "평가표를 낼 수 있는 시간이 아닙니다."),
     ALREADY_EVALUATED(HttpStatus.CONFLICT, "이미 평가표를 낸 면접자입니다."),
+    RESULT_NOT_READY(HttpStatus.CONFLICT, "아직 결과가 공개되지 않았습니다."),
     ROOM_REQUEST_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "이번 주 면접방 개설 요청 횟수를 모두 썼습니다."),
     ROOM_REQUEST_ALREADY_OPENED(HttpStatus.CONFLICT, "이미 방이 열린 개설 요청입니다."),
 }

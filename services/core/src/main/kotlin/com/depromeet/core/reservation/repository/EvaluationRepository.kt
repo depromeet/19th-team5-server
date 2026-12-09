@@ -18,6 +18,9 @@ interface EvaluationRepository : JpaRepository<Evaluation, Long> {
         intervieweeReservationId: Long,
     ): Boolean
 
+    /** 이 면접자 예약이 받은 평가표를 낸 면접관 예약 ID 순으로. 키워드는 지연 로딩이라 트랜잭션 안에서 읽는다 */
+    fun findAllByIntervieweeReservationIdOrderByInterviewerReservationId(intervieweeReservationId: Long): List<Evaluation>
+
     /**
      * 이 방에서 면접관이 맡은 면접자: 취소되지 않았고 탈퇴하지 않은 면접자 예약 전부 (예약 ID 순).
      * `submitted`는 [interviewerReservationId] 면접관이 이미 평가표를 냈는지. 탈퇴한 면접자는 빠진다 (ACC-13).
