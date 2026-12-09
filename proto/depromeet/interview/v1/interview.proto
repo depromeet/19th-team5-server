@@ -25,14 +25,17 @@ message Interview {
   string name = 1;
   // When seating begins.
   google.protobuf.Timestamp start_time = 2;
-  // How long part 1 (the `COMMON` stage) lasts. Must be positive.
-  google.protobuf.Duration common_duration = 3;
-  // How long part 2 (the `CUSTOM` stage) lasts. Must be positive.
-  google.protobuf.Duration custom_duration = 4;
-  // How long part 3 (the `FREE` stage) lasts. Must be positive.
-  google.protobuf.Duration free_duration = 5;
   // The members reserved for the interview.
   repeated Participant participants = 6;
+  // How long the interview lasts, counted from `start_time`. Must be
+  // positive.
+  google.protobuf.Duration duration = 7;
+
+  // The interview is no longer split into three parts, so the three duration
+  // fields were replaced by `duration`. Their numbers and names must not be
+  // reused.
+  reserved 3, 4, 5;
+  reserved "common_duration", "custom_duration", "free_duration";
 }
 
 // Request message for `InterviewService.GetInterview`.

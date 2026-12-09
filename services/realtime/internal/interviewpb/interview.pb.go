@@ -86,14 +86,11 @@ type Interview struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// When seating begins.
 	StartTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
-	// How long part 1 (the `COMMON` stage) lasts. Must be positive.
-	CommonDuration *durationpb.Duration `protobuf:"bytes,3,opt,name=common_duration,json=commonDuration,proto3" json:"common_duration,omitempty"`
-	// How long part 2 (the `CUSTOM` stage) lasts. Must be positive.
-	CustomDuration *durationpb.Duration `protobuf:"bytes,4,opt,name=custom_duration,json=customDuration,proto3" json:"custom_duration,omitempty"`
-	// How long part 3 (the `FREE` stage) lasts. Must be positive.
-	FreeDuration *durationpb.Duration `protobuf:"bytes,5,opt,name=free_duration,json=freeDuration,proto3" json:"free_duration,omitempty"`
 	// The members reserved for the interview.
-	Participants  []*Participant `protobuf:"bytes,6,rep,name=participants,proto3" json:"participants,omitempty"`
+	Participants []*Participant `protobuf:"bytes,6,rep,name=participants,proto3" json:"participants,omitempty"`
+	// How long the interview lasts, counted from `start_time`. Must be
+	// positive.
+	Duration      *durationpb.Duration `protobuf:"bytes,7,opt,name=duration,proto3" json:"duration,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -142,30 +139,16 @@ func (x *Interview) GetStartTime() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *Interview) GetCommonDuration() *durationpb.Duration {
-	if x != nil {
-		return x.CommonDuration
-	}
-	return nil
-}
-
-func (x *Interview) GetCustomDuration() *durationpb.Duration {
-	if x != nil {
-		return x.CustomDuration
-	}
-	return nil
-}
-
-func (x *Interview) GetFreeDuration() *durationpb.Duration {
-	if x != nil {
-		return x.FreeDuration
-	}
-	return nil
-}
-
 func (x *Interview) GetParticipants() []*Participant {
 	if x != nil {
 		return x.Participants
+	}
+	return nil
+}
+
+func (x *Interview) GetDuration() *durationpb.Duration {
+	if x != nil {
+		return x.Duration
 	}
 	return nil
 }
@@ -295,15 +278,13 @@ var File_depromeet_interview_v1_interview_proto protoreflect.FileDescriptor
 
 const file_depromeet_interview_v1_interview_proto_rawDesc = "" +
 	"\n" +
-	"&depromeet/interview/v1/interview.proto\x12\x16depromeet.interview.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xeb\x02\n" +
+	"&depromeet/interview/v1/interview.proto\x12\x16depromeet.interview.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9d\x02\n" +
 	"\tInterview\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x129\n" +
 	"\n" +
-	"start_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12B\n" +
-	"\x0fcommon_duration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x0ecommonDuration\x12B\n" +
-	"\x0fcustom_duration\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x0ecustomDuration\x12>\n" +
-	"\rfree_duration\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\ffreeDuration\x12G\n" +
-	"\fparticipants\x18\x06 \x03(\v2#.depromeet.interview.v1.ParticipantR\fparticipants\")\n" +
+	"start_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12G\n" +
+	"\fparticipants\x18\x06 \x03(\v2#.depromeet.interview.v1.ParticipantR\fparticipants\x125\n" +
+	"\bduration\x18\a \x01(\v2\x19.google.protobuf.DurationR\bdurationJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x0fcommon_durationR\x0fcustom_durationR\rfree_duration\")\n" +
 	"\x13GetInterviewRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\xe1\x01\n" +
 	"\vParticipant\x12\x1b\n" +
@@ -343,18 +324,16 @@ var file_depromeet_interview_v1_interview_proto_goTypes = []any{
 }
 var file_depromeet_interview_v1_interview_proto_depIdxs = []int32{
 	4, // 0: depromeet.interview.v1.Interview.start_time:type_name -> google.protobuf.Timestamp
-	5, // 1: depromeet.interview.v1.Interview.common_duration:type_name -> google.protobuf.Duration
-	5, // 2: depromeet.interview.v1.Interview.custom_duration:type_name -> google.protobuf.Duration
-	5, // 3: depromeet.interview.v1.Interview.free_duration:type_name -> google.protobuf.Duration
-	3, // 4: depromeet.interview.v1.Interview.participants:type_name -> depromeet.interview.v1.Participant
-	0, // 5: depromeet.interview.v1.Participant.role:type_name -> depromeet.interview.v1.Participant.Role
-	2, // 6: depromeet.interview.v1.InterviewService.GetInterview:input_type -> depromeet.interview.v1.GetInterviewRequest
-	1, // 7: depromeet.interview.v1.InterviewService.GetInterview:output_type -> depromeet.interview.v1.Interview
-	7, // [7:8] is the sub-list for method output_type
-	6, // [6:7] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	3, // 1: depromeet.interview.v1.Interview.participants:type_name -> depromeet.interview.v1.Participant
+	5, // 2: depromeet.interview.v1.Interview.duration:type_name -> google.protobuf.Duration
+	0, // 3: depromeet.interview.v1.Participant.role:type_name -> depromeet.interview.v1.Participant.Role
+	2, // 4: depromeet.interview.v1.InterviewService.GetInterview:input_type -> depromeet.interview.v1.GetInterviewRequest
+	1, // 5: depromeet.interview.v1.InterviewService.GetInterview:output_type -> depromeet.interview.v1.Interview
+	5, // [5:6] is the sub-list for method output_type
+	4, // [4:5] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_depromeet_interview_v1_interview_proto_init() }
