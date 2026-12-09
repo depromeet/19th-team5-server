@@ -10,8 +10,10 @@ import com.depromeet.core.global.security.AuthorizationResource
 import com.depromeet.core.global.security.AuthorizationService
 import com.depromeet.core.global.security.Permission
 import com.depromeet.core.member.domain.CareerLevel
+import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.reservation.service.ReservationService
 import jakarta.validation.Valid
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
@@ -37,6 +39,7 @@ class MemberController(
     private val authService: AuthService,
     private val refreshTokenCookie: RefreshTokenCookie,
     private val authorizationService: AuthorizationService,
+    private val reservationService: ReservationService,
 ) : MemberApi {
     @GetMapping
     override fun me(
@@ -44,7 +47,7 @@ class MemberController(
     ): MemberResponse {
         val memberId = jwt.memberId()
         authorizationService.check(Permission.MEMBER_READ, selfContext(memberId))
-        return MemberResponse.from(memberService.getActive(memberId))
+        return responseOf(memberService.getActive(memberId))
     }
 
     @PostMapping("/onboarding")
@@ -54,7 +57,7 @@ class MemberController(
     ): MemberResponse {
         val memberId = jwt.memberId()
         authorizationService.check(Permission.PROFILE_COMPLETE, selfContext(memberId))
-        return MemberResponse.from(memberService.onboard(memberId, request.nickname!!, request.avatarId!!, request.careerLevel!!))
+        return responseOf(memberService.onboard(memberId, request.nickname!!, request.avatarId!!, request.careerLevel!!))
     }
 
     /**
@@ -71,7 +74,7 @@ class MemberController(
         if (body.isEmpty() || !PROFILE_KEYS.containsAll(body.keys)) throw BusinessException(ErrorCode.INVALID_REQUEST)
         val avatarId = if (AVATAR_ID in body) body[AVATAR_ID] as? Int ?: throw BusinessException(ErrorCode.INVALID_REQUEST) else null
         val careerLevel = if (CAREER_LEVEL in body) careerLevelOf(body[CAREER_LEVEL]) else null
-        return MemberResponse.from(memberService.changeProfile(memberId, avatarId, careerLevel))
+        return responseOf(memberService.changeProfile(memberId, avatarId, careerLevel))
     }
 
     /**
@@ -117,6 +120,8 @@ class MemberController(
         private fun careerLevelOf(value: Any?): CareerLevel =
             CareerLevel.entries.firstOrNull { it.name == value } ?: throw BusinessException(ErrorCode.INVALID_REQUEST)
     }
+
+    private fun responseOf(member: Member) = MemberResponse.from(member, reservationService.ticketBalance(checkNotNull(member.id)))
 
     private fun selfContext(memberId: Long) =
         AuthorizationContext(

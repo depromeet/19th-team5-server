@@ -15,10 +15,15 @@ data class MemberResponse(
     val role: MemberRole,
     val status: MemberStatus,
     val warningCount: Int,
+    /** 지금 가진 면접권. 예약 행에서 계산한다 (ADR-0037) */
+    val ticketBalance: Int,
     val createdAt: Instant,
 ) {
     companion object {
-        fun from(member: Member): MemberResponse =
+        fun from(
+            member: Member,
+            ticketBalance: Int,
+        ): MemberResponse =
             MemberResponse(
                 email = member.email,
                 nickname = member.nickname,
@@ -27,6 +32,7 @@ data class MemberResponse(
                 role = member.role,
                 status = member.status,
                 warningCount = member.warningCount,
+                ticketBalance = ticketBalance,
                 createdAt = member.createdAt,
             )
     }

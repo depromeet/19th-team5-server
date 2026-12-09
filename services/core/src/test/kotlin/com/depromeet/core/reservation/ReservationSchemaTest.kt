@@ -98,6 +98,23 @@ class ReservationSchemaTest {
     }
 
     @Test
+    fun `취소 사유는 MEMBER와 ROOM_CANCELED 두 값뿐이다`() {
+        assertThatThrownBy { reserve("CANCELED", reason = "NO_SHOW") }.isInstanceOf(DataIntegrityViolationException::class.java)
+        assertThatThrownBy { reserve("CANCELED", reason = "") }.isInstanceOf(DataIntegrityViolationException::class.java)
+        assertThatCode {
+            reserve("CANCELED", reason = "MEMBER")
+            reserve("CANCELED", reason = "ROOM_CANCELED")
+        }.doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `보상 시각은 면접관 예약 행에만 들어간다`() {
+        assertThatThrownBy { reserve("RESERVED", role = "INTERVIEWEE", rewarded = true) }
+            .isInstanceOf(DataIntegrityViolationException::class.java)
+        assertThatCode { reserve("RESERVED", role = "INTERVIEWER", rewarded = true) }.doesNotThrowAnyException()
+    }
+
+    @Test
     fun `모르는 역할과 상태는 저장되지 않는다`() {
         assertThatThrownBy { reserve("RESERVED", role = "OBSERVER") }.isInstanceOf(DataIntegrityViolationException::class.java)
         assertThatThrownBy { reserve("WAITING") }.isInstanceOf(DataIntegrityViolationException::class.java)
@@ -134,13 +151,15 @@ class ReservationSchemaTest {
         member: Long = memberId,
         role: String = "INTERVIEWEE",
         reason: String? = if (status == "CANCELED") "ROOM_CANCELED" else null,
+        rewarded: Boolean = false,
     ) = jdbc.update(
-        "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, created_at, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, now(), now())",
+        "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, rewarded_at, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, CASE WHEN ? THEN now() END, now(), now())",
         room,
         member,
         role,
         status,
         reason,
+        rewarded,
     )
 }
