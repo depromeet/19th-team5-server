@@ -78,6 +78,9 @@ func (Participant_Role) EnumDescriptor() ([]byte, []int) {
 }
 
 // An interview's timetable and reserved participants.
+// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+//
+//	(ADR-0030). Ordinarily, this needs `google.api.resource` (AIP-123). --)
 type Interview struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The resource name of the interview. Format: `interviews/{interview}`,
@@ -159,6 +162,9 @@ type GetInterviewRequest struct {
 	// The resource name of the interview. Format: `interviews/{interview}`,
 	// where `{interview}` is a positive integer of 1 to 19 digits, for example
 	// `interviews/31`.
+	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+	//     (ADR-0030). Ordinarily, this needs `google.api.field_behavior`
+	//     (AIP-203) and `google.api.resource_reference` (AIP-131). --)
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -205,6 +211,9 @@ func (x *GetInterviewRequest) GetName() string {
 type Participant struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The member ID, equal to the `sub` claim of the member's WebSocket ticket.
+	// (-- aip.dev/not-precedent: No API defines a member resource name, and the
+	//     value must match the ticket's `sub` claim. Ordinarily, a field that
+	//     refers to another resource holds its resource name (AIP-122). --)
 	MemberId string `protobuf:"bytes,1,opt,name=member_id,json=memberId,proto3" json:"member_id,omitempty"`
 	// The member's nickname shown to the other participants.
 	Nickname string `protobuf:"bytes,2,opt,name=nickname,proto3" json:"nickname,omitempty"`

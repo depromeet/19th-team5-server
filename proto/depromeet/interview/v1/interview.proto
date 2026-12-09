@@ -12,12 +12,25 @@ option java_package = "com.depromeet.core.interview.grpc.v1";
 
 // Serves interviews to the realtime server, which calls it once when it
 // creates an interview room.
+// (-- aip.dev/not-precedent: This is internal server-to-server gRPC with a
+//     single client, so there is no HTTP transcoding and no GAPIC client.
+//     Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127),
+//     every resource needs List (AIP-121), and every error needs `ErrorInfo`
+//     in its details (AIP-193). The realtime server needs only Get and tells
+//     errors apart by status code alone, as mapped in ADR-0030. --)
 service InterviewService {
-  // Gets an interview's timetable and reserved participants.
+  // Gets an interview's timetable and reserved participants. Fails with
+  // `FAILED_PRECONDITION` if the interview was canceled, `NOT_FOUND` if no
+  // interview has the name, and `INVALID_ARGUMENT` if the name is malformed.
+  // (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
+  //     and using them would add the `googleapis` dependency (ADR-0030).
+  //     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
   rpc GetInterview(GetInterviewRequest) returns (Interview);
 }
 
 // An interview's timetable and reserved participants.
+// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+//     (ADR-0030). Ordinarily, this needs `google.api.resource` (AIP-123). --)
 message Interview {
   // The resource name of the interview. Format: `interviews/{interview}`,
   // where `{interview}` is a positive integer of 1 to 19 digits, for example
@@ -43,12 +56,18 @@ message GetInterviewRequest {
   // The resource name of the interview. Format: `interviews/{interview}`,
   // where `{interview}` is a positive integer of 1 to 19 digits, for example
   // `interviews/31`.
+  // (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+  //     (ADR-0030). Ordinarily, this needs `google.api.field_behavior`
+  //     (AIP-203) and `google.api.resource_reference` (AIP-131). --)
   string name = 1;
 }
 
 // A member reserved for an interview.
 message Participant {
   // The member ID, equal to the `sub` claim of the member's WebSocket ticket.
+  // (-- aip.dev/not-precedent: No API defines a member resource name, and the
+  //     value must match the ticket's `sub` claim. Ordinarily, a field that
+  //     refers to another resource holds its resource name (AIP-122). --)
   string member_id = 1;
   // The member's nickname shown to the other participants.
   string nickname = 2;
