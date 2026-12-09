@@ -62,7 +62,7 @@ class IntervieweeDocumentApiTest {
     fun `면접관은 면접자마다 닉네임과 경력과 경험과 자소서를 예약 ID 순으로 본다`() {
         experience(memberId("a@example.com"), "좌석 예약 리디자인", "디자이너", "맡은 일", "2025-03-01", "2025-08-01")
         experience(memberId("a@example.com"), "최근 프로젝트", "개발", "재직 중", "2025-09-01", null)
-        coverLetter(memberId("a@example.com"), "지원 동기", "자유 형식 내용")
+        coverLetter(memberId("a@example.com"), "자유 형식 내용")
 
         mockMvc
             .get(path(room)) { bearer(interviewerToken) }
@@ -77,7 +77,7 @@ class IntervieweeDocumentApiTest {
                 jsonPath("$.items[0].experiences[0].endMonth") { value(null) }
                 jsonPath("$.items[0].experiences[1].startMonth") { value("2025-03") }
                 jsonPath("$.items[0].experiences[1].endMonth") { value("2025-08") }
-                jsonPath("$.items[0].coverLetters[0].title") { value("지원 동기") }
+                jsonPath("$.items[0].coverLetters[0].title") { doesNotExist() }
                 jsonPath("$.items[0].coverLetters[0].content") { value("자유 형식 내용") }
                 jsonPath("$.items[0].portfolios.length()") { value(0) }
                 jsonPath("$.items[1].intervieweeId") { value(interviewee2.toInt()) }
@@ -216,13 +216,11 @@ class IntervieweeDocumentApiTest {
 
     private fun coverLetter(
         memberId: Long,
-        title: String,
         content: String,
     ) {
         jdbc.update(
-            "INSERT INTO cover_letter (member_id, title, content, created_at, updated_at) VALUES (?, ?, ?, now(), now())",
+            "INSERT INTO cover_letter (member_id, content, created_at, updated_at) VALUES (?, ?, now(), now())",
             memberId,
-            title,
             content,
         )
     }

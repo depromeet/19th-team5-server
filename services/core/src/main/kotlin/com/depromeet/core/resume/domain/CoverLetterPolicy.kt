@@ -5,10 +5,7 @@ package com.depromeet.core.resume.domain
  * 개수 제한은 없다.
  */
 object CoverLetterPolicy {
-    const val TITLE_MAX = 50
     const val CONTENT_MAX = 1500
-
-    fun isValidTitle(raw: String): Boolean = ResumeText.isValid(raw, TITLE_MAX, allowNewline = false)
 
     fun isValidContent(raw: String): Boolean = ResumeText.isValid(raw, CONTENT_MAX, allowNewline = true)
 }
