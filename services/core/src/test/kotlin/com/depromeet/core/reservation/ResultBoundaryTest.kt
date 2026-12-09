@@ -8,6 +8,7 @@ import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.repository.EvaluationRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
+import com.depromeet.core.reservation.service.ActivityService
 import com.depromeet.core.reservation.service.ResultService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
@@ -86,6 +87,7 @@ class ResultBoundaryTest {
             reservationRepository,
             evaluationRepository,
             memberService,
+            ActivityService(reservationRepository, clock),
             AuthorizationService(clock),
             clock,
             transactionManager,

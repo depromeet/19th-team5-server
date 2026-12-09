@@ -13,6 +13,7 @@ import com.depromeet.core.member.domain.CareerLevel
 import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.reservation.service.ActivityService
 import com.depromeet.core.reservation.service.ReservationService
 import jakarta.validation.Valid
 import org.springframework.http.HttpHeaders
@@ -40,6 +41,7 @@ class MemberController(
     private val refreshTokenCookie: RefreshTokenCookie,
     private val authorizationService: AuthorizationService,
     private val reservationService: ReservationService,
+    private val activityService: ActivityService,
 ) : MemberApi {
     @GetMapping
     override fun me(
@@ -121,7 +123,12 @@ class MemberController(
             CareerLevel.entries.firstOrNull { it.name == value } ?: throw BusinessException(ErrorCode.INVALID_REQUEST)
     }
 
-    private fun responseOf(member: Member) = MemberResponse.from(member, reservationService.ticketBalance(checkNotNull(member.id)))
+    private fun responseOf(member: Member) =
+        MemberResponse.from(
+            member,
+            reservationService.ticketBalance(checkNotNull(member.id)),
+            activityService.of(checkNotNull(member.id)),
+        )
 
     private fun selfContext(memberId: Long) =
         AuthorizationContext(

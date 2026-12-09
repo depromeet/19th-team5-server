@@ -9,6 +9,7 @@ import com.depromeet.core.global.security.Permission
 import com.depromeet.core.member.domain.CareerLevel
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.reservation.domain.ActivityLevel
 import com.depromeet.core.reservation.domain.EvaluationPolicy
 import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.RoomAuthorizationFacts
@@ -26,6 +27,7 @@ data class IntervieweeDocuments(
     val reservationId: Long,
     val nickname: String,
     val careerLevel: CareerLevel?,
+    val activityLevel: ActivityLevel,
     val coverLetters: List<CoverLetter>,
     val experiences: List<Experience>,
 )
@@ -43,6 +45,7 @@ class IntervieweeDocumentService(
     private val experienceService: ExperienceService,
     private val coverLetterService: CoverLetterService,
     private val memberService: MemberService,
+    private val activityService: ActivityService,
     private val authorizationService: AuthorizationService,
     private val clock: Clock,
 ) {
@@ -63,7 +66,9 @@ class IntervieweeDocumentService(
         )
         if (!EvaluationPolicy.isDocumentsOpenAt(room.startsAt, now)) throw BusinessException(ErrorCode.DOCUMENTS_NOT_OPEN)
 
-        return reservationRepository.findIntervieweeProfiles(checkNotNull(room.id)).map {
+        val profiles = reservationRepository.findIntervieweeProfiles(checkNotNull(room.id))
+        val activities = activityService.ofAll(profiles.map { it.memberId })
+        return profiles.map {
             authorizationService.check(
                 Permission.RESUME_READ,
                 AuthorizationContext(memberId, roles, AuthorizationResource.Resume(it.memberId, facts, it.memberId)),
@@ -73,6 +78,7 @@ class IntervieweeDocumentService(
                 reservationId = it.reservationId,
                 nickname = checkNotNull(it.nickname),
                 careerLevel = it.careerLevel,
+                activityLevel = activities.getValue(it.memberId).level,
                 coverLetters = coverLetterService.findAllOf(it.memberId),
                 experiences = experienceService.findAllOf(it.memberId),
             )

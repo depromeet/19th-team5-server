@@ -16,7 +16,7 @@ interface IntervieweeDocumentApi {
         description =
             "이 방의 면접관 예약자만 부를 수 있다. 면접 시작 1시간 전부터 평가 마감(면접 종료 5분 뒤) 정각까지만 열린다. " +
                 "맡은 면접자(취소되지 않았고 탈퇴하지 않은 면접자 예약)를 예약 ID 순으로 준다. " +
-                "`portfolios`는 항상 빈 배열이고 `activityLevel`은 아직 내려주지 않는다. 면접자 닉네임·경력·경험·자기소개서는 개인정보라 다른 곳에 남기지 않는다",
+                "`portfolios`는 항상 빈 배열이다(개발 임시값). `activityLevel`은 면접 횟수로 계산해 내려준다. 면접자 닉네임·경력·경험·자기소개서는 개인정보라 다른 곳에 남기지 않는다",
     )
     @ApiErrorCodes(FORBIDDEN, NOT_FOUND, DOCUMENTS_NOT_OPEN)
     fun list(
