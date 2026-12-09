@@ -108,6 +108,16 @@ class DevSeedRunnerTest {
         assertThat(count("member")).isZero()
     }
 
+    @Test
+    fun `이미 있는 계정도 바뀐 비밀번호로 맞춘다`() {
+        DevSeedRunner(jdbc, passwordEncoder, clock, transactionTemplate, "1234").seed()
+        runner().seed()
+
+        val hash = jdbc.queryForObject("SELECT password_hash FROM member WHERE email = 'user1@moing.test'", String::class.java)!!
+        assertThat(passwordEncoder.matches(PASSWORD, hash)).isTrue()
+        assertThat(passwordEncoder.matches("1234", hash)).isFalse()
+    }
+
     private companion object {
         const val PASSWORD = "test-password-1"
     }

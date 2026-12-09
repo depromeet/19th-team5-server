@@ -6,7 +6,7 @@
 ## 규칙
 
 - `local`과 `dev` 프로필에서만 켜진다. 운영 프로필에서는 이 빈이 만들어지지 않는다.
-- 비밀번호는 `dev.seed.password` 설정값이다. local은 `application.yml`에 기본값(`abcd1234!`)이 있다. dev는 밖에서 접속되는 서버라 레포에 값을 두지 않고 환경 변수 `DEV_SEED_PASSWORD`로 받으며, 비어 있으면 아무것도 넣지 않는다. 값은 팀이 따로 공유한다.
+- 비밀번호는 `dev.seed.password` 설정값이다. local은 `application.yml`에 기본값(`1234`)이 있다. dev는 밖에서 접속되는 서버라 레포에 값을 두지 않고 환경 변수 `DEV_SEED_PASSWORD`로 받으며, 비어 있으면 아무것도 넣지 않는다. 값은 팀이 따로 공유한다.
 - dev는 서버를 재시작할 때마다 시험 계정의 예약·평가 등이 초기화된다.
 - 끄려면 `dev.seed.enabled=false` (테스트는 `src/test/resources/application.properties`에서 끈다).
 - 시작할 때마다 시험 계정의 서류·예약·평가·질문·개설 요청과, 제목이 `[시험]`으로 시작하는 방을 지우고 다시 만든다.
@@ -16,7 +16,7 @@
 
 ## 계정
 
-비밀번호는 네 계정이 모두 같다. 로컬은 `abcd1234!`이고, dev는 `DEV_SEED_PASSWORD` 값이다.
+비밀번호는 네 계정이 모두 같다. 로컬은 `1234`이고, dev는 `DEV_SEED_PASSWORD` 값이다.
 
 | 이메일 | 역할 | 닉네임 | 쓰임 |
 | --- | --- | --- | --- |

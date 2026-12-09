@@ -92,7 +92,16 @@ class DevSeedRunner(
         now: Instant,
     ): Long {
         val existing = jdbc.queryForList("SELECT id FROM member WHERE email = ?", Long::class.java, email)
-        if (existing.isNotEmpty()) return existing.first()!!
+        if (existing.isNotEmpty()) {
+            // 이미 있는 계정도 설정한 비밀번호로 맞춘다. 비밀번호 설정을 바꿔도 계정을 지우지 않아도 된다
+            jdbc.update(
+                "UPDATE member SET password_hash = ?, updated_at = ? WHERE id = ?",
+                passwordEncoder.encode(password),
+                ts(now),
+                existing.first(),
+            )
+            return existing.first()!!
+        }
         return jdbc.queryForObject(
             "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, career_level, created_at, updated_at) " +
                 "VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?) RETURNING id",
