@@ -1,0 +1,85 @@
+package com.depromeet.core.reservation.service
+
+import com.depromeet.core.global.error.BusinessException
+import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.global.security.AuthorizationContext
+import com.depromeet.core.global.security.AuthorizationResource
+import com.depromeet.core.global.security.AuthorizationService
+import com.depromeet.core.global.security.Permission
+import com.depromeet.core.member.domain.CareerLevel
+import com.depromeet.core.member.domain.MemberRole
+import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.reservation.domain.EvaluationPolicy
+import com.depromeet.core.reservation.domain.InterviewRoom
+import com.depromeet.core.reservation.domain.RoomAuthorizationFacts
+import com.depromeet.core.reservation.repository.InterviewRoomRepository
+import com.depromeet.core.reservation.repository.ReservationRepository
+import com.depromeet.core.resume.domain.CoverLetter
+import com.depromeet.core.resume.domain.Experience
+import com.depromeet.core.resume.service.CoverLetterService
+import com.depromeet.core.resume.service.ExperienceService
+import org.springframework.stereotype.Service
+import java.time.Clock
+
+/** 면접관이 보는 면접자 한 명의 서류. [reservationId]는 면접자 예약 ID라서 회원 ID가 나가지 않는다 */
+data class IntervieweeDocuments(
+    val reservationId: Long,
+    val nickname: String,
+    val careerLevel: CareerLevel?,
+    val coverLetters: List<CoverLetter>,
+    val experiences: List<Experience>,
+)
+
+/**
+ * 면접관의 면접자 서류 열람 (docs/design/evaluation.md 「서류 열람」).
+ *
+ * 검증 순서(명세): 없는 방 404 → 이 방 면접관이 아님 403 → 열람 시간 밖 409 `DOCUMENTS_NOT_OPEN` → 200.
+ * 시간 구간 밖은 권한 규칙 `RESUME_READ`가 403으로 막지만 명세는 409라서 구간을 먼저 보고 바꾼다.
+ */
+@Service
+class IntervieweeDocumentService(
+    private val reservationRepository: ReservationRepository,
+    private val roomRepository: InterviewRoomRepository,
+    private val experienceService: ExperienceService,
+    private val coverLetterService: CoverLetterService,
+    private val memberService: MemberService,
+    private val authorizationService: AuthorizationService,
+    private val clock: Clock,
+) {
+    fun list(
+        memberId: Long,
+        roles: Set<MemberRole>,
+        roomId: Long,
+    ): List<IntervieweeDocuments> {
+        memberService.getActive(memberId)
+        val room = roomRepository.findById(roomId).orElseThrow { BusinessException(ErrorCode.NOT_FOUND) }
+        val facts = factsOf(room)
+        authorizationService.check(Permission.EVALUATION_READ, AuthorizationContext(memberId, roles, AuthorizationResource.Room(facts)))
+        if (!EvaluationPolicy.isDocumentsOpenAt(room.startsAt, clock.instant())) throw BusinessException(ErrorCode.DOCUMENTS_NOT_OPEN)
+
+        return reservationRepository.findIntervieweeProfiles(checkNotNull(room.id)).map {
+            authorizationService.check(
+                Permission.RESUME_READ,
+                AuthorizationContext(memberId, roles, AuthorizationResource.Resume(it.memberId, facts, it.memberId)),
+            )
+            IntervieweeDocuments(
+                reservationId = it.reservationId,
+                nickname = checkNotNull(it.nickname),
+                careerLevel = it.careerLevel,
+                coverLetters = coverLetterService.findAllOf(it.memberId),
+                experiences = experienceService.findAllOf(it.memberId),
+            )
+        }
+    }
+
+    private fun factsOf(room: InterviewRoom): RoomAuthorizationFacts {
+        val id = checkNotNull(room.id)
+        return RoomAuthorizationFacts(
+            roomId = id,
+            reservations = reservationRepository.findRoomFacts(id),
+            startsAt = room.startsAt,
+            interviewEndsAt = EvaluationPolicy.interviewEndsAt(room.startsAt),
+            evaluationDeadline = EvaluationPolicy.deadline(room.startsAt),
+        )
+    }
+}
