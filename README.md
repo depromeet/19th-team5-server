@@ -46,6 +46,10 @@ go test -v -tags=e2e ./test/stack
 - `realtime`만 호스트에서 개발할 때: `docker compose up -d --wait postgres core` 후 `services/realtime`에서 `go run ./cmd/realtime` 실행
 - `core`만 호스트에서 개발할 때: 기존 `services/core`의 `./gradlew bootRun`(`services/core/compose.yaml`)을 그대로 사용
 
+### 시험 데이터
+
+`local` 프로필로 core가 뜨면 시험 계정(운영자 2, 회원 3)과 방·예약·평가 예시 데이터가 자동으로 들어갑니다. 계정과 방 목록은 [docs/design/dev-seed.md](docs/design/dev-seed.md)를 보세요. 끄려면 `dev.seed.enabled=false`입니다.
+
 ### 다중 노트북 시연 (LAN 또는 임시 VM)
 
 외부 기기에서 붙을 때는 바인딩 주소와 외부 IP를 환경 변수로 넘깁니다. 프론트엔드는 각 테스트 노트북에서 `http://localhost:3000`으로 실행하고 `/api`를 `http://<백엔드IP>:8080`으로 프록시합니다(자세한 전제와 방화벽 조건은 [docs/design/infra.md](docs/design/infra.md)).
