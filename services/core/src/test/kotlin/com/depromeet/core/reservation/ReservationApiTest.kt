@@ -150,6 +150,28 @@ class ReservationApiTest {
     }
 
     @Test
+    fun `잔액이 0장인 회원도 면접관으로는 예약되고 잔액은 0장 그대로다`() {
+        val room1 = insertRoom(startsAt = daysLater(3))
+        val room2 = insertRoom(startsAt = daysLater(4))
+        val room3 = insertRoom(startsAt = daysLater(5))
+        reserve(ready, room1, "INTERVIEWEE")
+        reserve(ready, room2, "INTERVIEWEE")
+        assertThat(balance(ready)).isZero()
+        create(ready, room3, "INTERVIEWEE").andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("NOT_ENOUGH_TICKETS") }
+        }
+
+        val room4 = insertRoom(startsAt = daysLater(6))
+        create(ready, room4, "INTERVIEWER").andExpect {
+            status { isCreated() }
+            jsonPath("$.role") { value("INTERVIEWER") }
+        }
+
+        assertThat(balance(ready)).isZero()
+    }
+
+    @Test
     fun `가입한 회원의 면접권은 2장이다`() {
         assertThat(balance(ready)).isEqualTo(2)
     }

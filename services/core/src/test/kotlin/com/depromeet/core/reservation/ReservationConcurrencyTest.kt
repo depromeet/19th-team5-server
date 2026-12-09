@@ -5,9 +5,14 @@ import com.depromeet.core.auth.AuthService
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.repository.MemberRepository
+import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.RoomStatus
+import com.depromeet.core.reservation.repository.InterviewRoomRepository
+import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.service.InterviewRoomService
 import com.depromeet.core.reservation.service.ReservationService
+import com.depromeet.core.resume.service.ExperienceService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -19,8 +24,11 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.sql.SQLException
 import java.sql.Timestamp
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -42,6 +50,14 @@ class ReservationConcurrencyTest {
     @Autowired lateinit var authService: AuthService
 
     @Autowired lateinit var memberRepository: MemberRepository
+
+    @Autowired lateinit var reservationRepository: ReservationRepository
+
+    @Autowired lateinit var roomRepository: InterviewRoomRepository
+
+    @Autowired lateinit var memberService: MemberService
+
+    @Autowired lateinit var experienceService: ExperienceService
 
     @Autowired lateinit var transactionManager: PlatformTransactionManager
 
@@ -316,31 +332,53 @@ class ReservationConcurrencyTest {
     }
 
     @Test
-    fun `예약 서비스는 잠금을 잡은 뒤의 시각으로 마감을 판단한다 - 방이 취소되지 않아도 마감 뒤에 깨어나면 409`() {
-        // 잠금 대기 중에 시작 시각이 1시간 안으로 들어온 방(시작을 당겨 커밋)을 읽고 거절하는지 본다
+    fun `예약 서비스는 잠금을 잡은 뒤의 시각으로 마감을 판단한다 - 대기 중에 마감 시각이 지나면 409`() {
+        // 방 시작은 그대로 두고 시계만 움직인다. 잠금 앞에서 시각을 읽는 구현은 예약을 허용하고, 잠금 뒤에 읽는 구현만 거절한다
+        val startsAt = Instant.now().plus(Duration.ofMinutes(90))
+        val clock = SettableClock(startsAt.minus(Duration.ofMinutes(80)))
+        val clocked =
+            ReservationService(
+                reservationRepository,
+                roomRepository,
+                memberRepository,
+                memberService,
+                experienceService,
+                clock,
+                transactionManager,
+            )
         val member = insertMember()
-        val room = insertRoom()
+        val room = insertRoom(startsAt = startsAt)
         val pool = Executors.newSingleThreadExecutor()
         try {
             dataSource.connection.use { conn ->
                 conn.autoCommit = false
                 conn.createStatement().use { it.execute("SELECT id FROM interview_room WHERE id = $room FOR UPDATE") }
-                val future = pool.submit(Callable { runCatching { service.create(member, room, ReservationRole.INTERVIEWER) } })
+                val future = pool.submit(Callable { runCatching { clocked.create(member, room, ReservationRole.INTERVIEWER) } })
                 awaitLockWaiter()
-                conn.createStatement().use {
-                    it.executeUpdate(
-                        "UPDATE interview_room SET starts_at = now() + interval '30 minutes' WHERE id = $room",
-                    )
-                }
+                assertThat(future.isDone).describedAs("예약이 방 행 잠금에서 기다려야 한다").isFalse()
+                // 요청이 기다리는 동안 마감 시각(시작 1시간 전 정각)이 됐다
+                clock.now = startsAt.minus(RoomStatus.LOCK_BEFORE_START)
                 conn.commit()
                 assertThat(codeOf(future.get(10, TimeUnit.SECONDS))).isEqualTo(ErrorCode.RESERVATION_LOCKED)
             }
         } finally {
             pool.shutdownNow()
         }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reservation", Int::class.java)).isZero()
     }
 
     // ---- 도우미 ----
+
+    /** 테스트가 중간에 시각을 옮길 수 있는 시계 */
+    private class SettableClock(
+        @Volatile var now: Instant,
+    ) : Clock() {
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = this
+
+        override fun instant(): Instant = now
+    }
 
     /** 스레드를 모두 세워 놓고 한꺼번에 풀어 요청을 겹친다. 결과는 [tasks] 순서와 같다 */
     private fun <T> race(tasks: List<() -> T>): List<Result<T>> {

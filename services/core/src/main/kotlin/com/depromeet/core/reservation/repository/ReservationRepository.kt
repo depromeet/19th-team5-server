@@ -1,5 +1,6 @@
 package com.depromeet.core.reservation.repository
 
+import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.Reservation
 import com.depromeet.core.reservation.domain.ReservationStatus
 import org.springframework.data.jpa.repository.JpaRepository
@@ -13,6 +14,12 @@ interface MyReservationId {
     val id: Long
 }
 
+/** 한 쿼리로 읽은 예약과 그 방. 예약 상태와 방 취소가 같은 시점의 값이다 */
+data class ReservationWithRoom(
+    val reservation: Reservation,
+    val room: InterviewRoom,
+)
+
 interface ReservationRepository : JpaRepository<Reservation, Long> {
     /** 남의 예약과 없는 예약을 구분하지 않으려고 주인 조건을 함께 건다 */
     fun findByIdAndMemberId(
@@ -20,10 +27,34 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         memberId: Long,
     ): Reservation?
 
-    fun findAllByMemberIdAndStatusIn(
+    /**
+     * 내 예약과 그 방을 한 쿼리로 읽는다. 예약과 방을 따로 읽으면 READ COMMITTED에서 그 사이 운영자의 방 취소가 커밋돼
+     * `RESERVED`인 예약에 `CANCELED` 방이 붙을 수 있다. 정렬은 호출하는 쪽이 한다.
+     */
+    @Query(
+        """
+        select new com.depromeet.core.reservation.repository.ReservationWithRoom(v, r)
+        from Reservation v, InterviewRoom r
+        where r.id = v.roomId and v.memberId = :memberId and v.status in :statuses
+        """,
+    )
+    fun findAllWithRoom(
         memberId: Long,
         statuses: Collection<ReservationStatus>,
-    ): List<Reservation>
+    ): List<ReservationWithRoom>
+
+    /** 남의 예약과 없는 예약을 구분하지 않으려고 주인 조건을 함께 건다. 예약과 방을 한 쿼리로 읽는다 */
+    @Query(
+        """
+        select new com.depromeet.core.reservation.repository.ReservationWithRoom(v, r)
+        from Reservation v, InterviewRoom r
+        where r.id = v.roomId and v.id = :id and v.memberId = :memberId
+        """,
+    )
+    fun findWithRoom(
+        id: Long,
+        memberId: Long,
+    ): ReservationWithRoom?
 
     /**
      * 면접권 잔액 (ADR-0037). 가입한 모든 회원이 2장에서 시작하고, 취소되지 않은 면접자 예약마다 1장을 쓰고,

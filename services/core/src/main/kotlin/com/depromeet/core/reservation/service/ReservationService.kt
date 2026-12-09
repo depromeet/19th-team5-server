@@ -99,12 +99,9 @@ class ReservationService(
     ): List<ReservationDetail> {
         memberService.getActive(memberId)
         val now = clock.instant()
-        val reservations =
-            reservationRepository.findAllByMemberIdAndStatusIn(memberId, status?.let { listOf(it) } ?: ReservationStatus.entries)
-        if (reservations.isEmpty()) return emptyList()
-        val rooms = roomRepository.findAllById(reservations.map { it.roomId }.toSet()).associateBy { checkNotNull(it.id) }
-        return reservations
-            .map { ReservationDetail(it, rooms.getValue(it.roomId), rooms.getValue(it.roomId).status(now)) }
+        return reservationRepository
+            .findAllWithRoom(memberId, status?.let { listOf(it) } ?: ReservationStatus.entries)
+            .map { ReservationDetail(it.reservation, it.room, it.room.status(now)) }
             .sortedWith(compareBy({ it.room.startsAt }, { it.reservation.id }))
     }
 
@@ -115,9 +112,8 @@ class ReservationService(
     ): ReservationDetail {
         memberService.getActive(memberId)
         val now = clock.instant()
-        val reservation = reservationRepository.findByIdAndMemberId(reservationId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
-        val room = roomRepository.findById(reservation.roomId).orElseThrow { BusinessException(ErrorCode.NOT_FOUND) }
-        return ReservationDetail(reservation, room, room.status(now))
+        val found = reservationRepository.findWithRoom(reservationId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
+        return ReservationDetail(found.reservation, found.room, found.room.status(now))
     }
 
     /**
