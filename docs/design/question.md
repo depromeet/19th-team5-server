@@ -22,7 +22,7 @@ core의 `reservation` 모듈이 면접관의 면접자별 준비 질문 조회·
 
 - 두 탭이 같은 목록을 고칠 때의 충돌 감지. 나중에 도착한 저장이 이긴다
 - 질문 개수 제한. 정책이 정하지 않았다
-- 결과 봉투의 `questions` 채우기와 내 질문 보관함. 이 데이터를 읽는 다음 PR에서 한다
+- 결과 봉투의 `questions` 채우기. 면접자에게 질문 의도와 모범 답변 방향까지 보여 줄지 기획이 정한 뒤에 한다
 
 ## 서버별 역할
 
@@ -69,14 +69,36 @@ core의 `reservation` 모듈이 면접관의 면접자별 준비 질문 조회·
 | --- | --- | --- | --- |
 | GET | `/api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions` | `question:read` | 내가 이 면접자를 위해 저장한 질문 |
 | PUT | `/api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions` | `question:write` | 질문 목록 전체 저장 |
+| GET | `/api/v1/members/me/questions?months=3` | `question:archive` | 내 질문 보관함 |
 
 `intervieweeId`는 면접자 서류 목록이 주는 면접자 예약 ID다. 요청과 응답은 `{ "items": [{ "question", "intent", "answerGuide" }] }`로 같다. 오류는 400 `INVALID_REQUEST`, 403 `FORBIDDEN`, 404 `NOT_FOUND`다. 명세는 노션 「면접방 API 명세」를 따른다.
+
+## 내 질문 보관함
+
+마이페이지 「내 질문 보관함」(피그마 M-04)이 읽는다. 내가 면접관으로 쓴 질문을 방·면접자별로 묶어 최근 방부터 준다. 디자인이 확정 전이라 직군은 뺐다.
+
+`GET /api/v1/members/me/questions?months=3`
+
+```json
+{ "groups": [ { "roomId": 12, "startsAt": "2026-11-16T10:00:00Z", "intervieweeLabel": "면접자 A",
+    "questions": [ { "question": "...", "intent": "...", "answerGuide": "..." } ] } ] }
+```
+
+- `months`는 1~12이고 기본 3이다. 범위를 벗어나면 400 `INVALID_REQUEST`다. 방 시작이 지금(한국 시간 기준 달 계산)에서 `months`개월 전 이후인 방만 보인다. 앞으로 열릴 방에서 미리 쓴 질문도 보인다
+- 정렬: 방 시작이 늦은 순, 같은 방에서는 면접자 순서, 그 안에서는 화면 순서(`position`)다
+- 질문이 1개 이상인 면접자만 묶음이 된다. 「N장」은 `questions` 길이다
+- 면접자는 닉네임이나 회원 정보 없이 `면접자 A`, `면접자 B`로 부른다. 순번은 이 방의 면접자 예약(취소·탈퇴 제외)을 예약 ID 순으로 센 것이라 평가표 대상 순서와 같다. 면접자가 취소하거나 탈퇴하면 남은 사람의 순번이 당겨진다
+- 빠지는 질문: 취소된 방, 내가 취소한 예약, 취소·탈퇴한 면접자에게 쓴 질문. 질문 쓰기 API가 그 대상을 404로 막는 것과 같은 기준이다
+- 권한은 `question:archive`(`MEMBER`)다. 본인이 쓴 질문만 읽으므로 라우트에서 역할만 본다. 탈퇴한 회원의 토큰은 401이다
+- 질문 개수 제한은 없다. 디자인에는 「최대 3개」와 「0 / 3」이 있지만 기획 확정 전이라 서버가 막지 않는다
+- 다음 면접 카드(D-day, 「질문 카드 만들기」)는 이 API에 넣지 않는다. 내 예약 목록(`GET /reservations`)으로 구성한다
 
 ## 테스트
 
 - `InterviewQuestionApiTest`: 저장·조회·순서, 같은 내용 재전송, 목록 줄이기와 비우기, 면접관별·면접자별 분리, 글자 규칙 경계(200/201, 500/501, 줄바꿈, 제어 문자, null 원소), 한 항목이라도 어기면 기존 목록 유지, 403·404 모든 경우, 이미 끝난 방
 - `InterviewQuestionConcurrencyTest`: 같은 면접관의 동시 저장 8개가 한 벌만 남기고 `position`에 빈틈이 없다
-- `AuthorizationServiceTest`, `RoutePermissionTest`: `question:read`, `question:write`
+- `QuestionArchiveApiTest`: 방·면접자별 묶음과 정렬, 라벨, 개인정보 미노출, 기간 경계(3개월·5개월)와 범위 오류, 미리 쓴 질문, 다른 면접관 분리, 면접자만 한 회원, 취소·탈퇴 제외와 라벨 당김, 401
+- `AuthorizationServiceTest`, `RoutePermissionTest`: `question:read`, `question:write`, `question:archive`
 
 ## 관련 결정
 
