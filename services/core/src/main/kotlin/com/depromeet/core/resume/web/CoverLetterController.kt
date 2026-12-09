@@ -52,10 +52,10 @@ class CoverLetterController(
     ): CoverLetterResponse {
         val memberId = jwt.memberId()
         authorizationService.check(Permission.RESUME_WRITE, ownContext(memberId))
-        return CoverLetterResponse.from(coverLetterService.create(memberId, request.title!!, request.content!!))
+        return CoverLetterResponse.from(coverLetterService.create(memberId, request.content!!))
     }
 
-    /** 보낸 필드만 바꾼다. 모르는 키, null, 문자열이 아닌 값, 빈 본문은 400 */
+    /** `content`만 바꾼다. 모르는 키, null, 문자열이 아닌 값, 빈 본문은 400 */
     @PatchMapping("/{coverLetterId}", consumes = [MERGE_PATCH_JSON, MediaType.APPLICATION_JSON_VALUE])
     override fun change(
         @AuthenticationPrincipal jwt: Jwt,
@@ -65,9 +65,8 @@ class CoverLetterController(
         val memberId = jwt.memberId()
         authorizationService.check(Permission.RESUME_WRITE, ownContext(memberId))
         if (!KEYS.containsAll(body.keys)) throw BusinessException(ErrorCode.INVALID_REQUEST)
-        return CoverLetterResponse.from(
-            coverLetterService.update(memberId, coverLetterId, body.textOrNull(TITLE), body.textOrNull(CONTENT)),
-        )
+        val content = body.textOrNull(CONTENT) ?: throw BusinessException(ErrorCode.INVALID_REQUEST)
+        return CoverLetterResponse.from(coverLetterService.update(memberId, coverLetterId, content))
     }
 
     @DeleteMapping("/{coverLetterId}")
@@ -84,9 +83,8 @@ class CoverLetterController(
     private fun ownContext(memberId: Long) = AuthorizationContext(subjectId = memberId, resource = AuthorizationResource.Owned(memberId))
 
     private companion object {
-        const val TITLE = "title"
         const val CONTENT = "content"
-        val KEYS = setOf(TITLE, CONTENT)
+        val KEYS = setOf(CONTENT)
 
         /** 키가 없으면 null(바꾸지 않음). 키가 있으면 문자열이어야 한다 */
         fun Map<String, Any?>.textOrNull(key: String): String? =
