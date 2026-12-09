@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 
-/** V3 제약을 DB에 직접 넣어 확인한다. 설계: docs/design/resume.md 「테스트 · 스키마」 */
+/** V3·V8 제약을 DB에 직접 넣어 확인한다. 설계: docs/design/resume.md 「테스트 · 스키마」 */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
 class ResumeSchemaTest {
@@ -54,6 +54,38 @@ class ResumeSchemaTest {
     @Test
     fun `없는 회원의 경험은 저장되지 않는다`() {
         assertThatThrownBy { insert(owner = memberId + 100) }.isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
+    fun `자소서 제목은 코드 포인트 501개부터, 본문은 15001개부터 저장되지 않는다`() {
+        assertThatCode { insertCoverLetter(title = "가".repeat(500), content = "가".repeat(15000)) }.doesNotThrowAnyException()
+        assertThatThrownBy { insertCoverLetter(title = "가".repeat(501)) }.isInstanceOf(DataIntegrityViolationException::class.java)
+        assertThatThrownBy { insertCoverLetter(content = "가".repeat(15001)) }.isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
+    fun `없는 회원의 자소서는 저장되지 않는다`() {
+        assertThatThrownBy { insertCoverLetter(owner = memberId + 100) }.isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
+    fun `한 회원이 자소서를 여러 개 가질 수 있다`() {
+        assertThatCode {
+            repeat(4) { insertCoverLetter() }
+        }.doesNotThrowAnyException()
+    }
+
+    private fun insertCoverLetter(
+        owner: Long = memberId,
+        title: String = "제목",
+        content: String = "본문",
+    ) {
+        jdbc.update(
+            "INSERT INTO cover_letter (member_id, title, content, created_at, updated_at) VALUES (?, ?, ?, now(), now())",
+            owner,
+            title,
+            content,
+        )
     }
 
     private fun insert(

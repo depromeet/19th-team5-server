@@ -1,6 +1,6 @@
 # 서류 설계
 
-담당: 노을 | 최종 갱신: 2026-12-05
+담당: 노을 | 최종 갱신: 2026-12-09
 
 ## 개요
 
@@ -8,7 +8,7 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 
 입력으로 삼은 정책 (최신 원본은 노션 「MOING 정책 문서」와 「멤버 API 명세」): ONB-07·08·10·13~16, RSV-08, DAT-01·02. 정책이 정하지 않아 개발에서 정한 값은 정책 문서에 「개발 임시값」으로 표시하고, 이 문서에는 컬럼 크기와 검사 위치만 적는다.
 
-지금 이 문서가 다루는 범위는 경험·경력이다. 자기소개서는 #64, 포트폴리오는 #65에서 이 문서에 절을 더한다.
+지금 이 문서가 다루는 범위는 경험·경력과 자기소개서(#64)다. 포트폴리오는 #65에서 이 문서에 절을 더한다.
 
 ## 목표와 비목표
 
@@ -23,14 +23,14 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 **비목표**
 
 - 면접관의 서류 열람 API. 방·예약 데이터가 있어야 해서 예약 구현과 함께 만든다. 여기서는 열람에 쓸 조회만 둔다
-- 서류 개수 제한 (경험·경력은 정책상 제한 없음)
+- 서류 개수 제한 (경험·경력과 자기소개서는 개수 제한 없음)
 - 서류 내용 검열, 금칙어
 - 서류 수정 이력
 
 ## 서버별 역할
 
 - core (Kotlin)
-  - `resume`: 서류 등록·조회·수정·삭제, 탈퇴 시 삭제, 예약 자격용 존재 여부 조회
+  - `resume`: 서류(경험·경력, 자기소개서) 등록·조회·수정·삭제, 탈퇴 시 삭제, 예약 자격용 존재 여부 조회
   - `auth`: 탈퇴 트랜잭션 안에서 `resume`에 그 회원의 서류 삭제를 맡긴다
 - realtime (Go): 관여하지 않는다
 
@@ -119,6 +119,23 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 - 등록끼리는 `FOR SHARE`라 서로 막지 않는다
 - 두 트랜잭션 모두 회원 행 → 서류 행 순서로 잠그므로 교착이 생기지 않는다
 
+### `cover_letter` (Flyway V8)
+
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` PK | |
+| `member_id` | `BIGINT` NOT NULL FK → `member` | |
+| `title` | `VARCHAR(500)` NOT NULL | 50자 × 글자당 코드 포인트 10 |
+| `content` | `VARCHAR(15000)` NOT NULL | 1,500자 × 10 |
+| `created_at`, `updated_at` | `TIMESTAMPTZ` NOT NULL | |
+
+- 회원 한 명이 여러 개를 가진다. `member_id`에 유일 제약이 없고 개수 제한도 없다 (경험·경력과 같다)
+- 제목과 본문 길이(50자, 1,500자)는 정책이 정하지 않아 개발 임시값이다. 노션 정책 문서에 「개발 임시값」으로 표시한다. 디자인이 나오면 다시 맞춘다
+- 입력 규칙은 경험·경력과 같다: 보이는 글자로 센다, 공백만이면 거절, 제어 문자 거절(본문의 줄바꿈 `\n`만 허용), 그림 이모지 거절, 앞뒤 공백은 지우지 않고 저장한다. 그래서 이 검사는 경험·경력과 한 곳(`ResumeText`)을 쓴다
+- 인덱스 `idx_cover_letter_member`: `(member_id, id DESC)`. 목록(나중에 등록한 것 먼저)과 탈퇴 삭제가 쓴다
+- 쓰는 트랜잭션은 경험·경력과 같이 회원 행을 `FOR SHARE`로 잠근 뒤 자소서 행을 다룬다 ([ADR-0035](../adr/0035-resume-lock-member-row-before-writing-documents.md)). 개수 제한이 없어서 등록끼리 서로 막을 이유가 없다
+- 수정은 `title`, `content` 중 보낸 것만 바꾼다. 둘은 서로 영향을 주지 않아 바뀐 값 전체를 다시 볼 일이 없으므로 자소서 행은 잠그지 않고 `UPDATE ... WHERE id = ? AND member_id = ?`로 쓴다. 같은 자소서를 동시에 고치면 필드별로 나중에 커밋한 쪽이 이긴다
+
 ### 수정 (merge-patch)
 
 ```
@@ -139,8 +156,8 @@ Content-Type: application/merge-patch+json
 
 ### 다른 도메인에 주는 것
 
-- 예약: 면접자 예약 자격(RSV-08) 판단에 쓸 `hasAnyDocument(memberId)`. 경험·자소서·포트폴리오 중 하나라도 있으면 참이다. 지금은 경험만 본다
-- 면접관 열람: `resume:read` 판단을 통과한 뒤 쓸 `findAllByMember(memberId)`. API는 예약 구현과 함께 만든다
+- 예약: 면접자 예약 자격(RSV-08) 판단에 쓸 `hasAnyDocument(memberId)`. 경험·자소서·포트폴리오 중 하나라도 있으면 참이다. 지금은 경험과 자소서를 본다 (`PROFILE_INCOMPLETE`의 `requiredOneOf`는 `["EXPERIENCE", "COVER_LETTER"]`)
+- 면접관 열람: `resume:read` 판단을 통과한 뒤 쓸 `findAllByMember(memberId)`(경험), `findAllByMemberIdOrderByIdDesc(memberId)`(자소서). 열람 API는 따로 만든다
 
 ## API
 
@@ -153,8 +170,15 @@ Content-Type: application/merge-patch+json
 | PATCH | `/api/v1/members/me/experiences/{experienceId}` | `resume:write` | 200 |
 | DELETE | `/api/v1/members/me/experiences/{experienceId}` | `resume:write` | 204 |
 
+| GET | `/api/v1/members/me/cover-letters` | `resume:read` | 200 |
+| POST | `/api/v1/members/me/cover-letters` | `resume:write` | 201 |
+| PATCH | `/api/v1/members/me/cover-letters/{coverLetterId}` | `resume:write` | 200 |
+| DELETE | `/api/v1/members/me/cover-letters/{coverLetterId}` | `resume:write` | 204 |
+
 - 에러: 400 `INVALID_REQUEST`, 404 `NOT_FOUND`, 탈퇴 회원 토큰은 401 `INVALID_TOKEN`
 - 새 에러 코드는 없다
+- 자소서 응답: `id`, `title`, `content`, `createdAt`, `updatedAt`. 목록은 `items`, 나중에 등록한 것 먼저, 없으면 `items: []`
+- 자소서 `PATCH`: `title`, `content` 중 보낸 것만 바꾼다. 빈 본문 `{}`, 모르는 키, `null`, 문자열이 아닌 값은 400
 - `POST` 응답에 `Location` 헤더는 넣지 않는다. 단건 조회 API가 없다
 
 ## 보안과 개인정보
@@ -170,7 +194,10 @@ Content-Type: application/merge-patch+json
 | 단위 | 입력 규칙 (글자 수, 월 형식, 시작·종료, 제어 문자, 이번 달 경계) | `resume/domain/ExperiencePolicyTest.kt` |
 | 스키마 | V3 제약 | `resume/ResumeSchemaTest.kt` |
 | API | 4개 API의 상태 코드, 응답, DB에 남은 행 | `resume/ExperienceApiTest.kt` |
-| 동시성 | 등록과 탈퇴의 경합 | `resume/service/ExperienceServiceLockTest.kt` |
+| 동시성 | 등록과 탈퇴의 경합 | `resume/service/ExperienceServiceLockTest.kt`, `CoverLetterServiceLockTest.kt` |
+| 단위 | 자소서 입력 규칙 | `resume/domain/CoverLetterPolicyTest.kt` |
+| 스키마 | V8 제약 | `resume/ResumeSchemaTest.kt` |
+| API | 자소서 4개 API | `resume/CoverLetterApiTest.kt` |
 
 ### 스키마
 

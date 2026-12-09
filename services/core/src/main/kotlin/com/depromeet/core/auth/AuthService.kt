@@ -12,6 +12,7 @@ import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.service.RoomRequestService
+import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
@@ -35,6 +36,7 @@ class AuthService(
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenService: RefreshTokenService,
     private val experienceService: ExperienceService,
+    private val coverLetterService: CoverLetterService,
     private val roomRequestService: RoomRequestService,
     private val jwtProperties: JwtProperties,
     private val clock: Clock,
@@ -96,6 +98,7 @@ class AuthService(
             memberService.lockForWithdrawal(memberId).withdraw(clock.instant())
             refreshTokenService.deleteAllOf(memberId)
             experienceService.deleteAllOf(memberId)
+            coverLetterService.deleteAllOf(memberId)
             roomRequestService.deleteAllOf(memberId)
         }
     }
