@@ -590,6 +590,18 @@ class ReservationApiTest {
     }
 
     @Test
+    fun `내 정보에 activityLevel과 interviewCount가 있다`() {
+        mockMvc
+            .get("/api/v1/members/me") { bearer(ready) }
+            .andExpect {
+                jsonPath("$.interviewCount") { value(0) }
+                jsonPath("$.activityLevel.current") { value(1) }
+                jsonPath("$.activityLevel.next") { value(2) }
+                jsonPath("$.activityLevel.interviewsToNext") { value(3) }
+            }
+    }
+
+    @Test
     fun `내 정보에 ticketBalance가 있다`() {
         mockMvc.get("/api/v1/members/me") { bearer(ready) }.andExpect { jsonPath("$.ticketBalance") { value(2) } }
     }
