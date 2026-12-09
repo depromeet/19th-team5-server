@@ -31,7 +31,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // coreTokenEnv names the environment variable with the shared gRPC token, so
@@ -284,23 +283,18 @@ func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 	if err := in.GetStartTime().CheckValid(); err != nil {
 		return room.Reservation{}, fmt.Errorf("invalid start_time: %w", err)
 	}
-	names := [...]string{"common_duration", "custom_duration", "free_duration"}
-	var durations [len(names)]time.Duration
-	for i, d := range [...]*durationpb.Duration{in.GetCommonDuration(), in.GetCustomDuration(), in.GetFreeDuration()} {
-		if err := d.CheckValid(); err != nil {
-			return room.Reservation{}, fmt.Errorf("invalid %s: %w", names[i], err)
-		}
-		if durations[i] = d.AsDuration(); durations[i] <= 0 {
-			return room.Reservation{}, fmt.Errorf("invalid %s: %v is not positive", names[i], durations[i])
-		}
+	if err := in.GetDuration().CheckValid(); err != nil {
+		return room.Reservation{}, fmt.Errorf("invalid duration: %w", err)
+	}
+	duration := in.GetDuration().AsDuration()
+	if duration <= 0 {
+		return room.Reservation{}, fmt.Errorf("invalid duration: %v is not positive", duration)
 	}
 	out := room.Reservation{
 		Members: make([]room.Member, 0, len(in.GetParticipants())),
 		Schedule: room.Schedule{
-			StartTime:      in.GetStartTime().AsTime(),
-			CommonDuration: durations[0],
-			CustomDuration: durations[1],
-			FreeDuration:   durations[2],
+			StartTime: in.GetStartTime().AsTime(),
+			Duration:  duration,
 		},
 	}
 	for _, p := range in.GetParticipants() {

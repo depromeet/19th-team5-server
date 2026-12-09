@@ -15,23 +15,19 @@ import (
 
 // Interview stages in the order they run.
 const (
-	stageWaiting  = "WAITING"
-	stageSeating  = "SEATING"
-	stageCommon   = "COMMON"
-	stageCustom   = "CUSTOM"
-	stageFree     = "FREE"
-	stageFinished = "FINISHED"
+	stageWaiting      = "WAITING"
+	stageSeating      = "SEATING"
+	stageInterviewing = "INTERVIEWING"
+	stageFinished     = "FINISHED"
 )
 
-var stages = []string{stageWaiting, stageSeating, stageCommon, stageCustom, stageFree, stageFinished}
+var stages = []string{stageWaiting, stageSeating, stageInterviewing, stageFinished}
 
 // nextStage maps each stage to the stage that follows it.
 var nextStage = map[string]string{
-	stageWaiting: stageSeating,
-	stageSeating: stageCommon,
-	stageCommon:  stageCustom,
-	stageCustom:  stageFree,
-	stageFree:    stageFinished,
+	stageWaiting:      stageSeating,
+	stageSeating:      stageInterviewing,
+	stageInterviewing: stageFinished,
 }
 
 const (
@@ -89,22 +85,14 @@ type serverEnvelope struct {
 	Payload any    `json:"payload"`
 }
 
-type stageDurations struct {
-	SeatingDurationSeconds int64 `json:"seatingDurationSeconds"`
-	CommonDurationSeconds  int64 `json:"commonDurationSeconds"`
-	CustomDurationSeconds  int64 `json:"customDurationSeconds"`
-	FreeDurationSeconds    int64 `json:"freeDurationSeconds"`
-}
-
 type statePayload struct {
-	Stage                string         `json:"stage"`
-	ServerTime           string         `json:"serverTime"`
-	StageStartTime       string         `json:"stageStartTime"`
-	StageEndTime         string         `json:"stageEndTime,omitzero"`
-	StageDurations       stageDurations `json:"stageDurations"`
-	SeatedParticipantIDs []string       `json:"seatedParticipantIds"`
-	AutoSeated           bool           `json:"autoSeated"`
-	CurrentQuestion      question       `json:"currentQuestion,omitzero"`
+	Stage                string   `json:"stage"`
+	ServerTime           string   `json:"serverTime"`
+	StageStartTime       string   `json:"stageStartTime"`
+	StageEndTime         string   `json:"stageEndTime,omitzero"`
+	SeatedParticipantIDs []string `json:"seatedParticipantIds"`
+	AutoSeated           bool     `json:"autoSeated"`
+	CurrentQuestion      question `json:"currentQuestion,omitzero"`
 }
 
 type question struct {
@@ -206,10 +194,11 @@ const seatingDuration = time.Minute
 // Schedule is the timetable of one interview.
 type Schedule struct {
 	// StartTime is when SEATING begins.
-	StartTime      time.Time
-	CommonDuration time.Duration
-	CustomDuration time.Duration
-	FreeDuration   time.Duration
+	StartTime time.Time
+	// Duration is how long the interview lasts, counted from StartTime.
+	// INTERVIEWING ends at StartTime plus Duration, however long SEATING
+	// took.
+	Duration time.Duration
 }
 
 // Options configures a [Room].
@@ -371,7 +360,7 @@ func (r *Room) sit(ctx context.Context, participantID string) *messageError {
 		}
 	}
 	if seatedInterviewees >= r.expectedInterviewees {
-		r.enter(ctx, stageCommon)
+		r.enter(ctx, stageInterviewing)
 	}
 	r.broadcastState(ctx)
 	return nil
@@ -388,9 +377,7 @@ func (r *Room) advanceStage(ctx context.Context, participantID string, payload j
 	if expected != r.stage {
 		return &messageError{reason: reasonFailedPrecondition, cause: causeStageMismatch}
 	}
-	switch r.stage {
-	case stageCommon, stageCustom, stageFree:
-	default:
+	if r.stage != stageInterviewing {
 		return &messageError{reason: reasonFailedPrecondition, cause: causeInvalidStage}
 	}
 	r.enter(ctx, nextStage[r.stage])
@@ -406,9 +393,7 @@ func (r *Room) askQuestion(ctx context.Context, participantID string, payload js
 	if msgErr != nil {
 		return msgErr
 	}
-	switch r.stage {
-	case stageCommon, stageCustom, stageFree:
-	default:
+	if r.stage != stageInterviewing {
 		return &messageError{reason: reasonFailedPrecondition, cause: causeInvalidStage}
 	}
 	if r.roles[target] != roleInterviewee {
@@ -468,12 +453,8 @@ func (r *Room) enter(ctx context.Context, stage string) {
 				r.seated[pid] = struct{}{}
 			}
 		}
-	case stageCommon:
-		d = r.schedule.CommonDuration
-	case stageCustom:
-		d = r.schedule.CustomDuration
-	case stageFree:
-		d = r.schedule.FreeDuration
+	case stageInterviewing:
+		d = max(r.schedule.StartTime.Add(r.schedule.Duration).Sub(now), 0)
 	case stageFinished:
 		return
 	}
@@ -496,15 +477,9 @@ func (r *Room) stopTimer() {
 
 func (r *Room) state() statePayload {
 	p := statePayload{
-		Stage:          r.stage,
-		ServerTime:     formatTime(time.Now()),
-		StageStartTime: formatTime(r.stageStart),
-		StageDurations: stageDurations{
-			SeatingDurationSeconds: int64(seatingDuration / time.Second),
-			CommonDurationSeconds:  int64(r.schedule.CommonDuration / time.Second),
-			CustomDurationSeconds:  int64(r.schedule.CustomDuration / time.Second),
-			FreeDurationSeconds:    int64(r.schedule.FreeDuration / time.Second),
-		},
+		Stage:                r.stage,
+		ServerTime:           formatTime(time.Now()),
+		StageStartTime:       formatTime(r.stageStart),
 		SeatedParticipantIDs: slices.Sorted(maps.Keys(r.seated)),
 		AutoSeated:           r.autoSeated,
 		CurrentQuestion:      r.question,
