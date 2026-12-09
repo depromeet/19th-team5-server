@@ -51,16 +51,23 @@ class IntervieweeDocumentService(
         roles: Set<MemberRole>,
         roomId: Long,
     ): List<IntervieweeDocuments> {
+        // 시간 검사와 면접자별 권한 검사가 같은 시각을 쓴다. 따로 읽으면 마감 정각에 걸린 요청이 403으로 바뀔 수 있다
+        val now = clock.instant()
         memberService.getActive(memberId)
         val room = roomRepository.findById(roomId).orElseThrow { BusinessException(ErrorCode.NOT_FOUND) }
         val facts = factsOf(room)
-        authorizationService.check(Permission.EVALUATION_READ, AuthorizationContext(memberId, roles, AuthorizationResource.Room(facts)))
-        if (!EvaluationPolicy.isDocumentsOpenAt(room.startsAt, clock.instant())) throw BusinessException(ErrorCode.DOCUMENTS_NOT_OPEN)
+        authorizationService.check(
+            Permission.EVALUATION_READ,
+            AuthorizationContext(memberId, roles, AuthorizationResource.Room(facts)),
+            now,
+        )
+        if (!EvaluationPolicy.isDocumentsOpenAt(room.startsAt, now)) throw BusinessException(ErrorCode.DOCUMENTS_NOT_OPEN)
 
         return reservationRepository.findIntervieweeProfiles(checkNotNull(room.id)).map {
             authorizationService.check(
                 Permission.RESUME_READ,
                 AuthorizationContext(memberId, roles, AuthorizationResource.Resume(it.memberId, facts, it.memberId)),
+                now,
             )
             IntervieweeDocuments(
                 reservationId = it.reservationId,
