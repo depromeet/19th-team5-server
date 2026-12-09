@@ -37,34 +37,30 @@ class CoverLetterService(
 
     fun create(
         memberId: Long,
-        title: String,
         content: String,
     ): CoverLetter {
-        validate(title, content)
+        validate(content)
         return checkNotNull(
             transaction.execute {
                 memberService.lockForDocumentWrite(memberId)
-                coverLetterRepository.save(CoverLetter(memberId, title, content, clock.instant()))
+                coverLetterRepository.save(CoverLetter(memberId, content, clock.instant()))
             },
         )
     }
 
-    /** 보낸 칸만 바꾼다. [title], [content]가 null이면 보내지 않은 칸이다. 둘 다 null이면 400 */
     fun update(
         memberId: Long,
         coverLetterId: Long,
-        title: String?,
-        content: String?,
+        content: String,
     ): CoverLetter {
-        if (title == null && content == null) throw BusinessException(ErrorCode.INVALID_REQUEST)
-        validate(title, content)
+        validate(content)
         return checkNotNull(
             transaction.execute {
                 memberService.lockForDocumentWrite(memberId)
                 val coverLetter =
                     coverLetterRepository.findByIdAndMemberId(coverLetterId, memberId)
                         ?: throw BusinessException(ErrorCode.NOT_FOUND)
-                coverLetter.change(title, content, clock.instant())
+                coverLetter.change(content, clock.instant())
                 coverLetter
             },
         )
@@ -90,13 +86,7 @@ class CoverLetterService(
     /** 면접자 예약 자격(RSV-08)에 쓴다 */
     fun hasAny(memberId: Long): Boolean = coverLetterRepository.existsByMemberId(memberId)
 
-    private fun validate(
-        title: String?,
-        content: String?,
-    ) {
-        val valid =
-            (title == null || CoverLetterPolicy.isValidTitle(title)) &&
-                (content == null || CoverLetterPolicy.isValidContent(content))
-        if (!valid) throw BusinessException(ErrorCode.INVALID_REQUEST)
+    private fun validate(content: String) {
+        if (!CoverLetterPolicy.isValidContent(content)) throw BusinessException(ErrorCode.INVALID_REQUEST)
     }
 }

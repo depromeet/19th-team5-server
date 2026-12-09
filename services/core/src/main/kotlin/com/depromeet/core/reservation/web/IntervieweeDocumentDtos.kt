@@ -3,9 +3,8 @@ package com.depromeet.core.reservation.web
 import com.depromeet.core.reservation.service.IntervieweeDocuments
 import io.swagger.v3.oas.annotations.media.Schema
 
-@Schema(description = "자기소개서. 면접관에게는 제목과 내용만 보인다")
+@Schema(description = "자기소개서. 면접관에게는 내용만 보인다")
 data class DocumentCoverLetterResponse(
-    val title: String,
     val content: String,
 )
 
@@ -41,7 +40,7 @@ data class IntervieweeDocumentResponse(
                 nickname = documents.nickname,
                 careerLevel = documents.careerLevel?.name,
                 activityLevel = ActivityLevelResponse.from(documents.activityLevel),
-                coverLetters = documents.coverLetters.map { DocumentCoverLetterResponse(it.title, it.content) },
+                coverLetters = documents.coverLetters.map { DocumentCoverLetterResponse(it.content) },
                 experiences =
                     documents.experiences.map {
                         DocumentExperienceResponse(it.title, it.startMonth.toString(), it.endMonth?.toString(), it.role, it.description)

@@ -58,7 +58,7 @@ class CoverLetterServiceLockTest {
             whileMemberLocked(
                 lock = "FOR UPDATE",
                 change = "UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL WHERE id = $memberId",
-            ) { runCatching { service.create(memberId, "제목", "본문") } }
+            ) { runCatching { service.create(memberId, "본문") } }
 
         assertThat(result.exceptionOrNull())
             .isInstanceOf(BusinessException::class.java)
@@ -75,7 +75,7 @@ class CoverLetterServiceLockTest {
             dataSource.connection.use { conn ->
                 conn.autoCommit = false
                 conn.createStatement().use { it.execute("SELECT id FROM member WHERE id = $memberId FOR SHARE") }
-                pool.submit(Callable { service.create(memberId, "제목", "본문") }).get(5, TimeUnit.SECONDS)
+                pool.submit(Callable { service.create(memberId, "본문") }).get(5, TimeUnit.SECONDS)
                 conn.rollback()
             }
         } finally {
@@ -86,10 +86,10 @@ class CoverLetterServiceLockTest {
 
     @Test
     fun `탈퇴한 회원은 수정과 삭제도 401`() {
-        val id = service.create(memberId, "제목", "본문").id!!
+        val id = service.create(memberId, "본문").id!!
         jdbc.update("UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL WHERE id = ?", memberId)
 
-        assertThatThrownBy { service.update(memberId, id, "새 제목", null) }
+        assertThatThrownBy { service.update(memberId, id, "새 본문") }
             .extracting("errorCode")
             .isEqualTo(ErrorCode.INVALID_TOKEN)
         assertThatThrownBy { service.delete(memberId, id) }
@@ -99,8 +99,8 @@ class CoverLetterServiceLockTest {
 
     @Test
     fun `탈퇴하면 그 회원의 자소서가 같은 트랜잭션에서 지워진다`() {
-        service.create(memberId, "제목", "본문")
-        service.create(memberId, "제목2", "본문2")
+        service.create(memberId, "본문")
+        service.create(memberId, "본문2")
 
         authService.withdraw(memberId)
 
@@ -116,8 +116,8 @@ class CoverLetterServiceLockTest {
                 conn.createStatement().use {
                     it.execute("SELECT id FROM member WHERE id = $memberId FOR SHARE")
                     it.executeUpdate(
-                        "INSERT INTO cover_letter (member_id, title, content, created_at, updated_at) " +
-                            "VALUES ($memberId, 't', 'c', now(), now())",
+                        "INSERT INTO cover_letter (member_id, content, created_at, updated_at) " +
+                            "VALUES ($memberId, 'c', now(), now())",
                     )
                 }
                 val withdrawal = pool.submit { authService.withdraw(memberId) }
