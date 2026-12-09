@@ -82,9 +82,18 @@ class IntervieweeDocumentBoundaryTest {
         assertThatCode { listAt(START.plus(Duration.ofMinutes(10))) }.doesNotThrowAnyException()
     }
 
+    @Test
+    fun `시간 검사를 통과한 요청은 권한 검사가 늦은 시각을 읽어도 409나 403이 아니라 통과한다`() {
+        // 서비스는 마감 정각에 구간을 확인했고, 권한 판단은 같은 시각을 받아야 한다. 판단이 자기 시계(마감 1시간 뒤)를 읽으면 403이 된다
+        assertThat(serviceAt(DEADLINE, authorizationNow = DEADLINE.plus(Duration.ofHours(1))).list(interviewerId, MEMBER, room)).hasSize(1)
+    }
+
     private fun listAt(now: Instant) = serviceAt(now).list(interviewerId, MEMBER, room)
 
-    private fun serviceAt(now: Instant): IntervieweeDocumentService {
+    private fun serviceAt(
+        now: Instant,
+        authorizationNow: Instant = now,
+    ): IntervieweeDocumentService {
         val clock = Clock.fixed(now, ZoneOffset.UTC)
         return IntervieweeDocumentService(
             reservationRepository,
@@ -92,7 +101,7 @@ class IntervieweeDocumentBoundaryTest {
             experienceService,
             coverLetterService,
             memberService,
-            AuthorizationService(clock),
+            AuthorizationService(Clock.fixed(authorizationNow, ZoneOffset.UTC)),
             clock,
         )
     }
