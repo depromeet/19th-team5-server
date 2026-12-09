@@ -45,6 +45,7 @@ enum class Permission(
     RESERVATION_CANCEL("reservation:cancel", AuthorizationRule.MEMBER),
     QUESTION_WRITE("question:write", AuthorizationRule.ROOM_INTERVIEWER),
     ROOM_JOIN("room.join", AuthorizationRule.ROOM_JOIN),
+    EVALUATION_READ("evaluation:read", AuthorizationRule.ROOM_INTERVIEWER),
     EVALUATION_SUBMIT("evaluation:submit", AuthorizationRule.EVALUATION_SUBMIT),
     LIKE_GIVE("like:give", AuthorizationRule.INTERVIEWEE_TO_INTERVIEWER),
     LIKE_READ("like:read", AuthorizationRule.PUBLIC),
