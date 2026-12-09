@@ -34,6 +34,10 @@ enum class ErrorCode(
     // 면접방·예약 (docs/design/reservation.md)
     RESERVATION_LOCKED(HttpStatus.CONFLICT, "이미 시작한 면접방은 바꿀 수 없습니다."),
     MEMBER_RESTRICTED(HttpStatus.FORBIDDEN, "이용이 제한된 회원입니다."),
+    ROOM_FULL(HttpStatus.CONFLICT, "고른 역할의 자리가 모두 찼습니다."),
+    ALREADY_RESERVED(HttpStatus.CONFLICT, "이 방이나 시간이 겹치는 방에 이미 예약했습니다."),
+    NOT_ENOUGH_TICKETS(HttpStatus.CONFLICT, "면접권이 부족합니다."),
+    PROFILE_INCOMPLETE(HttpStatus.CONFLICT, "면접자 예약 전에 경험·자소서·포트폴리오 중 하나를 등록해 주세요."),
     ROOM_REQUEST_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "이번 주 면접방 개설 요청 횟수를 모두 썼습니다."),
     ROOM_REQUEST_ALREADY_OPENED(HttpStatus.CONFLICT, "이미 방이 열린 개설 요청입니다."),
 }

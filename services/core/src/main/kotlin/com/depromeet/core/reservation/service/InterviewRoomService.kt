@@ -9,6 +9,7 @@ import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.domain.RoomType
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
+import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.repository.RoomRequestRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
@@ -30,12 +31,13 @@ data class NewRoom(
     val roomRequestId: Long? = null,
 )
 
-/** 방과 그 방의 지금 상태, 역할별 남은 자리. 회원마다 다른 값(내 예약)은 예약 API가 생길 때 덧붙인다 */
+/** 방과 그 방의 지금 상태, 역할별 남은 자리, 부른 회원의 취소되지 않은 예약 ID(없으면 null) */
 data class RoomView(
     val room: InterviewRoom,
     val status: RoomStatus,
     val intervieweeSeatsLeft: Int,
     val interviewerSeatsLeft: Int,
+    val myReservationId: Long? = null,
 ) {
     fun seatsLeft(role: ReservationRole): Int =
         when (role) {
@@ -56,6 +58,7 @@ data class RoomView(
 class InterviewRoomService(
     private val repository: InterviewRoomRepository,
     private val roomRequestRepository: RoomRequestRepository,
+    private val reservationRepository: ReservationRepository,
     private val memberService: MemberService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
@@ -105,7 +108,10 @@ class InterviewRoomService(
         )
     }
 
-    /** 방 행을 잠그고 취소한다. 이미 취소된 방은 아무것도 하지 않는다. 시작한 방은 409 */
+    /**
+     * 방 행을 잠그고 취소한다. 이미 취소된 방은 아무것도 하지 않는다. 시작한 방은 409.
+     * 같은 트랜잭션에서 그 방의 `RESERVED` 예약을 모두 `ROOM_CANCELED`로 바꾼다. 면접자의 면접권은 예약 행에서 계산되므로 따로 환불하지 않는다.
+     */
     fun cancel(
         adminId: Long,
         roomId: Long,
@@ -117,6 +123,7 @@ class InterviewRoomService(
             if (room.canceledAt != null) return@executeWithoutResult
             if (now >= room.startsAt) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
             room.cancel(now)
+            reservationRepository.cancelAllOfRoom(roomId, now)
         }
     }
 
@@ -132,7 +139,8 @@ class InterviewRoomService(
         val rooms = repository.findListed(from, to, now, now + RoomStatus.LOCK_BEFORE_START)
         if (rooms.isEmpty()) return emptyList()
         val taken = takenBy(rooms)
-        return rooms.map { view(it, taken, now) }.filter { it.seatsLeft(role) > 0 }
+        val mine = myReservationIds(memberId, rooms)
+        return rooms.map { view(it, taken, now, mine[checkNotNull(it.id)]) }.filter { it.seatsLeft(role) > 0 }
     }
 
     /** 공개 전이거나 없는 방은 구분하지 않고 404. 취소된 방과 마감된 방, 가득 찬 방은 200이다 */
@@ -143,8 +151,17 @@ class InterviewRoomService(
         memberService.getActive(memberId)
         val now = clock.instant()
         val room = repository.findById(roomId).orElse(null)?.takeIf { it.isOpenedAt(now) } ?: throw BusinessException(ErrorCode.NOT_FOUND)
-        return view(room, takenBy(listOf(room)), now)
+        return view(room, takenBy(listOf(room)), now, myReservationIds(memberId, listOf(room))[roomId])
     }
+
+    private fun myReservationIds(
+        memberId: Long,
+        rooms: List<InterviewRoom>,
+    ): Map<Long, Long> =
+        reservationRepository.findMyReservationIds(memberId, rooms.map { checkNotNull(it.id) }).associate {
+            it.roomId to
+                it.id
+        }
 
     private fun takenBy(rooms: List<InterviewRoom>): Map<Pair<Long, String>, Long> =
         repository.seatCounts(rooms.map { checkNotNull(it.id) }).associate { (it.roomId to it.role) to it.taken }
@@ -153,6 +170,7 @@ class InterviewRoomService(
         room: InterviewRoom,
         taken: Map<Pair<Long, String>, Long>,
         now: Instant,
+        myReservationId: Long? = null,
     ): RoomView {
         fun left(role: ReservationRole): Int = max(0, room.seatsOf(role) - (taken[checkNotNull(room.id) to role.name] ?: 0L).toInt())
         return RoomView(
@@ -160,6 +178,7 @@ class InterviewRoomService(
             status = room.status(now),
             intervieweeSeatsLeft = left(ReservationRole.INTERVIEWEE),
             interviewerSeatsLeft = left(ReservationRole.INTERVIEWER),
+            myReservationId = myReservationId,
         )
     }
 }

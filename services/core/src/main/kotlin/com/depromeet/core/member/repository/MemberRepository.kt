@@ -28,6 +28,14 @@ interface MemberRepository : JpaRepository<Member, Long> {
     fun findByIdForShare(id: Long): Member?
 
     /**
+     * 예약을 만드는 트랜잭션이 맨 앞에서 부른다 (ADR-0036). `FOR NO KEY UPDATE`를 직접 쓴다.
+     * 방 취소가 환불 때 회원 행에 잡는 `FOR KEY SHARE`와 함께 잡히므로 서로 기다리지 않는다.
+     * `findByIdForUpdate`(`FOR UPDATE`)로 대신하면 예약과 방 취소가 교착한다.
+     */
+    @Query(value = "SELECT * FROM member WHERE id = :id FOR NO KEY UPDATE", nativeQuery = true)
+    fun findByIdForReservation(id: Long): Member?
+
+    /**
      * 프로필이 비어 있을 때만 세 값을 한 번에 저장한다 (ADR-0022).
      * 동시에 두 요청이 와도 두 번째 UPDATE는 커밋된 첫 값을 보고 0을 돌려준다. 잠그지 않아도 한 번만 저장된다.
      */

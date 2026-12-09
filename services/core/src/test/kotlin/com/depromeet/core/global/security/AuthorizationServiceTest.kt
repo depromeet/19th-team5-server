@@ -4,7 +4,6 @@ import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.domain.MemberStatus
-import com.depromeet.core.reservation.domain.ReservationCreationFacts
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationRole.INTERVIEWEE
 import com.depromeet.core.reservation.domain.ReservationRole.INTERVIEWER
@@ -37,8 +36,7 @@ class AuthorizationServiceTest {
         fun `자원 주인이면 허용`() = allowed(Permission.MEMBER_READ, self(ME))
 
         @Test
-        fun `다른 회원의 자원이면 거부`() =
-            denied(Permission.RESERVATION_READ, AuthorizationContext(ME, resource = AuthorizationResource.Owned(OTHER)))
+        fun `다른 회원의 자원이면 거부`() = denied(Permission.MEMBER_READ, AuthorizationContext(ME, resource = AuthorizationResource.Owned(OTHER)))
 
         @Test
         fun `주체가 없으면 거부`() = denied(Permission.MEMBER_READ, AuthorizationContext(null, resource = AuthorizationResource.Owned(ME)))
@@ -165,43 +163,37 @@ class AuthorizationServiceTest {
 
     // ---- 예약 ----
 
+    /**
+     * 라우트는 `MEMBER` 역할만 본다. 온보딩·이용 제한·마감·자리·면접권·남의 예약은 예약 서비스가 판단한다
+     * (docs/design/reservation.md 「정한 것」 2). 서비스 쪽 경계는 ReservationApiTest가 본다.
+     */
     @Nested
-    inner class `예약 생성` {
-        @Test
-        fun `조건을 모두 갖추고 시작 60분 전(경계) 허용`() = allowed(Permission.RESERVATION_CREATE, creation(), at = START.minusMinutes(60))
+    inner class `예약 API` {
+        private val reservationPermissions =
+            listOf(Permission.RESERVATION_CREATE, Permission.RESERVATION_READ, Permission.RESERVATION_CANCEL)
 
         @Test
-        fun `시작 59분 전 거부`() = denied(Permission.RESERVATION_CREATE, creation(), at = START.minusMinutes(59))
+        fun `MEMBER 역할이면 허용`() {
+            for (permission in reservationPermissions) {
+                allowed(permission, AuthorizationContext(ME, setOf(MemberRole.MEMBER)))
+            }
+        }
 
         @Test
-        fun `이용 제한 회원 거부`() = denied(Permission.RESERVATION_CREATE, creation(status = MemberStatus.RESTRICTED), at = BOOKABLE)
+        fun `MEMBER 역할이 없으면 거부 - ADMIN만 있어도 거부`() {
+            for (permission in reservationPermissions) {
+                denied(permission, AuthorizationContext(ME, emptySet()))
+                denied(permission, AuthorizationContext(ME, setOf(MemberRole.ADMIN)))
+            }
+        }
 
         @Test
-        fun `온보딩 전 거부`() = denied(Permission.RESERVATION_CREATE, creation(onboarded = false), at = BOOKABLE)
-
-        @Test
-        fun `서류가 하나도 없는 면접자 거부`() = denied(Permission.RESERVATION_CREATE, creation(role = INTERVIEWEE, hasProfile = false), at = BOOKABLE)
-
-        @Test
-        fun `서류가 없어도 면접관은 허용`() = allowed(Permission.RESERVATION_CREATE, creation(role = INTERVIEWER, hasProfile = false), at = BOOKABLE)
-
-        @Test
-        fun `사실의 회원과 주체가 다르면 거부`() = denied(Permission.RESERVATION_CREATE, creation(memberId = OTHER), at = BOOKABLE)
-
-        @Test
-        fun `MEMBER 역할이 없으면 거부`() = denied(Permission.RESERVATION_CREATE, creation(roles = emptySet()), at = BOOKABLE)
-    }
-
-    @Nested
-    inner class `예약 취소` {
-        @Test
-        fun `본인, 시작 61분 전 허용`() = allowed(Permission.RESERVATION_CANCEL, reservation(ME), at = START.minusMinutes(61))
-
-        @Test
-        fun `본인, 시작 60분 전(경계) 거부`() = denied(Permission.RESERVATION_CANCEL, reservation(ME), at = START.minusMinutes(60))
-
-        @Test
-        fun `남의 예약 거부`() = denied(Permission.RESERVATION_CANCEL, reservation(OTHER), at = START.minusMinutes(61))
+        fun `시각은 보지 않는다 - 시작 1시간 전 마감은 서비스가 판단한다`() {
+            for (permission in reservationPermissions) {
+                allowed(permission, AuthorizationContext(ME, setOf(MemberRole.MEMBER)), at = START.minusMinutes(60))
+                allowed(permission, AuthorizationContext(ME, setOf(MemberRole.MEMBER)), at = START.plusMinutes(10))
+            }
+        }
     }
 
     // ---- 방 ----
@@ -339,21 +331,6 @@ class AuthorizationServiceTest {
     private fun action(room: RoomAuthorizationFacts) =
         AuthorizationContext(ME, resource = AuthorizationResource.RoomAction(room, targetMemberId = TARGET))
 
-    private fun reservation(ownerId: Long) = AuthorizationContext(ME, resource = AuthorizationResource.Reservation(ownerId, START))
-
-    private fun creation(
-        memberId: Long = ME,
-        roles: Set<MemberRole> = setOf(MemberRole.MEMBER),
-        status: MemberStatus = MemberStatus.ACTIVE,
-        onboarded: Boolean = true,
-        role: ReservationRole = INTERVIEWEE,
-        hasProfile: Boolean = true,
-    ) = AuthorizationContext(
-        ME,
-        roles,
-        AuthorizationResource.ReservationCreation(ReservationCreationFacts(memberId, status, onboarded, START, role, hasProfile)),
-    )
-
     private fun Instant.minusMinutes(m: Long) = minus(Duration.ofMinutes(m))
 
     private fun Instant.plusMinutes(m: Long) = plus(Duration.ofMinutes(m))
@@ -367,8 +344,5 @@ class AuthorizationServiceTest {
         val START: Instant = Instant.parse("2026-12-10T11:00:00Z")
         val INTERVIEW_ENDS_AT: Instant = START.plus(Duration.ofMinutes(30))
         val EVALUATION_DEADLINE: Instant = INTERVIEW_ENDS_AT.plus(Duration.ofMinutes(5))
-
-        /** 예약 마감(시작 1시간 전)보다 앞선 시각. 거부가 시간 조건이 아니라 해당 조건 때문인지 보게 한다 */
-        val BOOKABLE: Instant = START.minus(Duration.ofHours(2))
     }
 }

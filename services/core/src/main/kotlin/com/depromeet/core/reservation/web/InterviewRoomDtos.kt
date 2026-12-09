@@ -76,7 +76,7 @@ data class InterviewRoomResponse(
     )
     val status: RoomStatus,
     val seats: RoomSeatsResponse,
-    @field:Schema(description = "이 방에 있는 내 예약(취소되지 않은 것)의 ID. 예약 API가 생기기 전까지는 항상 null", nullable = true)
+    @field:Schema(description = "이 방에 있는 내 예약(취소되지 않은 것)의 ID. 없으면 null", nullable = true)
     val myReservationId: Long?,
 ) {
     companion object {
@@ -94,7 +94,7 @@ data class InterviewRoomResponse(
                         interviewee = SeatsResponse(room.seatsOf(ReservationRole.INTERVIEWEE), view.intervieweeSeatsLeft),
                         interviewer = SeatsResponse(room.seatsOf(ReservationRole.INTERVIEWER), view.interviewerSeatsLeft),
                     ),
-                myReservationId = null,
+                myReservationId = view.myReservationId,
             )
         }
     }

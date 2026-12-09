@@ -47,14 +47,6 @@ class AuthorizationService(
                     canReadResume(context, now)
                 }
 
-                AuthorizationRule.RESERVATION_CREATE -> {
-                    canCreateReservation(context, now)
-                }
-
-                AuthorizationRule.RESERVATION_CANCEL -> {
-                    canCancelReservation(context, now)
-                }
-
                 AuthorizationRule.ROOM_INTERVIEWER -> {
                     hasReservationRole(context, context.subjectId, ReservationRole.INTERVIEWER)
                 }
@@ -87,28 +79,6 @@ class AuthorizationService(
             hasReservationRole(room, resource.targetMemberId, ReservationRole.INTERVIEWEE) &&
             !now.isBefore(room.startsAt.minusSeconds(ONE_HOUR_SECONDS)) &&
             !now.isAfter(room.evaluationDeadline)
-    }
-
-    private fun canCreateReservation(
-        context: AuthorizationContext,
-        now: Instant,
-    ): Boolean {
-        val facts = (context.resource as? AuthorizationResource.ReservationCreation)?.facts ?: return false
-        return context.subjectId == facts.memberId &&
-            hasRole(context, MemberRole.MEMBER) &&
-            facts.memberStatus == MemberStatus.ACTIVE &&
-            facts.onboardingCompleted &&
-            !now.isAfter(facts.startsAt.minusSeconds(ONE_HOUR_SECONDS)) &&
-            (facts.role != ReservationRole.INTERVIEWEE || facts.hasInterviewProfile)
-    }
-
-    private fun canCancelReservation(
-        context: AuthorizationContext,
-        now: Instant,
-    ): Boolean {
-        val reservation = context.resource as? AuthorizationResource.Reservation ?: return false
-        return isOwner(context.subjectId, reservation.ownerId) &&
-            now.isBefore(reservation.startsAt.minusSeconds(ONE_HOUR_SECONDS))
     }
 
     private fun canJoinRoom(
@@ -191,7 +161,6 @@ class AuthorizationService(
         when (this) {
             is AuthorizationResource.Owned -> ownerId
             is AuthorizationResource.Resume -> ownerId
-            is AuthorizationResource.Reservation -> ownerId
             else -> null
         }
 

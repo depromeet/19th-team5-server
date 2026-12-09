@@ -1,10 +1,7 @@
 package com.depromeet.core.global.security
 
 import com.depromeet.core.member.domain.MemberRole
-import com.depromeet.core.reservation.domain.ReservationCreationFacts
-import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.RoomAuthorizationFacts
-import java.time.Instant
 
 /** 공통 접근 규칙. */
 enum class AuthorizationRule {
@@ -14,8 +11,6 @@ enum class AuthorizationRule {
     ADMIN,
     MEMBER,
     RESUME_READ,
-    RESERVATION_CREATE,
-    RESERVATION_CANCEL,
     ROOM_INTERVIEWER,
     ROOM_JOIN,
     INTERVIEWEE_TO_INTERVIEWER,
@@ -45,9 +40,9 @@ enum class Permission(
     ROOM_REQUEST_CREATE("room-request:create", AuthorizationRule.MEMBER),
     ROOM_REQUEST_LIST("room-request:list", AuthorizationRule.ADMIN),
     ROOM_REQUEST_REVIEW("room-request:review", AuthorizationRule.ADMIN),
-    RESERVATION_CREATE("reservation:create", AuthorizationRule.RESERVATION_CREATE),
-    RESERVATION_READ("reservation:read", AuthorizationRule.SELF),
-    RESERVATION_CANCEL("reservation:cancel", AuthorizationRule.RESERVATION_CANCEL),
+    RESERVATION_CREATE("reservation:create", AuthorizationRule.MEMBER),
+    RESERVATION_READ("reservation:read", AuthorizationRule.MEMBER),
+    RESERVATION_CANCEL("reservation:cancel", AuthorizationRule.MEMBER),
     QUESTION_WRITE("question:write", AuthorizationRule.ROOM_INTERVIEWER),
     ROOM_JOIN("room.join", AuthorizationRule.ROOM_JOIN),
     EVALUATION_SUBMIT("evaluation:submit", AuthorizationRule.EVALUATION_SUBMIT),
@@ -70,15 +65,6 @@ sealed interface AuthorizationResource {
         val ownerId: Long,
         val room: RoomAuthorizationFacts? = null,
         val targetMemberId: Long? = null,
-    ) : AuthorizationResource
-
-    data class Reservation(
-        val ownerId: Long,
-        val startsAt: Instant,
-    ) : AuthorizationResource
-
-    data class ReservationCreation(
-        val facts: ReservationCreationFacts,
     ) : AuthorizationResource
 
     data class Room(

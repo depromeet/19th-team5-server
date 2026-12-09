@@ -62,7 +62,7 @@ interface AdminInterviewRoomApi {
         summary = "면접방 취소",
         description =
             "방은 지우지 않고 `CANCELED`로 바꾼다. 이미 취소된 방을 다시 취소해도 204. " +
-                "시작 시각 이후면 409 `RESERVATION_LOCKED`. 예약 취소와 면접권 환불은 예약 기능과 함께 붙는다",
+                "시작 시각 이후면 409 `RESERVATION_LOCKED`. 그 방의 `RESERVED` 예약은 `CANCELED`(`ROOM_CANCELED`)가 되고, 면접자의 면접권은 돌아온다. 이미 본인이 취소한 예약은 그대로(`MEMBER`)다",
     )
     @ApiResponse(responseCode = "204", description = "취소 성공")
     @ApiErrorCodes(FORBIDDEN, NOT_FOUND, RESERVATION_LOCKED)
