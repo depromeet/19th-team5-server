@@ -111,6 +111,7 @@ class EvaluationService(
                 authorizationService.check(
                     Permission.EVALUATION_SUBMIT,
                     context(memberId, roles, AuthorizationResource.RoomAction(facts, target.memberId)),
+                    now,
                 )
                 if (target.submitted) throw BusinessException(ErrorCode.ALREADY_EVALUATED)
 

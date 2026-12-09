@@ -87,6 +87,13 @@ class EvaluationBoundaryTest {
     }
 
     @Test
+    fun `시간 검사를 통과한 제출은 권한 검사가 늦은 시각을 읽어도 통과한다`() {
+        // 서비스는 마감 정각에 구간을 확인했고, 권한 판단은 같은 시각을 받아야 한다. 판단이 자기 시계(마감 1시간 뒤)를 읽으면 403이 된다
+        assertThatCode { submitAt(DEADLINE, authorizationNow = DEADLINE.plus(Duration.ofHours(1))) }.doesNotThrowAnyException()
+        assertThat(evaluationCount()).isEqualTo(1)
+    }
+
+    @Test
     fun `마감 뒤에는 다음 날이어도 낼 수 없다`() {
         assertThatThrownBy { submitAt(DEADLINE.plus(Duration.ofDays(1))) }
             .isInstanceOfSatisfying(BusinessException::class.java) { assertThat(it.errorCode).isEqualTo(ErrorCode.EVALUATION_CLOSED) }
@@ -100,7 +107,8 @@ class EvaluationBoundaryTest {
     private fun submitAt(
         now: Instant,
         intervieweeReservation: Long = target,
-    ) = serviceAt(now).submit(
+        authorizationNow: Instant = now,
+    ) = serviceAt(now, authorizationNow).submit(
         interviewerId,
         MEMBER,
         room,
@@ -112,14 +120,17 @@ class EvaluationBoundaryTest {
         ),
     )
 
-    private fun serviceAt(now: Instant): EvaluationService {
+    private fun serviceAt(
+        now: Instant,
+        authorizationNow: Instant = now,
+    ): EvaluationService {
         val clock = Clock.fixed(now, ZoneOffset.UTC)
         return EvaluationService(
             evaluationRepository,
             reservationRepository,
             roomRepository,
             memberService,
-            AuthorizationService(clock),
+            AuthorizationService(Clock.fixed(authorizationNow, ZoneOffset.UTC)),
             clock,
             transactionManager,
         )

@@ -1,5 +1,6 @@
 package com.depromeet.core.reservation.domain
 
+import com.depromeet.core.member.domain.CareerLevel
 import com.depromeet.core.member.domain.MemberStatus
 import java.time.Instant
 
@@ -23,6 +24,14 @@ data class RoomAuthorizationFacts(
     val startsAt: Instant,
     val interviewEndsAt: Instant,
     val evaluationDeadline: Instant,
+)
+
+/** 서류를 볼 면접자 한 명: 면접자 예약 ID와 그 회원의 공개 정보 */
+data class IntervieweeProfile(
+    val reservationId: Long,
+    val memberId: Long,
+    val nickname: String?,
+    val careerLevel: CareerLevel?,
 )
 
 /** 예약 저장소가 반환하는 방 참가 사실. 참가 중 예약 정의를 이 모델 한곳에 둔다. */

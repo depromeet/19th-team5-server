@@ -16,6 +16,9 @@ object EvaluationPolicy {
     /** 면접이 끝나고 평가표를 낼 수 있는 시간 (EVL-06) */
     val GRACE: Duration = Duration.ofMinutes(5)
 
+    /** 서류는 면접 시작 이 시간 전부터 열린다 */
+    val DOCUMENTS_LEAD: Duration = Duration.ofHours(1)
+
     fun interviewEndsAt(startsAt: Instant): Instant = startsAt + RoomStatus.INTERVIEW_LENGTH
 
     fun deadline(startsAt: Instant): Instant = interviewEndsAt(startsAt) + GRACE
@@ -28,6 +31,12 @@ object EvaluationPolicy {
         startsAt: Instant,
         now: Instant,
     ): Boolean = now > deadline(startsAt)
+
+    /** 면접관이 면접자 서류를 보는 시간: 시작 1시간 전부터 평가 마감 정각까지. 권한 규칙 `RESUME_READ`와 같은 구간이다 */
+    fun isDocumentsOpenAt(
+        startsAt: Instant,
+        now: Instant,
+    ): Boolean = now >= startsAt.minus(DOCUMENTS_LEAD) && now <= deadline(startsAt)
 
     /** 면접이 끝난 때부터 마감 정각까지. 권한 규칙 `EVALUATION_SUBMIT`과 같은 구간이다 */
     fun isOpenAt(
