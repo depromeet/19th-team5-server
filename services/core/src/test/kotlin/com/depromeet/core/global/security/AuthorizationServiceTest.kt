@@ -199,6 +199,18 @@ class AuthorizationServiceTest {
     // ---- 방 ----
 
     @Nested
+    inner class `질문 조회` {
+        @Test
+        fun `같은 방 면접관 허용`() = allowed(Permission.QUESTION_READ, roomCtx(room()))
+
+        @Test
+        fun `같은 방 면접자 거부`() = denied(Permission.QUESTION_READ, roomCtx(room(fact(ME, INTERVIEWEE))))
+
+        @Test
+        fun `취소한 면접관 거부`() = denied(Permission.QUESTION_READ, roomCtx(room(fact(ME, INTERVIEWER, CANCELED))))
+    }
+
+    @Nested
     inner class `질문 작성` {
         @Test
         fun `같은 방 면접관 허용`() = allowed(Permission.QUESTION_WRITE, roomCtx(room()))

@@ -127,6 +127,8 @@ class RoutePermissionTest {
                 "DELETE /api/v1/reservations/{reservationId}" to "reservation:cancel",
                 "GET /api/v1/interview-rooms/{roomId}/evaluations" to "evaluation:read",
                 "GET /api/v1/interview-rooms/{roomId}/interviewees" to "resume:read",
+                "GET /api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions" to "question:read",
+                "PUT /api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions" to "question:write",
                 "POST /api/v1/interview-rooms/{roomId}/evaluations" to "evaluation:submit",
                 "GET /api/v1/reservations/{reservationId}/result" to "feedback:read",
                 "GET /api/v1/admin/room-requests" to "room-request:list",
