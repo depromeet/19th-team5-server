@@ -129,6 +129,7 @@ class RoutePermissionTest {
                 "GET /api/v1/interview-rooms/{roomId}/interviewees" to "resume:read",
                 "GET /api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions" to "question:read",
                 "PUT /api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions" to "question:write",
+                "GET /api/v1/members/me/questions" to "question:archive",
                 "POST /api/v1/interview-rooms/{roomId}/evaluations" to "evaluation:submit",
                 "GET /api/v1/reservations/{reservationId}/result" to "feedback:read",
                 "GET /api/v1/admin/room-requests" to "room-request:list",

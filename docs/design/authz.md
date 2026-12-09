@@ -106,6 +106,7 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | --- | --- | --- | --- |
 | `question:read` | 같은 방 면접관 | 내가 이 면접자를 위해 저장한 질문만 보인다 | core |
 | `question:write` | 같은 방 면접관 | 면접자별 질문·질문 의도는 필수, 모범 답변 방향은 선택. 자동 저장. 질문 수와 새 흐름에서의 사용 방식은 미정 | core |
+| `question:archive` | `MEMBER` | 내가 면접관으로 쓴 질문만 보인다. 라우트에서 역할만 본다 | core |
 
 **면접 진행 (방 안)**
 
@@ -204,6 +205,7 @@ GET /api/v1/members/2/resume/files/1
 | `GET /api/v1/interview-rooms/{roomId}/interviewees` | `resume:read` |
 | `GET /api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions` | `question:read` |
 | `PUT /api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions` | `question:write` |
+| `GET /api/v1/members/me/questions` | `question:archive` |
 | `GET /api/v1/reservations` | `reservation:read` |
 | `GET /api/v1/reservations/{reservationId}` | `reservation:read` |
 | `DELETE /api/v1/reservations/{reservationId}` | `reservation:cancel` |
@@ -218,7 +220,7 @@ GET /api/v1/members/2/resume/files/1
 
 `GET /actuator/health`는 Spring Actuator 경로로, MVC 컨트롤러 라우트 목록과 별도로 공개 경로 설정에서 관리한다. 비밀번호 재설정 API와 자소서·포트폴리오 API는 명세 초안만 있고 현재 컨트롤러가 없어 이 목록에는 넣지 않는다.
 
-현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`, `resume:read`(본인만. 같은 방 면접관 경로는 예약 구현과 함께 연결), `resume:write`, `room:list`, `room:read`, `room:create`, `room:cancel`, `reservation:create`, `reservation:read`, `reservation:cancel`, `evaluation:read`, `evaluation:submit`, `feedback:read`, `question:read`, `question:write`, `room-request:create`, `room-request:list`, `room-request:review`이다. 모든 정책 판단은 이 함수 한곳에서 한다. core의 `Permission`에는 검사 칸에 core가 있는 행만 둔다. 검사 위치가 realtime이거나 미정인 행(`room.setReady`, `interview.sit`, `interview.askQuestion`, `room.leave`, `recording:choose`, `chat:send`, `chat:report`)과 API가 없는 `notice:write`는 넣지 않는다. 위치가 정해지면 그때 추가한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약 API 세 권한(`reservation:*`)은 라우트에서 `MEMBER` 역할만 보고, 온보딩·이용 제한·마감·자리·면접권·남의 예약 판단은 예약 서비스가 한다([예약 설계](reservation.md) 「정한 것」). `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
+현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`, `resume:read`(본인만. 같은 방 면접관 경로는 예약 구현과 함께 연결), `resume:write`, `room:list`, `room:read`, `room:create`, `room:cancel`, `reservation:create`, `reservation:read`, `reservation:cancel`, `evaluation:read`, `evaluation:submit`, `feedback:read`, `question:read`, `question:write`, `question:archive`, `room-request:create`, `room-request:list`, `room-request:review`이다. 모든 정책 판단은 이 함수 한곳에서 한다. core의 `Permission`에는 검사 칸에 core가 있는 행만 둔다. 검사 위치가 realtime이거나 미정인 행(`room.setReady`, `interview.sit`, `interview.askQuestion`, `room.leave`, `recording:choose`, `chat:send`, `chat:report`)과 API가 없는 `notice:write`는 넣지 않는다. 위치가 정해지면 그때 추가한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약 API 세 권한(`reservation:*`)은 라우트에서 `MEMBER` 역할만 보고, 온보딩·이용 제한·마감·자리·면접권·남의 예약 판단은 예약 서비스가 한다([예약 설계](reservation.md) 「정한 것」). `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
 
 ## 테스트
 

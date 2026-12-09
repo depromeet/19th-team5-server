@@ -43,6 +43,7 @@ enum class Permission(
     RESERVATION_CREATE("reservation:create", AuthorizationRule.MEMBER),
     RESERVATION_READ("reservation:read", AuthorizationRule.MEMBER),
     RESERVATION_CANCEL("reservation:cancel", AuthorizationRule.MEMBER),
+    QUESTION_ARCHIVE("question:archive", AuthorizationRule.MEMBER),
     QUESTION_READ("question:read", AuthorizationRule.ROOM_INTERVIEWER),
     QUESTION_WRITE("question:write", AuthorizationRule.ROOM_INTERVIEWER),
     ROOM_JOIN("room.join", AuthorizationRule.ROOM_JOIN),
