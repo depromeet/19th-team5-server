@@ -32,6 +32,9 @@ class CoverLetterService(
         return coverLetterRepository.findAllByMemberIdOrderByIdDesc(memberId)
     }
 
+    /** 면접관이 면접자 서류를 볼 때. 권한은 부르는 쪽이 이미 확인했다 */
+    fun findAllOf(memberId: Long): List<CoverLetter> = coverLetterRepository.findAllByMemberIdOrderByIdDesc(memberId)
+
     fun create(
         memberId: Long,
         title: String,

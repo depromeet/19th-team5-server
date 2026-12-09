@@ -16,11 +16,15 @@ import java.time.Instant
 class AuthorizationService(
     private val clock: Clock,
 ) {
+    /**
+     * [now]는 시간 구간을 보는 규칙의 판정 시각이다. 호출하는 쪽이 앞서 같은 시각으로 구간을 이미 확인했다면 그 값을 넘겨,
+     * 두 검사 사이에 구간 끝을 넘겨 결과가 어긋나지 않게 한다. 생략하면 지금 시각이다.
+     */
     fun check(
         permission: Permission,
         context: AuthorizationContext,
+        now: Instant = clock.instant(),
     ) {
-        val now = clock.instant()
         val allowed =
             when (permission.rule) {
                 AuthorizationRule.SELF -> {

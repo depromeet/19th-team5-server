@@ -1,0 +1,294 @@
+package com.depromeet.core.reservation
+
+import com.depromeet.core.TestcontainersConfiguration
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.web.servlet.MockHttpServletRequestDsl
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import java.sql.Timestamp
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * 설계: docs/design/evaluation.md 「서류 열람」. 방은 30분 뒤에 시작해 열람 구간(시작 1시간 전~평가 마감) 안에 있다.
+ * 정확한 경계는 시각을 고정한 IntervieweeDocumentBoundaryTest가 본다.
+ */
+@Import(TestcontainersConfiguration::class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class IntervieweeDocumentApiTest {
+    @Autowired
+    lateinit var mockMvc: MockMvc
+
+    @Autowired
+    lateinit var jdbc: JdbcTemplate
+
+    private lateinit var interviewerToken: String
+    private lateinit var intervieweeToken: String
+    private var room = 0L
+    private var interviewee1 = 0L
+    private var interviewee2 = 0L
+
+    @BeforeEach
+    fun setUp() {
+        jdbc.execute(
+            "TRUNCATE cover_letter, experience, evaluation_keyword, evaluation, reservation, interview_room, refresh_token, " +
+                "refresh_token_family, member RESTART IDENTITY CASCADE",
+        )
+        interviewerToken = signup("interviewer@example.com")
+        intervieweeToken = signup("a@example.com")
+        room = insertRoom(startsAt = Instant.now().plus(Duration.ofMinutes(30)))
+        insertReservation(room, memberId("interviewer@example.com"), "INTERVIEWER")
+        interviewee1 = insertReservation(room, onboard("a@example.com", "차분한 수달", "UNDER_1Y"), "INTERVIEWEE")
+        interviewee2 = insertReservation(room, insertMember("b@example.com", "조용한 고래", "Y1_TO_3"), "INTERVIEWEE")
+    }
+
+    @Test
+    fun `토큰 없이 부르면 401`() {
+        mockMvc.get(path(room)).andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `면접관은 면접자마다 닉네임과 경력과 경험과 자소서를 예약 ID 순으로 본다`() {
+        experience(memberId("a@example.com"), "좌석 예약 리디자인", "디자이너", "맡은 일", "2025-03-01", "2025-08-01")
+        experience(memberId("a@example.com"), "최근 프로젝트", "개발", "재직 중", "2025-09-01", null)
+        coverLetter(memberId("a@example.com"), "지원 동기", "자유 형식 내용")
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.items.length()") { value(2) }
+                jsonPath("$.items[0].intervieweeId") { value(interviewee1.toInt()) }
+                jsonPath("$.items[0].nickname") { value("차분한 수달") }
+                jsonPath("$.items[0].careerLevel") { value("UNDER_1Y") }
+                jsonPath("$.items[0].experiences.length()") { value(2) }
+                jsonPath("$.items[0].experiences[0].title") { value("최근 프로젝트") }
+                jsonPath("$.items[0].experiences[0].endMonth") { value(null) }
+                jsonPath("$.items[0].experiences[1].startMonth") { value("2025-03") }
+                jsonPath("$.items[0].experiences[1].endMonth") { value("2025-08") }
+                jsonPath("$.items[0].coverLetters[0].title") { value("지원 동기") }
+                jsonPath("$.items[0].coverLetters[0].content") { value("자유 형식 내용") }
+                jsonPath("$.items[0].portfolios.length()") { value(0) }
+                jsonPath("$.items[1].intervieweeId") { value(interviewee2.toInt()) }
+                jsonPath("$.items[1].experiences.length()") { value(0) }
+                jsonPath("$.items[1].coverLetters.length()") { value(0) }
+            }
+    }
+
+    @Test
+    fun `서류가 하나도 없어도 면접자는 빈 배열로 나온다`() {
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect {
+                jsonPath("$.items.length()") { value(2) }
+                jsonPath("$.items[0].experiences.length()") { value(0) }
+            }
+    }
+
+    @Test
+    fun `응답에 회원 ID와 이메일이 없고 activityLevel도 없다`() {
+        val body =
+            mockMvc
+                .get(path(room)) { bearer(interviewerToken) }
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(body).doesNotContain("a@example.com", "b@example.com", "memberId", "activityLevel")
+    }
+
+    @Test
+    fun `취소된 면접자와 탈퇴한 면접자는 빠진다`() {
+        jdbc.update("UPDATE reservation SET status = 'CANCELED', cancel_reason = 'MEMBER' WHERE id = ?", interviewee1)
+        jdbc.update(
+            "UPDATE member SET status = 'WITHDRAWN', nickname = NULL, avatar_id = NULL, career_level = NULL, email = NULL, password_hash = NULL WHERE email = 'b@example.com'",
+        )
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect { jsonPath("$.items.length()") { value(0) } }
+    }
+
+    @Test
+    fun `다른 방 면접자의 서류는 섞이지 않는다`() {
+        val other = insertRoom(Instant.now().plus(Duration.ofMinutes(30)))
+        insertReservation(other, insertMember("c@example.com", "다른 방 면접자", "OVER_3Y"), "INTERVIEWEE")
+
+        val body =
+            mockMvc
+                .get(path(room)) { bearer(interviewerToken) }
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(body).doesNotContain("다른 방 면접자")
+    }
+
+    @Test
+    fun `면접자와 이 방과 상관없는 회원은 403이다`() {
+        val stranger = signup("stranger@example.com")
+
+        mockMvc.get(path(room)) { bearer(intervieweeToken) }.andExpect { status { isForbidden() } }
+        mockMvc.get(path(room)) { bearer(stranger) }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `취소된 면접관 예약은 403이다`() {
+        jdbc.update("UPDATE reservation SET status = 'CANCELED', cancel_reason = 'MEMBER' WHERE role = 'INTERVIEWER'")
+
+        mockMvc.get(path(room)) { bearer(interviewerToken) }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `없는 방은 404다`() {
+        mockMvc.get(path(9999)) { bearer(interviewerToken) }.andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `시작 1시간 전보다 이르면 409 DOCUMENTS_NOT_OPEN`() {
+        jdbc.update(
+            "UPDATE interview_room SET starts_at = ? WHERE id = ?",
+            Timestamp.from(Instant.now().plus(Duration.ofMinutes(90))),
+            room,
+        )
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect {
+                status { isConflict() }
+                jsonPath("$.code") { value("DOCUMENTS_NOT_OPEN") }
+            }
+    }
+
+    @Test
+    fun `평가 마감이 지나면 409 DOCUMENTS_NOT_OPEN`() {
+        jdbc.update(
+            "UPDATE interview_room SET starts_at = ? WHERE id = ?",
+            Timestamp.from(Instant.now().minus(Duration.ofMinutes(40))),
+            room,
+        )
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect {
+                status { isConflict() }
+                jsonPath("$.code") { value("DOCUMENTS_NOT_OPEN") }
+            }
+    }
+
+    @Test
+    fun `이 방 면접관이 아니면 시간이 밖이어도 403이 먼저다`() {
+        jdbc.update("UPDATE interview_room SET starts_at = ? WHERE id = ?", Timestamp.from(Instant.now().plus(Duration.ofDays(1))), room)
+
+        mockMvc.get(path(room)) { bearer(intervieweeToken) }.andExpect { status { isForbidden() } }
+    }
+
+    private fun path(roomId: Long) = "/api/v1/interview-rooms/$roomId/interviewees"
+
+    private fun experience(
+        memberId: Long,
+        title: String,
+        role: String,
+        description: String,
+        start: String,
+        end: String?,
+    ) {
+        jdbc.update(
+            "INSERT INTO experience (member_id, title, role, description, start_month, end_month, created_at, updated_at) " +
+                "VALUES (?, ?, ?, ?, ?::date, ?::date, now(), now())",
+            memberId,
+            title,
+            role,
+            description,
+            start,
+            end,
+        )
+    }
+
+    private fun coverLetter(
+        memberId: Long,
+        title: String,
+        content: String,
+    ) {
+        jdbc.update(
+            "INSERT INTO cover_letter (member_id, title, content, created_at, updated_at) VALUES (?, ?, ?, now(), now())",
+            memberId,
+            title,
+            content,
+        )
+    }
+
+    private fun signup(email: String): String {
+        val body =
+            mockMvc
+                .post("/api/v1/auth/signup") {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"email":"$email","password":"abcd1234!"}"""
+                }.andReturn()
+                .response.contentAsString
+        return Regex("\"accessToken\":\"([^\"]+)\"").find(body)!!.groupValues[1]
+    }
+
+    private fun memberId(email: String): Long = jdbc.queryForObject("SELECT id FROM member WHERE email = ?", Long::class.java, email)!!
+
+    /** 가입한 회원에게 닉네임과 경력 구분을 채운다 */
+    private fun onboard(
+        email: String,
+        nickname: String,
+        careerLevel: String,
+    ): Long {
+        jdbc.update("UPDATE member SET nickname = ?, avatar_id = 1, career_level = ? WHERE email = ?", nickname, careerLevel, email)
+        return memberId(email)
+    }
+
+    private fun insertMember(
+        email: String,
+        nickname: String,
+        careerLevel: String,
+    ): Long =
+        jdbc.queryForObject(
+            "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, career_level, created_at, updated_at) " +
+                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', ?, 1, ?, now(), now()) RETURNING id",
+            Long::class.java,
+            email,
+            nickname,
+            careerLevel,
+        )!!
+
+    private fun insertRoom(startsAt: Instant): Long =
+        jdbc.queryForObject(
+            "INSERT INTO interview_room " +
+                "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, created_at, updated_at) " +
+                "VALUES ('인성면접 A룸', 'PERSONALITY', ?, ?, 2, 2, now(), now()) RETURNING id",
+            Long::class.java,
+            Timestamp.from(startsAt),
+            Timestamp.from(startsAt.minus(Duration.ofDays(2))),
+        )!!
+
+    private fun insertReservation(
+        roomId: Long,
+        memberId: Long,
+        role: String,
+    ): Long =
+        jdbc.queryForObject(
+            "INSERT INTO reservation (room_id, member_id, role, status, created_at, updated_at) " +
+                "VALUES (?, ?, ?, 'RESERVED', now(), now()) RETURNING id",
+            Long::class.java,
+            roomId,
+            memberId,
+            role,
+        )!!
+
+    private fun MockHttpServletRequestDsl.bearer(token: String) {
+        header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+    }
+}
