@@ -177,7 +177,7 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 
 **gRPC** (realtime → core)
 
-- `GetInterview(name)`: 면접 시작 시각, 1·2·3부 시간, 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
+- `GetInterview(name)`: 면접 시작 시각, 면접 전체 길이(`duration`), 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
 
 ## 관련 결정
 

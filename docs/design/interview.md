@@ -26,7 +26,7 @@
 
 ## 서버별 역할
 
-- core (Kotlin): 면접 시간표(시작 시각, 단계별 시간)와 참가자 역할의 원본 데이터를 제공한다. 방에 들어올 수 있는 시간(대기실 오픈부터 면접 종료까지)을 정하고, 그 밖이면 `GetInterview`를 `FAILED_PRECONDITION`으로 거절한다. `GetInterview`는 시작 시각과 1·2·3부 시간, 참가자 목록을 함께 돌려준다([RFC-0001](../rfc/0001-room-interview-grpc.md)). 착석 시간(60초)은 예약 데이터가 아니라 진행 규칙이라 실시간 서버가 정한다.
+- core (Kotlin): 면접 시간표(시작 시각, 전체 길이)와 참가자 역할의 원본 데이터를 제공한다. 취소된 방이면 `GetInterview`를 `FAILED_PRECONDITION`으로 거절하고, 대기실 오픈 전이나 면접이 끝난 시점은 realtime이 시작 시각과 `duration`으로 판단한다. `GetInterview`는 시작 시각과 `duration`, 참가자 목록을 함께 돌려준다([RFC-0001](../rfc/0001-room-interview-grpc.md)). 착석 시간(60초)은 예약 데이터가 아니라 진행 규칙이라 실시간 서버가 정한다.
 - realtime (Go): 면접 진행 상태 머신과 서버 타이머 관리, 지금 질문 보관, `interview.*` 메시지 파싱·권한·단계 검증, `interview.state` 단건 전송과 브로드캐스트.
 
 ## 흐름
