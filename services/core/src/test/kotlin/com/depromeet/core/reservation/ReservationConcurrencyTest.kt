@@ -12,6 +12,7 @@ import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.service.InterviewRoomService
 import com.depromeet.core.reservation.service.ReservationService
+import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -58,6 +59,8 @@ class ReservationConcurrencyTest {
     @Autowired lateinit var memberService: MemberService
 
     @Autowired lateinit var experienceService: ExperienceService
+
+    @Autowired lateinit var coverLetterService: CoverLetterService
 
     @Autowired lateinit var transactionManager: PlatformTransactionManager
 
@@ -343,6 +346,7 @@ class ReservationConcurrencyTest {
                 memberRepository,
                 memberService,
                 experienceService,
+                coverLetterService,
                 clock,
                 transactionManager,
             )

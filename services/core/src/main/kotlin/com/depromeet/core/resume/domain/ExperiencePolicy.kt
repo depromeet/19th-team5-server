@@ -1,6 +1,5 @@
 package com.depromeet.core.resume.domain
 
-import com.depromeet.core.global.text.VisibleText
 import java.time.Clock
 import java.time.YearMonth
 import java.time.ZoneId
@@ -24,11 +23,11 @@ object ExperiencePolicy {
 
     private val MONTH = Regex("""\d{4}-\d{2}""")
 
-    fun isValidTitle(raw: String): Boolean = isValidText(raw, TITLE_MAX, allowNewline = false)
+    fun isValidTitle(raw: String): Boolean = ResumeText.isValid(raw, TITLE_MAX, allowNewline = false)
 
-    fun isValidRole(raw: String): Boolean = isValidText(raw, ROLE_MAX, allowNewline = false)
+    fun isValidRole(raw: String): Boolean = ResumeText.isValid(raw, ROLE_MAX, allowNewline = false)
 
-    fun isValidDescription(raw: String): Boolean = isValidText(raw, DESCRIPTION_MAX, allowNewline = true)
+    fun isValidDescription(raw: String): Boolean = ResumeText.isValid(raw, DESCRIPTION_MAX, allowNewline = true)
 
     /** `2024-03`만 받는다. `2024-3`, `2024-13`, `2024-03-01`은 null */
     fun parseMonth(raw: String): YearMonth? {
@@ -43,35 +42,4 @@ object ExperiencePolicy {
     ): Boolean = start <= thisMonth && (end == null || (start <= end && end <= thisMonth))
 
     fun thisMonth(clock: Clock): YearMonth = YearMonth.now(clock.withZone(ZONE))
-
-    private fun isValidText(
-        raw: String,
-        max: Int,
-        allowNewline: Boolean,
-    ): Boolean {
-        if (raw.isBlank()) return false
-        if (VisibleText.hasControlChar(raw, allowNewline)) return false
-        if (raw.codePoints().anyMatch(::isEmoji)) return false
-        return VisibleText.fits(raw, max)
-    }
-
-    /**
-     * 그림 이모지와 이모지를 만드는 문자. 기본으로 컬러 그림으로 보이는 문자(Emoji_Presentation)와,
-     * 다른 문자를 이모지로 바꾸거나 잇는 문자(U+FE0F, ZWJ, 키캡, 피부색, 국기 문자, 태그 문자)를 막는다.
-     * ★ ▶ ✔ © ™ ♥처럼 기본이 글자 모양인 기호는 받는다. 이력서의 글머리 기호로 쓰인다. 뒤에 U+FE0F가 붙어 그림이 되면 막힌다
-     */
-    private fun isEmoji(codePoint: Int): Boolean =
-        Character.isEmojiPresentation(codePoint) ||
-            Character.isEmojiModifier(codePoint) ||
-            codePoint == VARIATION_EMOJI ||
-            codePoint == ZWJ ||
-            codePoint == KEYCAP ||
-            codePoint in REGIONAL_INDICATORS ||
-            codePoint in TAGS
-
-    private const val VARIATION_EMOJI = 0xFE0F
-    private const val ZWJ = 0x200D
-    private const val KEYCAP = 0x20E3
-    private val REGIONAL_INDICATORS = 0x1F1E6..0x1F1FF
-    private val TAGS = 0xE0020..0xE007F
 }

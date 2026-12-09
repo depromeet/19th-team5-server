@@ -12,6 +12,7 @@ import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
+import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
@@ -41,6 +42,7 @@ class ReservationService(
     private val memberRepository: MemberRepository,
     private val memberService: MemberService,
     private val experienceService: ExperienceService,
+    private val coverLetterService: CoverLetterService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -78,7 +80,7 @@ class ReservationService(
                     throw BusinessException(ErrorCode.ROOM_FULL)
                 }
                 if (role == ReservationRole.INTERVIEWEE) {
-                    if (!experienceService.hasAny(memberId)) {
+                    if (!experienceService.hasAny(memberId) && !coverLetterService.hasAny(memberId)) {
                         throw BusinessException(
                             ErrorCode.PROFILE_INCOMPLETE,
                             properties = mapOf(REQUIRED_ONE_OF to REQUIRED_DOCUMENTS),
@@ -145,7 +147,7 @@ class ReservationService(
     private companion object {
         const val REQUIRED_ONE_OF = "requiredOneOf"
 
-        /** 지금은 경험만 등록할 수 있다. 자기소개서·포트폴리오 API가 생기면 명세대로 넓힌다 */
-        val REQUIRED_DOCUMENTS = listOf("EXPERIENCE")
+        /** 포트폴리오 API(#65)가 생기면 명세대로 `PORTFOLIO`를 더한다 */
+        val REQUIRED_DOCUMENTS = listOf("EXPERIENCE", "COVER_LETTER")
     }
 }
