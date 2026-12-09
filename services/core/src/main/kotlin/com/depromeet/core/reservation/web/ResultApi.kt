@@ -1,0 +1,26 @@
+package com.depromeet.core.reservation.web
+
+import com.depromeet.core.global.error.ErrorCode.FORBIDDEN
+import com.depromeet.core.global.error.ErrorCode.NOT_FOUND
+import com.depromeet.core.global.error.ErrorCode.RESULT_NOT_READY
+import com.depromeet.core.global.openapi.ApiErrorCodes
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.tags.Tag
+import org.springframework.security.oauth2.jwt.Jwt
+
+/** [ResultController]의 API 문서. 명세: 노션 피드백 API 명세, 설계: docs/design/evaluation.md */
+@Tag(name = "결과", description = "면접자가 면접이 끝난 뒤 받은 평가를 본다. 면접관은 닉네임 없이 번호로만 보인다")
+interface ResultApi {
+    @Operation(
+        summary = "내 결과 봉투",
+        description =
+            "예약한 면접자 본인만 부를 수 있다. 남의 예약, 없는 예약, 면접관 예약, 취소된 예약은 모두 같은 404다. " +
+                "평가 마감(면접 종료 5분 뒤) 정각까지는 409 `RESULT_NOT_READY`이고, 그 뒤부터 열린다(개발 임시값). " +
+                "평가가 하나도 없으면 200에 빈 `keywords`·`comments`다. `questions`는 항상 빈 배열이고 `activityLevel`은 아직 내려주지 않는다",
+    )
+    @ApiErrorCodes(FORBIDDEN, NOT_FOUND, RESULT_NOT_READY)
+    fun result(
+        jwt: Jwt,
+        reservationId: Long,
+    ): ResultResponse
+}

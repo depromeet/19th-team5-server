@@ -20,6 +20,15 @@ object EvaluationPolicy {
 
     fun deadline(startsAt: Instant): Instant = interviewEndsAt(startsAt) + GRACE
 
+    /**
+     * 결과 봉투는 평가 마감이 지난 뒤에 한꺼번에 연다 (EVL-14 개발 임시값). 마감 정각까지는 평가표를 낼 수 있어서
+     * 그 정각은 아직 닫혀 있고, 마감을 넘긴 순간부터 열린다. 열린 뒤에는 평가가 더 늘지 않으므로 결과가 바뀌지 않는다.
+     */
+    fun isResultOpenAt(
+        startsAt: Instant,
+        now: Instant,
+    ): Boolean = now > deadline(startsAt)
+
     /** 면접이 끝난 때부터 마감 정각까지. 권한 규칙 `EVALUATION_SUBMIT`과 같은 구간이다 */
     fun isOpenAt(
         startsAt: Instant,
