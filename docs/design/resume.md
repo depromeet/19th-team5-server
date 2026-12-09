@@ -22,7 +22,7 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 
 **비목표**
 
-- 면접관의 서류 열람 API. 방·예약 데이터가 있어야 해서 예약 구현과 함께 만든다. 여기서는 열람에 쓸 조회만 둔다
+- 면접관의 서류 열람 API. 방·예약 데이터가 필요해서 평가 문서([evaluation.md](evaluation.md) 「서류 열람」)에서 다룬다. 여기서는 열람에 쓸 조회만 둔다
 - 서류 개수 제한 (경험·경력과 자기소개서는 개수 제한 없음)
 - 서류 내용 검열, 금칙어
 - 서류 수정 이력
@@ -157,7 +157,7 @@ Content-Type: application/merge-patch+json
 ### 다른 도메인에 주는 것
 
 - 예약: 면접자 예약 자격(RSV-08) 판단에 쓸 `hasAnyDocument(memberId)`. 경험·자소서·포트폴리오 중 하나라도 있으면 참이다. 지금은 경험과 자소서를 본다 (`PROFILE_INCOMPLETE`의 `requiredOneOf`는 `["EXPERIENCE", "COVER_LETTER"]`)
-- 면접관 열람: `resume:read` 판단을 통과한 뒤 쓸 `findAllByMember(memberId)`(경험), `findAllByMemberIdOrderByIdDesc(memberId)`(자소서). 열람 API는 따로 만든다
+- 면접관 열람: `resume:read` 판단을 통과한 뒤 쓸 `findAllByMember(memberId)`(경험), `findAllByMemberIdOrderByIdDesc(memberId)`(자소서). 열람 API는 `ExperienceService.findAllOf`, `CoverLetterService.findAllOf`를 쓴다 ([evaluation.md](evaluation.md))
 
 ## API
 

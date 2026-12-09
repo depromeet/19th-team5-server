@@ -200,6 +200,7 @@ GET /api/v1/members/2/resume/files/1
 | `GET /api/v1/interview-rooms/{roomId}/evaluations` | `evaluation:read` |
 | `POST /api/v1/interview-rooms/{roomId}/evaluations` | `evaluation:submit` |
 | `GET /api/v1/reservations/{reservationId}/result` | `feedback:read` |
+| `GET /api/v1/interview-rooms/{roomId}/interviewees` | `resume:read` |
 | `GET /api/v1/reservations` | `reservation:read` |
 | `GET /api/v1/reservations/{reservationId}` | `reservation:read` |
 | `DELETE /api/v1/reservations/{reservationId}` | `reservation:cancel` |
