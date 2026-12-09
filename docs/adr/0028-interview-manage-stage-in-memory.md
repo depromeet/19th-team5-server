@@ -1,6 +1,6 @@
 # 면접 진행 단계와 타이머는 실시간 서버 메모리에서 관리하고, 단계 전이는 `expectedStage`를 받는 전이 메시지로 한다
 
-승인 | 2026-12-02 | 관련 RFC: 없음
+승인, 일부 대체됨 → [ADR-0041](0041-interview-merge-parts-into-one-stage.md) (단계 목록, 수동 전이, 면접 끝 시각, `stageDurations` 삭제) | 2026-12-02 | 관련 RFC: 없음
 
 ## 상황
 

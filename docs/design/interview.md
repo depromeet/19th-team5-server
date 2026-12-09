@@ -47,8 +47,8 @@ stateDiagram-v2
 - 서버가 현재 단계(`stage`)와 기준 시각의 단일 진실 원천이다. 클라이언트는 `serverTime`과 로컬 시각의 차이를 보정해 `stageEndTime`까지 남은 시간을 표시한다.
 - 첫 참가자가 입장할 때 시작 시각이 아직 지나지 않았으면 `WAITING`으로 시작하고 시작 시각까지 타이머를 건다. 이미 시작 시각이 지났으면 즉시 `SEATING`으로 진입한다. core는 취소된 방만 거절하고(#82), realtime도 아직 대기실 오픈 전이나 면접이 끝난 뒤의 입장을 막지 않는다. 그래서 시작 시각 전이면 언제 첫 입장해도 `WAITING`이 생긴다.
 - `WAITING`, `SEATING`, `INTERVIEWING`은 각각 종료 시각(`stageEndTime`)에 도달하면 다음 단계로 자동 전이한다.
-- 면접은 1·2·3부로 나누지 않는다([권한 설계](authz.md)의 입력 정책). core는 면접 전체 길이(`duration`)를 시작 시각부터 세어 주고, `INTERVIEWING`은 `duration`에서 착석 시간(60초)을 뺀 만큼 이어진다.
-- `SEATING`부터는 각 단계의 시간을 그 단계에 실제로 들어간 시각부터 센다. 첫 입장이 시작 시각보다 늦거나 방이 다시 만들어지면 `FINISHED`도 그만큼 늦어진다.
+- core는 면접 전체 길이(`duration`)를 시작 시각부터 세어 준다. `INTERVIEWING`은 착석이 언제 끝났든 시작 시각 + `duration`에 끝난다([ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)).
+- `SEATING`은 실제로 들어간 시각부터 60초를 센다. 그래서 첫 입장이 시작 시각보다 늦으면 `INTERVIEWING`이 그만큼 짧아지고, 끝 시각이 지난 뒤 방이 다시 만들어지면 착석 뒤 바로 `FINISHED`가 된다.
 - `FINISHED`는 종료 상태이며 타이머를 걸지 않고 `stageEndTime`을 생략한다. 방, 연결, 음성은 강제로 닫지 않고 그대로 둔다([ADR-0028](../adr/0028-interview-manage-stage-in-memory.md)). 참가자가 모두 나가면 면접방 규칙대로 방이 지워진다.
 - 입장, 퇴장, 메시지, 타이머 만료는 방마다 들어온 순서대로 하나씩 처리한다. 타이머 만료는 그 타이머를 건 단계가 아직 현재 단계일 때만 전이시키고, 그 사이 다른 전이가 있었으면 무시한다.
 
@@ -81,10 +81,9 @@ sequenceDiagram
     R-->>A: interview.state (stage: FINISHED, ...)
 ```
 
-1. 면접관(`INTERVIEWER`)은 `INTERVIEWING` 단계에서 `interview.advanceStage`로 면접을 일찍 마칠 수 있다(`INTERVIEWING → FINISHED`).
-2. 면접관의 조기 종료를 허용할지는 정책이 아직 정하지 않았다. 정책이 막기로 하면 이 메시지를 없앤다.
-3. `interview.advanceStage`는 `expectedStage`를 필수로 받는다. `expectedStage`가 현재 서버 단계와 다르면 동시 클릭 경합이나 오래된 상태 기반 요청으로 보고 전이하지 않으며, 보낸 참가자에게 `interview.error`(`FAILED_PRECONDITION`)를 단건 전송한다.
-4. 전이에 성공하면 이전 단계의 서버 타이머를 취소하고, 다음 단계가 `FINISHED`가 아니면 새 타이머를 예약한 뒤 방 전체에 `interview.state`를 브로드캐스트한다.
+1. 면접관(`INTERVIEWER`)은 `INTERVIEWING` 단계에서 `interview.advanceStage`로 면접을 일찍 마칠 수 있다(`INTERVIEWING → FINISHED`, [ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)).
+2. `interview.advanceStage`는 `expectedStage`를 필수로 받는다. `expectedStage`가 현재 서버 단계와 다르면 동시 클릭 경합이나 오래된 상태 기반 요청으로 보고 전이하지 않으며, 보낸 참가자에게 `interview.error`(`FAILED_PRECONDITION`)를 단건 전송한다.
+3. 전이에 성공하면 서버 타이머를 취소하고 방 전체에 `interview.state`를 브로드캐스트한다.
 
 ### 질문 출제
 
@@ -133,7 +132,7 @@ sequenceDiagram
 | `interview.sit` | 클라이언트 → 서버 | `INTERVIEWEE` | 없음 | `SEATING` 단계에서 면접자 착석 보고 |
 | `interview.advanceStage` | 클라이언트 → 서버 | `INTERVIEWER` | `expectedStage` | 면접 조기 종료(`INTERVIEWING→FINISHED`) |
 | `interview.askQuestion` | 클라이언트 → 서버 | `INTERVIEWER` | `targetParticipantId`, `text` | `INTERVIEWING` 단계에서 면접자 한 명에게 질문 출제 |
-| `interview.state` | 서버 → 클라이언트 | - | `stage`, `serverTime`, `stageStartTime`, `stageEndTime`?, `stageDurations`, `seatedParticipantIds`, `autoSeated`, `currentQuestion`? | 입장·재접속 단건 스냅샷 및 단계·착석·지금 질문 변경 시 방 전체 브로드캐스트 |
+| `interview.state` | 서버 → 클라이언트 | - | `stage`, `serverTime`, `stageStartTime`, `stageEndTime`?, `seatedParticipantIds`, `autoSeated`, `currentQuestion`? | 입장·재접속 단건 스냅샷 및 단계·착석·지금 질문 변경 시 방 전체 브로드캐스트 |
 | `interview.error` | 서버 → 클라이언트 | - | `reason`, `message`, `metadata` | 처리하지 못한 메시지 단건 에러 |
 
 | 필드 | 타입 | 설명 |
@@ -143,7 +142,6 @@ sequenceDiagram
 | `serverTime` | string | 이 스냅샷을 만든 서버 시각. RFC 3339 UTC 문자열이고 소수 초는 밀리초 3자리로 고정한다(예: `2026-12-05T13:01:00.000Z`). ECMAScript `Date.parse`가 표준으로 해석하는 형식이다 |
 | `stageStartTime` | string | 현재 단계가 시작된 시각. `serverTime`과 같은 형식 |
 | `stageEndTime` | string (선택) | 현재 단계가 자동으로 끝나는 시각. `serverTime`과 같은 형식. `FINISHED` 단계에서는 생략한다 |
-| `stageDurations` | object | 단계별 제한 시간(단위: 초, 정수). `seatingDurationSeconds`, `interviewingDurationSeconds`를 담는다 |
 | `seatedParticipantIds` | array | 착석한 참가자의 `participantId` 목록. 오름차순 정렬. 착석한 참가자가 없으면 빈 배열(`[]`). `SEATING`까지는 지금 상태이고, `INTERVIEWING`부터는 착석 판정이 끝난 시점의 기록이다. `INTERVIEWING`부터 클라이언트는 이 목록과 관계없이 방의 모든 참가자를 자리에 앉힌다 |
 | `targetParticipantId` | string | `interview.askQuestion`: 질문을 받을 면접자의 `participantId`. 필수이며 빈 문자열을 허용하지 않는다 |
 | `text` | string | `interview.askQuestion`: 질문 문구. 필수이며 빈 문자열을 허용하지 않는다. 길이는 WebSocket 메시지 크기 제한만 받는다. 메시지 전체가 32768바이트를 넘으면 `interview.error` 없이 연결이 `1009`로 닫히고 질문은 적용되지 않으므로, 면접관 화면이 이보다 짧게 보낸다 |
@@ -177,5 +175,6 @@ sequenceDiagram
 - [ADR-0020: 면접방 입장은 연결 뒤 메시지로 하고, 참가자 목록은 바뀔 때마다 전체를 보낸다](../adr/0020-room-join-by-message-and-send-whole-list.md)
 - [ADR-0028: 면접 진행 단계와 타이머는 실시간 서버 메모리에서 관리하고, 단계 전이는 `expectedStage`를 받는 전이 메시지로 한다](../adr/0028-interview-manage-stage-in-memory.md)
 - [ADR-0029: 출제한 질문은 `interview.state`의 지금 질문으로 공유하고, 실시간 서버는 질문 문구를 검증하지 않는다](../adr/0029-interview-share-question-in-state.md)
+- [ADR-0041: 면접 진행의 1·2·3부를 `INTERVIEWING` 단계 하나로 합친다](../adr/0041-interview-merge-parts-into-one-stage.md)
 - [ADR-0030: 실시간 서버는 core의 `GetInterview` 하나로 면접 시간표와 참가자 목록을 받는다](../adr/0030-room-get-interview-over-grpc.md)
 - [ADR-0031: 실시간 서버는 JWKS 캐시를 직접 짜고, 면접 진행 방은 core 예약을 받은 뒤 만든다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)
