@@ -34,6 +34,8 @@ class ErrorCodeSpecTest {
             "ALREADY_RESERVED" to 409,
             "NOT_ENOUGH_TICKETS" to 409,
             "PROFILE_INCOMPLETE" to 409,
+            "EVALUATION_CLOSED" to 409,
+            "ALREADY_EVALUATED" to 409,
             // 개설 요청 (노션 면접방 API 명세 「면접방 개설 요청」, docs/design/reservation.md 「개설 요청」)
             "MEMBER_RESTRICTED" to 403,
             "ROOM_REQUEST_LIMIT_EXCEEDED" to 409,
