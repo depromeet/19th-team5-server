@@ -5,6 +5,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.DefaultApplicationArguments
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
@@ -32,7 +33,7 @@ class DevSeedRunnerTest {
         )
     }
 
-    private fun runner() = DevSeedRunner(jdbc, passwordEncoder, clock, transactionTemplate)
+    private fun runner() = DevSeedRunner(jdbc, passwordEncoder, clock, transactionTemplate, PASSWORD)
 
     private fun count(table: String) = jdbc.queryForObject("SELECT count(*) FROM $table", Int::class.java)!!
 
@@ -45,7 +46,7 @@ class DevSeedRunnerTest {
         assertThat(jdbc.queryForList("SELECT email FROM member WHERE role = 'MEMBER' ORDER BY email", String::class.java))
             .containsExactly("user1@moing.test", "user2@moing.test")
         val hash = jdbc.queryForObject("SELECT password_hash FROM member WHERE email = 'user1@moing.test'", String::class.java)!!
-        assertThat(passwordEncoder.matches(DevSeedRunner.PASSWORD, hash)).isTrue()
+        assertThat(passwordEncoder.matches(PASSWORD, hash)).isTrue()
     }
 
     @Test
@@ -98,5 +99,16 @@ class DevSeedRunnerTest {
 
         val hidden = jdbc.queryForList("SELECT title FROM interview_room WHERE opens_at > now()", String::class.java)
         assertThat(hidden).containsExactly("[시험] 공개 전 인성면접")
+    }
+
+    @Test
+    fun `비밀번호 설정이 비어 있으면 아무것도 넣지 않는다`() {
+        DevSeedRunner(jdbc, passwordEncoder, clock, transactionTemplate, "").run(DefaultApplicationArguments())
+
+        assertThat(count("member")).isZero()
+    }
+
+    private companion object {
+        const val PASSWORD = "test-password-1"
     }
 }

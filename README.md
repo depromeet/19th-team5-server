@@ -48,7 +48,7 @@ go test -v -tags=e2e ./test/stack
 
 ### 시험 데이터
 
-`local` 프로필로 core가 뜨면 시험 계정(운영자 2, 회원 2)과 방·예약·평가 예시 데이터가 자동으로 들어갑니다. 계정과 방 목록은 [docs/design/dev-seed.md](docs/design/dev-seed.md)를 보세요. 끄려면 `dev.seed.enabled=false`입니다.
+`local` 프로필로 core가 뜨면 시험 계정(운영자 2, 회원 2)과 방·예약·평가 예시 데이터가 자동으로 들어갑니다. 계정과 방 목록은 [docs/design/dev-seed.md](docs/design/dev-seed.md)를 보세요. 끄려면 `dev.seed.enabled=false`입니다. `dev` 프로필에서는 `DEV_SEED_PASSWORD`를 주면 같은 계정이 만들어집니다.
 
 ### 다중 노트북 시연 (LAN 또는 임시 VM)
 

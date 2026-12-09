@@ -36,6 +36,11 @@ spring:
     activate:
       on-profile: local
 
+dev:
+  seed:
+    # 로컬 시험 계정 비밀번호 (docs/design/dev-seed.md). dev 프로필은 DEV_SEED_PASSWORD로 받는다
+    password: abcd1234!
+
 springdoc:
   api-docs:
     enabled: true

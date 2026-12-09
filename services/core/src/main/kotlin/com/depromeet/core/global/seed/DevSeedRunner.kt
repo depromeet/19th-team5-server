@@ -3,6 +3,7 @@
 package com.depromeet.core.global.seed
 
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -21,23 +22,29 @@ import java.time.ZoneId
 /**
  * 로컬 개발용 시험 데이터 (docs/design/dev-seed.md). 프론트가 가입 없이 조회 화면을 확인하려고 만든다.
  *
- * - `local` 프로필에서만 뜬다. 끄려면 `dev.seed.enabled=false`.
+ * - `local`과 `dev` 프로필에서만 뜬다. 끄려면 `dev.seed.enabled=false`.
+ *   비밀번호는 `dev.seed.password` 설정값이다. local은 application.yml에 기본값이 있고, dev는 환경 변수로 받으며 비어 있으면 넣지 않는다.
  * - 시작할 때마다 시험 계정(`@moing.test`)의 서류·예약·평가·요청과 제목이 `[시험]`으로 시작하는 방을 지우고 다시 만든다.
  *   시각은 지금 기준 상대값이라 며칠 뒤에 켜도 방 상태가 현재와 맞는다. 계정 행은 그대로 둔다. 다만 로컬 서명 키가 켤 때마다 새로 만들어지므로 재시작하면 이전 액세스 토큰은 무효다(다시 로그인).
  * - 엔티티를 거치지 않고 SQL로 넣는다. 정책(예약 마감, 면접권 등)을 건너뛰고 원하는 상태를 바로 만들기 위해서다.
  */
 @Component
-@Profile("local")
+@Profile("local", "dev")
 @ConditionalOnProperty(name = ["dev.seed.enabled"], havingValue = "true", matchIfMissing = true)
 class DevSeedRunner(
     private val jdbc: JdbcTemplate,
     private val passwordEncoder: PasswordEncoder,
     private val clock: Clock,
     private val transactionTemplate: TransactionTemplate,
+    @Value("\${dev.seed.password:}") private val password: String,
 ) : ApplicationRunner {
     private val log = LoggerFactory.getLogger(javaClass)
 
     override fun run(args: ApplicationArguments) {
+        if (password.isBlank()) {
+            log.warn("dev.seed.password가 비어 있어 시험 데이터를 넣지 않습니다.")
+            return
+        }
         transactionTemplate.executeWithoutResult { seed() }
         log.info("시험 데이터를 넣었습니다. 계정은 {} 형식이고 비밀번호는 docs/design/dev-seed.md에 있습니다.", "*@$EMAIL_DOMAIN")
     }
@@ -91,7 +98,7 @@ class DevSeedRunner(
                 "VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?) RETURNING id",
             Long::class.java,
             email,
-            passwordEncoder.encode(PASSWORD),
+            passwordEncoder.encode(password),
             role,
             nickname,
             avatarId,
@@ -343,7 +350,6 @@ class DevSeedRunner(
 
     companion object {
         const val EMAIL_DOMAIN = "moing.test"
-        const val PASSWORD = "abcd1234!"
         const val ROOM_PREFIX = "[시험] "
         private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
     }
