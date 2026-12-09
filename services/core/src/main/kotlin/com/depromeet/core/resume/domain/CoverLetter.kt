@@ -13,7 +13,6 @@ import java.time.Instant
 @Table(name = "cover_letter")
 class CoverLetter(
     memberId: Long,
-    title: String,
     content: String,
     now: Instant,
 ) {
@@ -25,10 +24,6 @@ class CoverLetter(
     /** 주인. 바뀌지 않는다 */
     @Column(nullable = false, updatable = false)
     var memberId: Long = memberId
-        protected set
-
-    @Column(nullable = false)
-    var title: String = title
         protected set
 
     @Column(nullable = false)
@@ -44,12 +39,10 @@ class CoverLetter(
         protected set
 
     fun change(
-        title: String?,
-        content: String?,
+        content: String,
         now: Instant,
     ) {
-        title?.let { this.title = it }
-        content?.let { this.content = it }
+        this.content = content
         updatedAt = now
     }
 }

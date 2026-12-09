@@ -46,7 +46,7 @@ class CoverLetterApiTest {
         listOf(
             mockMvc.get(BASE),
             mockMvc.post(BASE) { json(body()) },
-            mockMvc.patch("$BASE/1") { json("""{"title":"t"}""") },
+            mockMvc.patch("$BASE/1") { json("""{"content":"t"}""") },
             mockMvc.delete("$BASE/1"),
         ).forEach { it.andExpect { status { isUnauthorized() } } }
     }
@@ -59,7 +59,7 @@ class CoverLetterApiTest {
         listOf(
             list(token),
             create(token, body()),
-            change(token, id, """{"title":"새 제목"}"""),
+            change(token, id, """{"content":"새 본문"}"""),
             remove(token, id),
         ).forEach {
             it.andExpect {
@@ -81,22 +81,22 @@ class CoverLetterApiTest {
 
     @Test
     fun `나중에 등록한 것이 먼저 나온다`() {
-        create(token, body(title = "A"))
-        create(token, body(title = "B"))
-        create(token, body(title = "C"))
+        create(token, body(content = "A"))
+        create(token, body(content = "B"))
+        create(token, body(content = "C"))
 
         val response =
             list(token)
                 .andExpect { status { isOk() } }
                 .andReturn()
                 .response.contentAsString
-        assertThat(Regex("\"title\":\"([^\"]+)\"").findAll(response).map { it.groupValues[1] }.toList())
+        assertThat(Regex("\"content\":\"([^\"]+)\"").findAll(response).map { it.groupValues[1] }.toList())
             .containsExactly("C", "B", "A")
     }
 
     @Test
     fun `다른 회원의 자소서는 목록에 보이지 않는다`() {
-        create(signup("other@example.com"), body(title = "남의 것"))
+        create(signup("other@example.com"), body(content = "남의 것"))
 
         list(token).andExpect { jsonPath("$.items.length()") { value(0) } }
     }
@@ -105,11 +105,11 @@ class CoverLetterApiTest {
 
     @Test
     fun `등록하면 201과 만든 자소서를 주고 DB에 저장한다`() {
-        create(token, body(title = "지원 동기", content = "첫 줄\n둘째 줄")).andExpect {
+        create(token, body(content = "첫 줄\n둘째 줄")).andExpect {
             status { isCreated() }
             header { doesNotExist(HttpHeaders.LOCATION) }
             jsonPath("$.id") { isNumber() }
-            jsonPath("$.title") { value("지원 동기") }
+            jsonPath("$.title") { doesNotExist() }
             jsonPath("$.content") { value("첫 줄\n둘째 줄") }
             jsonPath("$.createdAt") { exists() }
             jsonPath("$.updatedAt") { exists() }
@@ -119,31 +119,29 @@ class CoverLetterApiTest {
 
     @Test
     fun `한 회원이 여러 개를 등록할 수 있다`() {
-        repeat(5) { createId(token, body(title = "자소서 $it")) }
+        repeat(5) { createId(token, body(content = "자소서 $it")) }
 
         assertThat(count()).isEqualTo(5)
         list(token).andExpect { jsonPath("$.items.length()") { value(5) } }
     }
 
     @Test
-    fun `제목은 50글자, 본문은 1500글자까지 되고 결합 문자도 한 글자로 센다`() {
-        create(token, body(title = "é".repeat(50), content = "é".repeat(1500))).andExpect { status { isCreated() } }
-        create(token, body(title = "é".repeat(51))).andExpect { status { isBadRequest() } }
+    fun `본문은 1500글자까지 되고 결합 문자도 한 글자로 센다`() {
+        create(token, body(content = "é".repeat(1500))).andExpect { status { isCreated() } }
         create(token, body(content = "é".repeat(1501))).andExpect { status { isBadRequest() } }
     }
 
     @Test
-    fun `제목에 그림 이모지는 400이고 글자 모양 기호는 201`() {
-        create(token, body(title = "제목🦦")).andExpect { status { isBadRequest() } }
-        create(token, body(title = "제목❤️")).andExpect { status { isBadRequest() } }
-        create(token, body(title = "제목★")).andExpect { status { isCreated() } }
+    fun `본문에 그림 이모지는 400이고 글자 모양 기호는 201`() {
+        create(token, body(content = "본문🦦")).andExpect { status { isBadRequest() } }
+        create(token, body(content = "본문❤️")).andExpect { status { isBadRequest() } }
+        create(token, body(content = "본문★")).andExpect { status { isCreated() } }
     }
 
     @Test
     fun `앞뒤 공백은 지우지 않고 그대로 저장한다`() {
-        create(token, body(title = " 제목 ", content = " 본문 ")).andExpect { status { isCreated() } }
+        create(token, body(content = " 본문 ")).andExpect { status { isCreated() } }
 
-        assertThat(jdbc.queryForObject("SELECT title FROM cover_letter", String::class.java)).isEqualTo(" 제목 ")
         assertThat(jdbc.queryForObject("SELECT content FROM cover_letter", String::class.java)).isEqualTo(" 본문 ")
     }
 
@@ -160,26 +158,13 @@ class CoverLetterApiTest {
     // 수정
 
     @Test
-    fun `제목만 보내면 제목만 바뀌고 본문은 그대로다`() {
-        val id = createId(token, body(title = "옛 제목", content = "본문"))
-
-        change(token, id, """{"title":"새 제목"}""").andExpect {
-            status { isOk() }
-            jsonPath("$.title") { value("새 제목") }
-            jsonPath("$.content") { value("본문") }
-        }
-        assertThat(jdbc.queryForObject("SELECT content FROM cover_letter WHERE id = ?", String::class.java, id)).isEqualTo("본문")
-    }
-
-    @Test
-    fun `본문만 보내면 본문만 바뀌고 수정 시각이 갱신된다`() {
-        val id = createId(token, body(title = "제목", content = "옛 본문"))
+    fun `본문을 보내면 본문이 바뀌고 수정 시각이 갱신된다`() {
+        val id = createId(token, body(content = "옛 본문"))
         val before = jdbc.queryForObject("SELECT updated_at FROM cover_letter WHERE id = ?", java.sql.Timestamp::class.java, id)!!
 
         Thread.sleep(5)
         change(token, id, """{"content":"새 본문"}""").andExpect {
             status { isOk() }
-            jsonPath("$.title") { value("제목") }
             jsonPath("$.content") { value("새 본문") }
         }
         val after = jdbc.queryForObject("SELECT updated_at FROM cover_letter WHERE id = ?", java.sql.Timestamp::class.java, id)!!
@@ -189,21 +174,21 @@ class CoverLetterApiTest {
     @ParameterizedTest
     @MethodSource("invalidPatches")
     fun `잘못된 수정 요청은 400이고 DB는 그대로다`(patch: String) {
-        val id = createId(token, body(title = "제목", content = "본문"))
+        val id = createId(token, body(content = "본문"))
 
         change(token, id, patch).andExpect {
             status { isBadRequest() }
             jsonPath("$.code") { value("INVALID_REQUEST") }
         }
-        assertThat(jdbc.queryForObject("SELECT title || '/' || content FROM cover_letter", String::class.java)).isEqualTo("제목/본문")
+        assertThat(jdbc.queryForObject("SELECT content FROM cover_letter", String::class.java)).isEqualTo("본문")
     }
 
     @Test
     fun `남의 자소서와 없는 자소서는 수정·삭제 모두 같은 404`() {
-        val others = createId(signup("other@example.com"), body(title = "남의 것"))
+        val others = createId(signup("other@example.com"), body(content = "남의 것"))
 
-        val mine = listOf(change(token, others, """{"title":"가로채기"}"""), remove(token, others))
-        val missing = listOf(change(token, 9999, """{"title":"x"}"""), remove(token, 9999))
+        val mine = listOf(change(token, others, """{"content":"가로채기"}"""), remove(token, others))
+        val missing = listOf(change(token, 9999, """{"content":"x"}"""), remove(token, 9999))
         val bodies =
             (mine + missing).map {
                 it
@@ -213,7 +198,7 @@ class CoverLetterApiTest {
             }
 
         assertThat(bodies.map { Regex("\"code\":\"([^\"]+)\"").find(it)!!.groupValues[1] }.toSet()).containsExactly("NOT_FOUND")
-        assertThat(jdbc.queryForObject("SELECT title FROM cover_letter WHERE id = ?", String::class.java, others)).isEqualTo("남의 것")
+        assertThat(jdbc.queryForObject("SELECT content FROM cover_letter WHERE id = ?", String::class.java, others)).isEqualTo("남의 것")
     }
 
     // 삭제와 탈퇴
@@ -229,13 +214,13 @@ class CoverLetterApiTest {
 
     @Test
     fun `하나를 지워도 나머지는 남는다`() {
-        val first = createId(token, body(title = "A"))
-        createId(token, body(title = "B"))
+        val first = createId(token, body(content = "A"))
+        createId(token, body(content = "B"))
 
         remove(token, first).andExpect { status { isNoContent() } }
 
         assertThat(count()).isOne()
-        assertThat(jdbc.queryForObject("SELECT title FROM cover_letter", String::class.java)).isEqualTo("B")
+        assertThat(jdbc.queryForObject("SELECT content FROM cover_letter", String::class.java)).isEqualTo("B")
     }
 
     @Test
@@ -311,25 +296,18 @@ class CoverLetterApiTest {
     companion object {
         private const val BASE = "/api/v1/members/me/cover-letters"
 
-        fun body(
-            title: String = "지원 동기",
-            content: String = "자유롭게 쓴 자기소개서",
-        ): String = """{"title":${q(title)},"content":${q(content)}}"""
+        fun body(content: String = "자유롭게 쓴 자기소개서"): String = """{"content":${q(content)}}"""
 
         private fun q(s: String): String = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
 
         @JvmStatic
         fun invalidCreateBodies(): List<String> =
             listOf(
-                """{"content":"본문"}""",
                 """{"title":"제목"}""",
-                """{"title":null,"content":"본문"}""",
+                """{"content":null}""",
                 """{}""",
-                body(title = "   "),
                 body(content = "   "),
                 body(content = "a\tb"),
-                body(title = "줄\n바꿈"),
-                body(title = "가".repeat(51)),
                 body(content = "가".repeat(1501)),
             )
 
@@ -337,12 +315,12 @@ class CoverLetterApiTest {
         fun invalidPatches(): List<String> =
             listOf(
                 "{}",
-                """{"title":null}""",
                 """{"content":null}""",
-                """{"title":123}""",
+                """{"content":123}""",
+                """{"title":"새 제목"}""",
                 """{"unknown":"x"}""",
-                """{"title":"새 제목","unknown":"x"}""",
-                """{"title":"   "}""",
+                """{"content":"새 본문","unknown":"x"}""",
+                """{"content":"   "}""",
                 """{"content":"${"가".repeat(1501)}"}""",
             )
     }

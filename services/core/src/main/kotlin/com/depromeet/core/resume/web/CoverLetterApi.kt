@@ -15,7 +15,7 @@ import org.springframework.http.ResponseEntity
 import org.springframework.security.oauth2.jwt.Jwt
 
 private const val INPUT_RULES =
-    "- `title` 1~50글자, `content` 1~1,500글자(줄바꿈 허용). 화면에 보이는 글자로 센다. 길이는 개발 임시값이다\n" +
+    "- `content` 1~1,500글자(줄바꿈 허용). 화면에 보이는 글자로 센다. 길이는 개발 임시값이다\n" +
         "- 그림 이모지(😀, ❤️)는 400. 글자 모양 기호(★, ▶)는 된다. 앞뒤 공백은 그대로 저장한다. 공백만 있으면 400\n" +
         "- 한 회원이 여러 개를 등록할 수 있고 개수 제한은 없다"
 

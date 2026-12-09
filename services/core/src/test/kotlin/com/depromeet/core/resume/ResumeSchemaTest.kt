@@ -57,9 +57,8 @@ class ResumeSchemaTest {
     }
 
     @Test
-    fun `자소서 제목은 코드 포인트 501개부터, 본문은 15001개부터 저장되지 않는다`() {
-        assertThatCode { insertCoverLetter(title = "가".repeat(500), content = "가".repeat(15000)) }.doesNotThrowAnyException()
-        assertThatThrownBy { insertCoverLetter(title = "가".repeat(501)) }.isInstanceOf(DataIntegrityViolationException::class.java)
+    fun `자소서 본문은 코드 포인트 15001개부터 저장되지 않는다`() {
+        assertThatCode { insertCoverLetter(content = "가".repeat(15000)) }.doesNotThrowAnyException()
         assertThatThrownBy { insertCoverLetter(content = "가".repeat(15001)) }.isInstanceOf(DataIntegrityViolationException::class.java)
     }
 
@@ -77,13 +76,11 @@ class ResumeSchemaTest {
 
     private fun insertCoverLetter(
         owner: Long = memberId,
-        title: String = "제목",
         content: String = "본문",
     ) {
         jdbc.update(
-            "INSERT INTO cover_letter (member_id, title, content, created_at, updated_at) VALUES (?, ?, ?, now(), now())",
+            "INSERT INTO cover_letter (member_id, content, created_at, updated_at) VALUES (?, ?, now(), now())",
             owner,
-            title,
             content,
         )
     }
