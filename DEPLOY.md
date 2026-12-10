@@ -1,0 +1,263 @@
+# 공용 개발 서버 배포
+
+팀원과 FE가 함께 쓰는 공용 개발 서버를 세우고, 새 버전을 배포하고, 시연방을 운영하는 절차다. 구성과 그렇게 한 이유는 [인프라 설계](docs/design/infra.md) "공용 개발 서버"와 [ADR-0043](docs/adr/0043-infra-dev-server-compose-behind-caddy.md)에 있다.
+
+서버 주소, 도메인, SSH 키, 토큰, 시연방 ID는 이 레포에 적지 않고 팀 비공개 공간에 둔다. 아래에서는 `<서버IP>`, `<도메인>`, `<시연방 ID>`로 쓴다. 도메인은 `<서버IP>.nip.io`다.
+
+## 1. Lightsail 인스턴스
+
+- Ubuntu 24.04 LTS. 지금 서버는 2 vCPU, 4GB 메모리다. core 이미지를 서버에서 Gradle로 빌드하므로 메모리를 이보다 줄이지 않는다.
+- 고정 IP(Static IP)를 붙인다. 고정 IP가 없으면 인스턴스를 멈췄다 켤 때 공인 IP가 바뀌어 `.env`, 도메인, FE 설정을 모두 다시 맞춰야 한다.
+- Networking 탭의 IPv4 방화벽([Lightsail 문서](https://lightsail.aws.amazon.com/ls/docs/en_us/articles/understanding-firewall-and-port-mappings-in-amazon-lightsail))을 아래만 남긴다. IPv6를 켰다면 IPv6 규칙도 같게 둔다.
+
+| 프로토콜 | 포트 | 용도 |
+| --- | --- | --- |
+| TCP | 22 | SSH. 가능하면 접속할 IP만 허용 |
+| TCP | 80 | HTTPS 리다이렉트, Let's Encrypt HTTP-01 인증 |
+| TCP | 443 | REST(`/api`), WebSocket(`/ws`) |
+| UDP | 50000 | WebRTC 음성 |
+| TCP | 50000 | WebRTC 음성(UDP가 막힌 네트워크의 ICE-TCP) |
+
+8080, 8081, 5432, 9090은 열지 않는다.
+
+## 2. SSH 접속
+
+인스턴스의 SSH 키(`.pem`)는 각자 `~/.ssh/`에 두고 `chmod 600`한다. 레포 폴더 안에 두지 않는다. `~/.ssh/config`:
+
+```
+Host <별칭>
+  HostName <서버IP>
+  User ubuntu
+  IdentityFile ~/.ssh/<키 파일>.pem
+  IdentitiesOnly yes
+```
+
+## 3. Docker 설치
+
+[Docker 공식 문서](https://docs.docker.com/engine/install/ubuntu/)의 apt 저장소 방법으로 `docker-ce`와 `docker-compose-plugin`을 설치한다. `compose.yaml`이 `depends_on.restart`를 쓰므로 Compose v2.17 이상이어야 한다.
+
+```bash
+sudo usermod -aG docker ubuntu   # 다시 로그인한 뒤부터 sudo 없이 docker를 쓴다
+docker compose version
+```
+
+## 4. 코드와 `.env`
+
+```bash
+git clone https://github.com/depromeet/19th-team5-server.git ~/19th-team5-server
+cd ~/19th-team5-server   # 기본 브랜치 develop
+```
+
+레포 루트에 `.env`를 만든다. `.env`는 `.gitignore`에 들어 있다. 변수의 뜻은 [인프라 설계](docs/design/infra.md) "환경 변수"와 "공용 개발 서버"에 있다.
+
+```bash
+BIND_HOST=0.0.0.0
+REALTIME_PUBLIC_IP=<서버IP>
+CORE_ISSUER=https://<도메인>
+REALTIME_AUDIENCE=wss://<도메인>
+REALTIME_ORIGINS=http://localhost:*,http://127.0.0.1:*,https://<FE 도메인>
+REALTIME_CORE_TOKEN=<openssl rand -hex 32로 만든 값>
+REALTIME_DEMO_INTERVIEW_ID=<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 넣는다
+```
+
+## 5. 띄우기
+
+```bash
+docker compose up -d --build --wait
+docker compose ps   # 세 서비스가 Up, core·postgres는 healthy
+```
+
+## 6. Caddy
+
+[Caddy 공식 문서](https://caddyserver.com/docs/install#debian-ubuntu-raspbian)의 apt 저장소 방법으로 설치한다. systemd 서비스로 등록되어 부팅할 때 뜬다. `/etc/caddy/Caddyfile`을 아래로 바꾼다.
+
+```
+<도메인> {
+	handle /ws* {
+		reverse_proxy 127.0.0.1:8081
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+```
+
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl reload caddy
+sudo journalctl -u caddy --since "-5min" | grep "certificate obtained"
+```
+
+Caddy가 설정을 다시 읽으면 열린 WebSocket이 모두 끊긴다. 시연이나 면접 중에는 `reload`하지 않는다.
+
+`nip.io`에서 Let's Encrypt 발급 한도에 걸리면 도메인을 `<서버IP>.sslip.io`로 바꾸고, `.env`의 `CORE_ISSUER`·`REALTIME_AUDIENCE`와 FE 설정도 함께 바꾼다.
+
+## 7. 확인
+
+로컬에서 실행한다.
+
+```bash
+curl -s https://<도메인>/actuator/health                        # {"status":"UP",...}
+curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/ws     # 401 (티켓 없음)
+```
+
+전체 스택 E2E(인증, 시연방 면접, 음성)를 서버에 대고 돌린다. 음성이 붙은 경로(`udp <서버IP>:50000` 등)가 로그에 남는다.
+
+```bash
+cd services/realtime
+export E2E_CORE_URL=https://<도메인> E2E_REALTIME_URL=wss://<도메인> E2E_DEMO_INTERVIEW_ID=<시연방 ID>
+go test -tags=e2e -count=1 -v ./test/e2e/protocol
+cd test/e2e/browser && E2E_APP_ORIGIN=https://<FE 도메인> npm run test:stack
+```
+
+인증 시나리오는 `e2e-*@example.com` 회원을 가입시킨다. 서버에서 지운다.
+
+```bash
+docker compose exec -T postgres psql -U core -d core -c "
+begin;
+delete from refresh_token where member_id in (select id from member where email like 'e2e-%@example.com');
+delete from refresh_token_family where member_id in (select id from member where email like 'e2e-%@example.com');
+delete from member where email like 'e2e-%@example.com';
+commit;"
+```
+
+## 8. FE 연동
+
+FE는 REST를 같은 출처 `/api`로 부르고 Vercel이 서버로 넘긴다. WebSocket은 서버에 직접 붙는다. 이유는 [인프라 설계](docs/design/infra.md) "공용 개발 서버".
+
+`vercel.json`(`/api` 규칙이 SPA 폴백보다 앞):
+
+```json
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://<도메인>/api/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
+```
+
+| Vercel 환경 변수 | 값 |
+| --- | --- |
+| `VITE_API_BASE_URL` | 비움 |
+| `VITE_REALTIME_URL` | `wss://<도메인>/ws` |
+| `VITE_DEMO_ROOM_ID` | `<시연방 ID>` |
+
+`VITE_*`는 빌드할 때 들어가므로 값을 바꾸면 다시 배포한다. FE 도메인이 바뀌면(프리뷰 배포 등) `.env`의 `REALTIME_ORIGINS`에 더하고 realtime을 다시 만든다.
+
+## 새 버전 배포
+
+```bash
+cd ~/19th-team5-server
+git pull --ff-only
+docker compose up -d --build --wait
+```
+
+- core가 다시 뜨면 서명 키가 새로 생겨 로그인이 모두 풀리고, realtime도 함께 재시작해 진행 중인 방과 음성이 끊긴다. 시연이나 면접 중에는 배포하지 않는다.
+- core가 다시 뜰 때 시험 계정의 예약이 지워진다([시험 데이터](docs/design/dev-seed.md)). 시험 계정으로 시연한다면 시연방을 다시 예약한다.
+- `.env`만 바꿨으면 `--build` 없이 `docker compose up -d --wait`로 바뀐 서비스만 다시 만든다.
+
+## 재부팅한 뒤
+
+`compose.yaml`에 `restart` 정책이 없어 컨테이너가 다시 뜨지 않는다. Caddy는 스스로 뜬다.
+
+```bash
+cd ~/19th-team5-server && docker compose up -d --wait
+```
+
+## 시연방
+
+예약 시각을 기다리지 않고 면접관이 대기실에서 바로 면접을 시작하고, 같은 방으로 몇 번이든 다시 시연하는 방법이다([#102](https://github.com/depromeet/19th-team5-server/issues/102)). 면접 진행 규칙은 [면접 진행 설계](docs/design/interview.md) "시연방"에 있다.
+
+로컬 Compose와 공용 개발 서버에서 절차가 같다. 아래 명령은 `API`를 먼저 정해 두고 쓴다.
+
+```bash
+API=http://localhost:8080   # 공용 서버면 https://<도메인>
+```
+
+공용 서버에는 시연방을 상시로 하나 두고 FE 시연과 E2E가 같이 쓰므로, 이미 있으면 2·4단계를 넘어간다.
+
+### 되는 것과 안 되는 것
+
+- 된다: 대기실 입장 → 면접관의 면접 시작 → 착석 → 면접(30분, 면접관이 일찍 끝낼 수 있음) → 종료, 그리고 다시 처음부터.
+- 안 된다: 평가 제출과 결과 확인. core가 방의 시작 시각으로 평가 마감과 결과 공개를 계산하는데, 시연방은 시작 시각을 먼 뒤로 잡으므로 열리지 않는다.
+
+### 1. 스택 띄우기
+
+로컬이면 레포 루트에서 평소처럼 띄운다. 공용 개발 서버는 이미 떠 있다. 여러 노트북으로 시연하면 [인프라 설계](docs/design/infra.md) "다중 노트북 시연"의 환경 변수도 함께 준다. core는 `local` 프로필이라 [시험 계정](docs/design/dev-seed.md)이 들어 있다.
+
+```bash
+docker compose up -d --build --wait
+```
+
+### 2. 시연방 만들기 (운영자)
+
+운영자 계정으로 로그인해 방을 만든다. Swagger(`$API/swagger-ui.html`)에서 해도 된다.
+
+- `startsAt`은 시연이 모두 끝난 뒤의 먼 시각(로컬은 한 달 뒤, 상시로 두는 공용 서버는 1년 뒤)으로 잡는다. core는 시작 1시간 전에 예약을 잠그고, 시작 시각이 지나면 방을 끝난 방으로 본다. 시작 시각이 멀면 시연 내내 예약할 수 있는 방으로 남는다.
+- `opensAt`은 지금보다 앞으로 둬서 바로 목록에 보이게 한다.
+- 제목은 `[시험]`으로 시작하지 않게 한다. core가 켜질 때 `[시험]` 방을 지우고 다시 만든다.
+
+```bash
+ADMIN=$(curl -s $API/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin1@moing.test","password":"1234"}' | jq -r .accessToken)
+
+curl -s $API/api/v1/admin/interview-rooms -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -d '{
+  "title": "시연 인성면접",
+  "roomType": "PERSONALITY",
+  "startsAt": "2027-01-31T10:00:00Z",
+  "opensAt": "2026-12-01T00:00:00Z",
+  "intervieweeSeats": 1,
+  "interviewerSeats": 1
+}' | jq .id
+```
+
+응답의 `id`가 시연방 ID다.
+
+### 3. 예약하기
+
+면접관과 면접자 계정으로 각각 예약한다. 면접자는 서류(경험이나 자기소개서)가 있고 면접권이 1장 이상이어야 한다. 시험 계정은 둘 다 갖췄다.
+
+```bash
+ROOM_ID=<시연방 ID>
+reserve() {
+  TOKEN=$(curl -s $API/api/v1/auth/login -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$1\",\"password\":\"1234\"}" | jq -r .accessToken)
+  curl -s $API/api/v1/reservations -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"roomId\":$ROOM_ID,\"role\":\"$2\"}" | jq -c '{id, role, code}'
+}
+reserve user2@moing.test INTERVIEWER
+reserve user1@moing.test INTERVIEWEE
+```
+
+`id`와 `role`이 나오면 예약된 것이다. `code`가 나오면 그 오류 코드를 [예약 설계](docs/design/reservation.md)에서 찾는다.
+
+core를 다시 켜면 시험 계정의 예약이 모두 지워진다. 시연방은 남으므로 이 단계만 다시 한다.
+
+### 4. realtime에 시연방 알려 주기
+
+`.env`의 `REALTIME_DEMO_INTERVIEW_ID`에 시연방 ID를 넣고 realtime만 다시 만든다. core는 그대로 둔다.
+
+```bash
+docker compose up -d --wait realtime
+```
+
+이 값이 없으면 시연방이 아닌 보통 방으로 돌아간다. FE에도 같은 방 ID를 알려 준다. FE는 이 방에서만 대기실 입장 버튼과 면접관의 `면접 시작하기` 버튼을 보인다.
+
+### 5. 시연하기
+
+1. 면접관과 면접자가 시연방 대기실에 들어간다. 단계는 `WAITING`이고 `stageEndTime`이 없다.
+2. 면접관이 `면접 시작하기`를 누르면 FE가 `interview.advanceStage`(`expectedStage: "WAITING"`)를 보내고, 방 전체가 `SEATING`으로 넘어간다.
+3. 면접자가 착석하면(또는 60초가 지나면) `INTERVIEWING`이 되고, 그때부터 30분 동안 면접한다. 면접관은 `interview.advanceStage`(`expectedStage: "INTERVIEWING"`)로 일찍 끝낼 수 있다.
+
+### 6. 다시 시연하기
+
+모두 대기실에서 나가면 realtime이 방을 지우고, 다음에 들어올 때 `WAITING`부터 다시 시작한다. 예약은 그대로라 다시 할 필요가 없다.
+
+- 나가기 버튼(`room.leave`)으로 나가면 바로 지워진다.
+- 탭을 닫거나 연결이 끊긴 참가자는 재접속 유예 30초가 지나야 빠진다. 그 뒤에 다시 들어온다.
+- 한 명이라도 남아 있으면 `FINISHED`가 그대로 남는다.
+- realtime을 다시 켜도 방이 모두 지워지므로 같은 효과가 난다.
+
+### 7. 시연이 끝나면
+
+로컬이면 `.env`에서 `REALTIME_DEMO_INTERVIEW_ID`를 지우고 realtime을 다시 만든 뒤, 운영자 계정으로 시연방을 취소한다(`DELETE /api/v1/admin/interview-rooms/{roomId}`). 공용 서버의 상시 시연방은 그대로 둔다.
