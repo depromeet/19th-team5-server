@@ -1,0 +1,132 @@
+package com.depromeet.core.resume.storage
+
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Component
+import software.amazon.awssdk.core.exception.SdkException
+import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.Delete
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier
+import software.amazon.awssdk.services.s3.model.PutObjectRequest
+import software.amazon.awssdk.services.s3.model.S3Exception
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest
+import java.net.URLEncoder
+
+/** S3(로컬은 SeaweedFS) 구현. 클라이언트는 내부 주소, presigner는 공개 주소를 쓴다 ([S3Config]) */
+@Component
+class S3PortfolioStorage(
+    private val s3: S3Client,
+    private val presigner: S3Presigner,
+    private val properties: PortfolioProperties,
+    private val storage: PortfolioStorageProperties,
+) : PortfolioStorage {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    override fun presignUpload(
+        objectKey: String,
+        sizeBytes: Long,
+    ): PresignedUpload {
+        val presigned =
+            presigner.presignPutObject(
+                PutObjectPresignRequest
+                    .builder()
+                    .signatureDuration(properties.uploadUrlTtl)
+                    .putObjectRequest(
+                        PutObjectRequest
+                            .builder()
+                            .bucket(storage.bucket)
+                            .key(objectKey)
+                            .contentType(PDF_CONTENT_TYPE)
+                            .contentLength(sizeBytes)
+                            .build(),
+                    ).build(),
+            )
+        return PresignedUpload(
+            url = presigned.url().toString(),
+            method = "PUT",
+            headers = mapOf("Content-Type" to PDF_CONTENT_TYPE),
+            expiresAt = presigned.expiration(),
+        )
+    }
+
+    override fun presignDownload(
+        objectKey: String,
+        fileName: String,
+    ): PresignedDownload {
+        val presigned =
+            presigner.presignGetObject(
+                GetObjectPresignRequest
+                    .builder()
+                    .signatureDuration(properties.downloadUrlTtl)
+                    .getObjectRequest(
+                        GetObjectRequest
+                            .builder()
+                            .bucket(storage.bucket)
+                            .key(objectKey)
+                            .responseContentType(PDF_CONTENT_TYPE)
+                            .responseContentDisposition(contentDisposition(fileName))
+                            .build(),
+                    ).build(),
+            )
+        return PresignedDownload(presigned.url().toString(), presigned.expiration())
+    }
+
+    override fun inspect(objectKey: String): StoredObject? {
+        val size =
+            try {
+                s3.headObject { it.bucket(storage.bucket).key(objectKey) }.contentLength()
+            } catch (e: NoSuchKeyException) {
+                return null
+            } catch (e: S3Exception) {
+                if (e.statusCode() == 404) return null else throw e
+            }
+        if (size == 0L) return StoredObject(0, ByteArray(0))
+        val head =
+            s3
+                .getObjectAsBytes {
+                    it
+                        .bucket(storage.bucket)
+                        .key(objectKey)
+                        .range("bytes=0-${StoredObject.PDF_MAGIC.size - 1}")
+                }.asByteArray()
+        return StoredObject(size, head)
+    }
+
+    override fun deleteQuietly(objectKeys: Collection<String>) {
+        if (objectKeys.isEmpty()) return
+        objectKeys.chunked(DELETE_BATCH).forEach { keys ->
+            try {
+                s3.deleteObjects {
+                    it.bucket(storage.bucket).delete(
+                        Delete
+                            .builder()
+                            .objects(keys.map { key -> ObjectIdentifier.builder().key(key).build() })
+                            .quiet(true)
+                            .build(),
+                    )
+                }
+            } catch (e: SdkException) {
+                // 키에는 회원 ID와 UUID뿐이라 로그에 남겨도 서명이나 파일 이름이 새지 않는다
+                log.warn("포트폴리오 객체 {}개를 지우지 못했습니다: keys={}, error={}", keys.size, keys, e.message)
+            }
+        }
+    }
+
+    companion object {
+        const val PDF_CONTENT_TYPE = "application/pdf"
+        private const val DELETE_BATCH = 1000
+
+        /** RFC 5987 `filename*`. 한글 이름이 그대로 보이고, 따옴표·줄바꿈이 헤더를 깨뜨리지 못한다 */
+        fun contentDisposition(fileName: String): String {
+            val encoded =
+                URLEncoder
+                    .encode(fileName, Charsets.UTF_8)
+                    .replace("+", "%20")
+                    .replace("*", "%2A")
+            return "inline; filename*=UTF-8''$encoded"
+        }
+    }
+}

@@ -1,0 +1,75 @@
+package com.depromeet.core.resume.storage
+
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * 메모리에 객체를 두는 저장소. 서비스 테스트가 S3 없이 시작·완료·삭제 흐름을 본다.
+ * 실제 S3와의 동작은 [S3PortfolioStorageTest]와 API 테스트가 본다.
+ */
+class FakePortfolioStorage : PortfolioStorage {
+    val objects = ConcurrentHashMap<String, ByteArray>()
+    val deleted = CopyOnWriteArrayList<String>()
+
+    /** 저장소를 부르는 순간에 끼어들어 볼 것이 있을 때. 예: 그때 DB 잠금이 풀려 있는가 */
+    @Volatile var onCall: (() -> Unit)? = null
+
+    fun reset() {
+        objects.clear()
+        deleted.clear()
+        onCall = null
+    }
+
+    fun put(
+        key: String,
+        bytes: ByteArray,
+    ) {
+        objects[key] = bytes
+    }
+
+    override fun presignUpload(
+        objectKey: String,
+        sizeBytes: Long,
+    ): PresignedUpload {
+        onCall?.invoke()
+        return PresignedUpload(
+            "http://fake/upload/$objectKey",
+            "PUT",
+            mapOf("Content-Type" to "application/pdf"),
+            Instant.now().plusSeconds(300),
+        )
+    }
+
+    override fun presignDownload(
+        objectKey: String,
+        fileName: String,
+    ): PresignedDownload {
+        onCall?.invoke()
+        return PresignedDownload("http://fake/download/$objectKey", Instant.now().plusSeconds(300))
+    }
+
+    override fun inspect(objectKey: String): StoredObject? {
+        onCall?.invoke()
+        val bytes = objects[objectKey] ?: return null
+        return StoredObject(bytes.size.toLong(), bytes.copyOf(minOf(5, bytes.size)))
+    }
+
+    override fun deleteQuietly(objectKeys: Collection<String>) {
+        objectKeys.forEach {
+            objects.remove(it)
+            deleted += it
+        }
+    }
+}
+
+/** `@Import`하면 실제 S3 구현 대신 [FakePortfolioStorage]를 쓴다 */
+@TestConfiguration
+class FakePortfolioStorageConfig {
+    @Bean
+    @Primary
+    fun fakePortfolioStorage(): FakePortfolioStorage = FakePortfolioStorage()
+}

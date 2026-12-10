@@ -35,6 +35,7 @@ dependencies {
     implementation("io.grpc:grpc-stub")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
+    implementation("software.amazon.awssdk:s3:2.60.3")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
     runtimeOnly("org.postgresql:postgresql")
