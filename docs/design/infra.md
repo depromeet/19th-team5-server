@@ -1,6 +1,6 @@
 # 인프라 설계
 
-담당: younghun | 최종 갱신: 2026-12-04
+담당: younghun | 최종 갱신: 2026-12-10
 
 ## 개요
 
@@ -78,6 +78,7 @@ flowchart LR
 | `REALTIME_AUDIENCE` | `ws://localhost:8081` | `core`, `realtime` | WebSocket 티켓 `aud` |
 | `REALTIME_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | `realtime` (`-origins`) | 허용 WebSocket Origin 패턴 목록 |
 | `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다 |
+| `REALTIME_DEMO_INTERVIEW_ID` | (비어 있음) | `realtime` (`-demo_interview_id`) | 시연방으로 쓸 면접방 ID. 아래 "시연방" |
 
 ## 개발·시연 워크플로
 
@@ -94,6 +95,96 @@ flowchart LR
 2. 프론트엔드 dev 서버에서 `/api` 경로를 `http://<백엔드IP>:8080`으로 프록시한다. `core`의 리프레시 쿠키(`HttpOnly; Secure; SameSite=Strict`)는 `localhost`가 아닌 평문 HTTP나 교차 출처 요청에서 저장·전송되지 않으므로, 동일 출처 프록시를 거쳐야 재발급과 로그아웃이 동작한다.
 3. 백엔드 호스트(맥북 또는 임시 VM)에서 `BIND_HOST=0.0.0.0`, `REALTIME_PUBLIC_IP=<백엔드IP>`, `CORE_ISSUER=http://<백엔드IP>:8080`, `REALTIME_AUDIENCE=ws://<백엔드IP>:8081`을 지정해 `docker compose up -d --build --wait`로 띄운다.
 4. 호스트 방화벽·보안 그룹에서 `8080/tcp`, `8081/tcp`, `50000/udp`, `50000/tcp` 인바운드를 허용한다(`5432`는 `127.0.0.1` 고정). 와이파이 AP 격리(Client Isolation)로 기기 간 통신이 막히면 임시 VM으로 전환한다.
+
+### 시연방
+
+예약 시각을 기다리지 않고 면접관이 대기실에서 바로 면접을 시작하고, 같은 방으로 몇 번이든 다시 시연하는 방법이다([#102](https://github.com/depromeet/19th-team5-server/issues/102)). 면접 진행 규칙은 [면접 진행 설계](interview.md) "시연방"에 있다.
+
+**되는 것과 안 되는 것**
+
+- 된다: 대기실 입장 → 면접관의 면접 시작 → 착석 → 면접(30분, 면접관이 일찍 끝낼 수 있음) → 종료, 그리고 다시 처음부터.
+- 안 된다: 평가 제출과 결과 확인. core가 방의 시작 시각으로 평가 마감과 결과 공개를 계산하는데, 시연방은 시작 시각을 먼 뒤로 잡으므로 열리지 않는다.
+
+**1. 스택 띄우기**
+
+레포 루트에서 평소처럼 띄운다. 여러 노트북으로 시연하면 위 "다중 노트북 시연"의 환경 변수도 함께 준다. core는 `local` 프로필이라 [시험 계정](dev-seed.md)이 들어 있다.
+
+```bash
+docker compose up -d --build --wait
+```
+
+**2. 시연방 만들기 (운영자)**
+
+운영자 계정으로 로그인해 방을 만든다. Swagger(`http://localhost:8080/swagger-ui.html`)에서 해도 된다.
+
+- `startsAt`은 시연이 모두 끝난 뒤의 먼 시각(예: 한 달 뒤)으로 잡는다. core는 시작 1시간 전에 예약을 잠그고, 시작 시각이 지나면 방을 끝난 방으로 본다. 시작 시각이 멀면 시연 내내 예약할 수 있는 방으로 남는다.
+- `opensAt`은 지금보다 앞으로 둬서 바로 목록에 보이게 한다.
+- 제목은 `[시험]`으로 시작하지 않게 한다. core가 켜질 때 `[시험]` 방을 지우고 다시 만든다.
+
+```bash
+ADMIN=$(curl -s localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin1@moing.test","password":"1234"}' | jq -r .accessToken)
+
+curl -s localhost:8080/api/v1/admin/interview-rooms -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -d '{
+  "title": "시연 인성면접",
+  "roomType": "PERSONALITY",
+  "startsAt": "2027-01-31T10:00:00Z",
+  "opensAt": "2026-12-01T00:00:00Z",
+  "intervieweeSeats": 1,
+  "interviewerSeats": 1
+}' | jq .id
+```
+
+응답의 `id`가 시연방 ID다.
+
+**3. 예약하기**
+
+면접관과 면접자 계정으로 각각 예약한다. 면접자는 서류(경험이나 자기소개서)가 있고 면접권이 1장 이상이어야 한다. 시험 계정은 둘 다 갖췄다.
+
+```bash
+ROOM_ID=<시연방 ID>
+reserve() {
+  TOKEN=$(curl -s localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$1\",\"password\":\"1234\"}" | jq -r .accessToken)
+  curl -s localhost:8080/api/v1/reservations -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"roomId\":$ROOM_ID,\"role\":\"$2\"}" | jq -c '{id, role, code}'
+}
+reserve user2@moing.test INTERVIEWER
+reserve user1@moing.test INTERVIEWEE
+```
+
+`id`와 `role`이 나오면 예약된 것이다. `code`가 나오면 그 오류 코드를 [예약 설계](reservation.md)에서 찾는다.
+
+core를 다시 켜면 시험 계정의 예약이 모두 지워진다. 시연방은 남으므로 이 단계만 다시 한다.
+
+**4. realtime에 시연방 알려 주기**
+
+시연방 ID를 주고 realtime만 다시 만든다. core는 그대로 둔다.
+
+```bash
+REALTIME_DEMO_INTERVIEW_ID=$ROOM_ID docker compose up -d --wait realtime
+```
+
+`docker compose up`을 다시 할 때마다 이 환경 변수를 함께 준다. 빼면 시연방이 아닌 보통 방으로 돌아간다. FE에도 같은 방 ID를 알려 준다. FE는 이 방에서만 대기실 입장 버튼과 면접관의 `면접 시작하기` 버튼을 보인다.
+
+**5. 시연하기**
+
+1. 면접관과 면접자가 시연방 대기실에 들어간다. 단계는 `WAITING`이고 `stageEndTime`이 없다.
+2. 면접관이 `면접 시작하기`를 누르면 FE가 `interview.advanceStage`(`expectedStage: "WAITING"`)를 보내고, 방 전체가 `SEATING`으로 넘어간다.
+3. 면접자가 착석하면(또는 60초가 지나면) `INTERVIEWING`이 되고, 그때부터 30분 동안 면접한다. 면접관은 `interview.advanceStage`(`expectedStage: "INTERVIEWING"`)로 일찍 끝낼 수 있다.
+
+**6. 다시 시연하기**
+
+모두 대기실에서 나가면 realtime이 방을 지우고, 다음에 들어올 때 `WAITING`부터 다시 시작한다. 예약은 그대로라 다시 할 필요가 없다.
+
+- 나가기 버튼(`room.leave`)으로 나가면 바로 지워진다.
+- 탭을 닫거나 연결이 끊긴 참가자는 재접속 유예 30초가 지나야 빠진다. 그 뒤에 다시 들어온다.
+- 한 명이라도 남아 있으면 `FINISHED`가 그대로 남는다.
+- realtime을 다시 켜도 방이 모두 지워지므로 같은 효과가 난다.
+
+**7. 시연이 끝나면**
+
+`REALTIME_DEMO_INTERVIEW_ID` 없이 realtime을 다시 만들고, 운영자 계정으로 시연방을 취소한다(`DELETE /api/v1/admin/interview-rooms/{roomId}`).
 
 ## 백엔드 전체 스택 E2E 구조
 

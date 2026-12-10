@@ -915,6 +915,7 @@ func TestSpaceRoutingAndLifecycle(t *testing.T) {
 }
 
 type fakeInterviewRoom struct {
+	interviewID string
 	reservation Reservation
 
 	mu     sync.Mutex
@@ -955,8 +956,8 @@ func (f *fakeInterviewRoom) snapshot() []string {
 // fake that *ir points to.
 func newInterviewHub(store ReservationStore, ir **fakeInterviewRoom) *hub {
 	h := newHub(store, slog.New(slog.DiscardHandler))
-	h.newInterviewRoom = func(_ func(ctx context.Context, participantID string, msg []byte), res Reservation) InterviewRoom {
-		*ir = &fakeInterviewRoom{reservation: res}
+	h.newInterviewRoom = func(_ func(ctx context.Context, participantID string, msg []byte), interviewID string, res Reservation) InterviewRoom {
+		*ir = &fakeInterviewRoom{interviewID: interviewID, reservation: res}
 		return *ir
 	}
 	return h
@@ -1032,6 +1033,9 @@ func TestInterviewRoutingAndLifecycle(t *testing.T) {
 		}
 		if diff := cmp.Diff(wantEvents, ir.snapshot()); diff != "" {
 			t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
+		}
+		if ir.interviewID != "i1" {
+			t.Errorf("interview room factory interviewID = %q, want %q", ir.interviewID, "i1")
 		}
 		wantReservation := Reservation{Members: store.members, Schedule: store.schedule}
 		if diff := cmp.Diff(wantReservation, ir.reservation); diff != "" {

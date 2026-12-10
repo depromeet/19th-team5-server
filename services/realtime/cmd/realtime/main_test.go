@@ -31,52 +31,71 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func TestNewInterviewRoomCountsInterviewees(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var (
-			mu   sync.Mutex
-			sent [][]byte
-		)
-		send := func(_ context.Context, _ string, msg []byte) {
-			mu.Lock()
-			sent = append(sent, msg)
-			mu.Unlock()
-		}
-		ir := newInterviewRoom(send, room.Reservation{
-			Members: []room.Member{
-				{MemberID: "m1", Role: room.RoleInterviewer},
-				{MemberID: "m2", Role: room.RoleInterviewee},
-				{MemberID: "m3", Role: room.RoleInterviewee},
-			},
-			Schedule: room.Schedule{
-				StartTime: time.Now(),
-				Duration:  4 * time.Minute,
-			},
-		})
-		defer ir.Close()
-		ctx := context.WithoutCancel(t.Context())
-		ir.Join(ctx, "p1", string(room.RoleInterviewer))
-		ir.Join(ctx, "p2", string(room.RoleInterviewee))
-		ir.Join(ctx, "p3", string(room.RoleInterviewee))
-		ir.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
-		synctest.Wait()
-
+func TestInterviewRoomFactory(t *testing.T) {
+	tests := []struct {
+		name        string
+		interviewID string
+		want        string
+	}{
 		// With two reserved interviewees, one sitting keeps SEATING.
-		mu.Lock()
-		last := sent[len(sent)-1]
-		mu.Unlock()
-		var msg struct {
-			Payload struct {
-				Stage string `json:"stage"`
-			} `json:"payload"`
-		}
-		if err := json.Unmarshal(last, &msg); err != nil {
-			t.Fatalf("json.Unmarshal(%s) error = %v", last, err)
-		}
-		if msg.Payload.Stage != "SEATING" {
-			t.Errorf("stage after one of two interviewees sat = %q, want %q", msg.Payload.Stage, "SEATING")
-		}
-	})
+		{name: "counts_interviewees", interviewID: "31", want: "SEATING"},
+		// The demo room waits even though its start time has passed.
+		{name: "demo_room_waits", interviewID: "7", want: "WAITING"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var (
+					mu   sync.Mutex
+					sent [][]byte
+				)
+				send := func(_ context.Context, _ string, msg []byte) {
+					mu.Lock()
+					sent = append(sent, msg)
+					mu.Unlock()
+				}
+				ir := interviewRoomFactory("7")(send, tt.interviewID, room.Reservation{
+					Members: []room.Member{
+						{MemberID: "m1", Role: room.RoleInterviewer},
+						{MemberID: "m2", Role: room.RoleInterviewee},
+						{MemberID: "m3", Role: room.RoleInterviewee},
+					},
+					Schedule: room.Schedule{
+						StartTime: time.Now(),
+						Duration:  4 * time.Minute,
+					},
+				})
+				defer ir.Close()
+				ctx := context.WithoutCancel(t.Context())
+				ir.Join(ctx, "p1", string(room.RoleInterviewer))
+				ir.Join(ctx, "p2", string(room.RoleInterviewee))
+				ir.Join(ctx, "p3", string(room.RoleInterviewee))
+				ir.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
+				synctest.Wait()
+
+				var stage string
+				mu.Lock()
+				for _, m := range sent {
+					var msg struct {
+						Type    string `json:"type"`
+						Payload struct {
+							Stage string `json:"stage"`
+						} `json:"payload"`
+					}
+					if err := json.Unmarshal(m, &msg); err != nil {
+						t.Fatalf("json.Unmarshal(%s) error = %v", m, err)
+					}
+					if msg.Type == "interview.state" {
+						stage = msg.Payload.Stage
+					}
+				}
+				mu.Unlock()
+				if stage != tt.want {
+					t.Errorf("interviewRoomFactory(%q)(_, %q, _): last interview.state stage = %q, want %q", "7", tt.interviewID, stage, tt.want)
+				}
+			})
+		})
+	}
 }
 
 // TestRunWithLocalCore joins a room with a ticket issued by a local core, so
