@@ -169,6 +169,12 @@ GET /api/v1/members/2/resume/files/1
 - 목록은 방이 삭제될 때까지 보관한다. 면접 중 탈퇴한 회원은 방이 삭제될 때까지 realtime에서는 참가자 목록에 남지만, core에서는 즉시 권한이 없다
 - RSV-10 대기자 배정이 수락되면 core 예약뿐 아니라 realtime 참가자 목록에도 반영되어야 한다. 반영 경로는 미정이다
 
+### 서비스 호출자 (realtime → core)
+
+- core의 gRPC 서버(`InterviewService/GetInterview`)는 사람 회원이 부르는 API가 아니라 서비스 간 호출이다. Spring Security의 HTTP 필터 체인을 거치지 않으므로 `Permission` 표에 넣지 않고, 공유 토큰으로 호출자를 확인한다
+- 전역 gRPC 인터셉터(`ServiceTokenInterceptor`)가 `authorization: Bearer <토큰>`을 확인한다. 토큰 설정(`AUTH_GRPC_TOKENS`)이 비어 있으면 모든 호출을 거절한다. 토큰 교체 중에는 두 개를 함께 받는다 ([ADR-0009](../adr/0009-auth-grpc-shared-token.md), [core gRPC 설계](core-grpc.md))
+- 이 호출자는 한 가지 일만 한다: 방 하나의 시간표와 참가자(회원 ID, 닉네임, 역할, 아바타)를 읽는다. 서류, 평가, 질문 같은 회원 개인정보는 이 호출로 나가지 않는다
+
 ## 현재 구현 라우트 매핑
 
 `PUBLIC`은 액세스 토큰 검사가 필요 없다는 뜻이다. 리프레시 API는 별도로 리프레시 쿠키를 검증한다. 여기에 없는 미래 API는 구현할 때 권한표와 라우트 목록에 먼저 추가한다.

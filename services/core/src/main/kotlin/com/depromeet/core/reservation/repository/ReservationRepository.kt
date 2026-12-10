@@ -4,6 +4,7 @@ import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.IntervieweeProfile
 import com.depromeet.core.reservation.domain.Reservation
 import com.depromeet.core.reservation.domain.ReservationStatus
+import com.depromeet.core.reservation.domain.RoomParticipant
 import com.depromeet.core.reservation.domain.RoomReservationFact
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
@@ -175,6 +176,19 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         """,
     )
     fun findIntervieweeProfiles(roomId: Long): List<IntervieweeProfile>
+
+    /** realtime에 줄 참가자: 취소되지 않았고 탈퇴하지 않은 회원의 예약 전부 (예약 ID 순). 탈퇴한 회원은 빠진다 (ADR-0038) */
+    @Query(
+        """
+        select new com.depromeet.core.reservation.domain.RoomParticipant(v.memberId, m.nickname, m.avatarId, v.role)
+        from Reservation v, Member m
+        where v.roomId = :roomId and m.id = v.memberId
+          and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED
+          and m.status <> com.depromeet.core.member.domain.MemberStatus.WITHDRAWN
+        order by v.id
+        """,
+    )
+    fun findParticipants(roomId: Long): List<RoomParticipant>
 
     /**
      * 면접관 보상 지급. 아직 받지 않은 예약만 바뀐다. 1이면 지금 지급한 것이고 0이면 이미 받았다.

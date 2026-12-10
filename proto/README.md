@@ -22,4 +22,4 @@ api-linter --config api-linter.yaml --proto-path . depromeet/interview/v1/interv
 
 | RPC | 제공 | 사용 | 설명 |
 | --- | --- | --- | --- |
-| `depromeet.interview.v1.InterviewService/GetInterview` | core | realtime | 면접 시간표와 참가자 목록 조회. 결정은 [RFC-0001](../docs/rfc/0001-room-interview-grpc.md) |
+| `depromeet.interview.v1.InterviewService/GetInterview` | core (`services/core`, `interview/grpc/InterviewGrpcService`) | realtime | 면접 시간표와 참가자 목록 조회. 결정은 [RFC-0001](../docs/rfc/0001-room-interview-grpc.md) |
