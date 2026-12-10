@@ -1,0 +1,111 @@
+//go:build e2e
+
+// Package protocol_test runs black-box end-to-end tests against a running
+// postgres + core + realtime stack, the local compose.yaml or the shared dev
+// server, with a Go client that speaks HTTP, WebSocket and WebRTC directly.
+package protocol_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// waitRealtimeReady polls GET /ws without a ticket until realtime responds
+// with 401, which confirms its JWKS load completed and HTTP serving started.
+func waitRealtimeReady(ctx context.Context, t *testing.T, wsBaseURL string) {
+	t.Helper()
+	readyURL := httpBaseURL(wsBaseURL) + "/ws"
+	client := &http.Client{Timeout: time.Second}
+	deadline := time.Now().Add(15 * time.Second)
+	var lastErr error
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, readyURL, nil)
+		if err != nil {
+			t.Fatalf("http.NewRequest(%s) error = %v", readyURL, err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+		} else {
+			// The readiness probe body is unused; Close only releases it.
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusUnauthorized {
+				return
+			}
+			lastErr = fmt.Errorf("status %d", resp.StatusCode)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("realtime not ready at %s within 15s: %v", readyURL, lastErr)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// httpBaseURL converts a ws:// or wss:// base URL to http:// or https://.
+func httpBaseURL(wsURL string) string {
+	switch {
+	case strings.HasPrefix(wsURL, "wss://"):
+		return "https://" + strings.TrimPrefix(wsURL, "wss://")
+	case strings.HasPrefix(wsURL, "ws://"):
+		return "http://" + strings.TrimPrefix(wsURL, "ws://")
+	default:
+		return wsURL
+	}
+}
+
+// doJSON sends body as JSON to targetURL with an optional bearer token and,
+// when out is not nil, decodes the JSON response into out.
+func doJSON(ctx context.Context, t *testing.T, method, targetURL, token string, body, out any) {
+	t.Helper()
+	var reqBody io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		reqBody = strings.NewReader(string(data))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, reqBody)
+	if err != nil {
+		t.Fatalf("http.NewRequest(%s) error = %v", targetURL, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s error = %v", method, targetURL, err)
+	}
+	defer func() {
+		// The body is read below or not needed; Close only releases it.
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode/100 != 2 {
+		// Best-effort read for diagnostics before failing the test.
+		problem, _ := io.ReadAll(resp.Body)
+		t.Fatalf("%s %s status = %d, want 2xx; body: %s", method, targetURL, resp.StatusCode, problem)
+	}
+	if out == nil {
+		return
+	}
+	if err := json.UnmarshalRead(resp.Body, out); err != nil {
+		t.Fatalf("%s %s response decode error = %v", method, targetURL, err)
+	}
+}
+
+func envOrDefault(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}

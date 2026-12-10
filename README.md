@@ -38,8 +38,11 @@ Compose 스택이 떠 있는 상태에서 실행합니다.
 
 ```bash
 cd services/realtime
-go test -v -tags=e2e ./test/stack
+go test -v -tags=e2e ./test/e2e/protocol        # Go 클라이언트
+(cd test/e2e/browser && npm install && npm run test:stack)  # Chrome
 ```
+
+면접·음성 시나리오는 시연방 ID(`E2E_DEMO_INTERVIEW_ID`)가 있어야 돈다. 대상 주소와 변수는 [인프라 설계](docs/design/infra.md) "백엔드 전체 스택 E2E 구조"를 본다.
 
 ### 하이브리드 개발 (일부 서비스만 Compose 실행)
 

@@ -188,12 +188,34 @@ REALTIME_DEMO_INTERVIEW_ID=$ROOM_ID docker compose up -d --wait realtime
 
 ## 백엔드 전체 스택 E2E 구조
 
-- 위치: `services/realtime/test/stack/` (패키지 `stack_test`, 빌드 태그 `//go:build e2e`).
-- 평소 `go test ./...`에는 포함되지 않으며, Compose 스택이 기동된 상태에서 `go test -tags=e2e ./test/stack`으로 실행한다.
-- 대상 주소는 `E2E_CORE_URL`(기본 `http://localhost:8080`)과 `E2E_REALTIME_URL`(기본 `ws://localhost:8081`)로 주입한다.
-- 테스트 시작 시 `GET /ws`(티켓 없음)가 HTTP `401`을 돌려줄 때까지 폴링해 `realtime`의 JWKS 로딩과 HTTP 서빙 준비를 확인한 뒤 `ws-ticket`을 발급한다(Docker 포트 프록시의 선-accept로 인한 `iat < startTime` 경합 방지).
-- 현재 검증 범위: `core` 회원가입 → 액세스 토큰 획득 → `ws-ticket` 발급 → `realtime` WebSocket 업그레이드(`101`) 성공 → 동일 티켓 재사용 거절(`401`) → 액세스 토큰 전달 거절(`401`).
-- 확장 지점: `core`에 `GetInterview` gRPC 서버가 구현되면 같은 테스트 패키지에 예약 생성 → 다중 참가자 `room.join` → 면접 진행 → Pion WebRTC 음성 송수신 시나리오를 이어 붙인다.
+실행 중인 `postgres + core + realtime`(로컬 Compose 또는 공용 개발 서버)을 블랙박스로 검증한다. 같은 시나리오를 클라이언트 두 가지로 돌린다.
+
+| 위치 | 클라이언트 | 실행 |
+| --- | --- | --- |
+| `services/realtime/test/e2e/protocol/` | Go 클라이언트(HTTP, `coder/websocket`, Pion)가 프로토콜을 직접 주고받는다 | `go test -tags=e2e ./test/e2e/protocol` |
+| `services/realtime/test/e2e/browser/stack/` | Chrome(Playwright)이 가짜 마이크로 FE처럼 주고받는다 | `test/e2e/browser`에서 `npm run test:stack` |
+
+`test/e2e/browser/tests/`의 기존 Playwright 시나리오는 이 구조가 아니라 `cmd/realtime-dev`(가짜 core)를 상대로 음성 세부 동작을 검증한다.
+
+**환경 변수**
+
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `E2E_CORE_URL` | `http://localhost:8080` | core 주소 |
+| `E2E_REALTIME_URL` | `ws://localhost:8081` | realtime 주소 |
+| `E2E_DEMO_INTERVIEW_ID` | (비어 있음) | realtime의 `-demo_interview_id`와 같은 시연방 ID. 비어 있으면 면접 시나리오를 건너뛴다 |
+| `E2E_APP_ORIGIN` | `http://localhost:3000` | 브라우저 테스트의 페이지 출처. realtime의 `REALTIME_ORIGINS`에 들어 있어야 한다 |
+
+**시나리오**
+
+- 인증(`protocol`만): 회원가입 → `ws-ticket` → WebSocket `101`, 같은 티켓 재사용과 액세스 토큰 전달은 `401`. 시작할 때 `GET /ws`가 `401`을 줄 때까지 기다려 realtime의 JWKS 로딩을 확인한다(Docker 포트 프록시의 선-accept로 인한 `iat < startTime` 경합 방지).
+- 면접(둘 다): 시험 계정 `user2`(면접관)와 `user1`(면접자)이 시연방을 예약 → 입장(`WAITING`) → 면접관 `interview.advanceStage`(`SEATING`) → 면접자 `interview.sit`(`INTERVIEWING`) → 둘 다 `voice.join`하고 서로의 오디오 수신 → 면접관 조기 종료(`FINISHED`) → `room.leave`.
+  - realtime은 첫 입장 때 참가자 목록을 한 번만 받으므로 두 계정 모두 예약한 뒤에 입장한다.
+  - 미리 있던 예약은 그대로 쓰고, 테스트가 만든 예약만 끝날 때 취소한다. 시험 계정이 필요하므로 core가 `local` 프로필이어야 한다.
+  - 서로의 음성을 받으면 고른 ICE 경로(UDP 또는 ICE-TCP와 서버 주소)를 로그(Go)와 annotation(Playwright)으로 남긴다. 서버에서 음성이 어느 경로로 붙는지 확인하는 데 쓴다.
+  - 브라우저 테스트는 페이지를 `E2E_APP_ORIGIN`에 띄우고 `/api`를 core로 넘긴다(FE 배포의 rewrite와 같은 동일 출처 호출). WebSocket과 WebRTC는 realtime에 직접 붙는다.
+- 공용 개발 서버에는 시연방을 상시로 두고, 그 ID를 realtime의 `REALTIME_DEMO_INTERVIEW_ID`와 `E2E_DEMO_INTERVIEW_ID`에 같이 쓴다. FE 시연도 같은 방을 쓴다. 서버 주소와 방 ID는 공개 레포에 적지 않는다.
+- 테스트가 취소한 예약 행은 시험 계정 것이라 core가 재시작할 때 지워진다. 인증 시나리오가 가입한 `e2e-*@example.com` 회원은 남으므로 공용 서버에서 돌린 뒤에는 지운다.
 
 ## 향후 클라우드 개발 서버 확장 지점
 
