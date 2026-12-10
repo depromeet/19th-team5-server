@@ -14,6 +14,7 @@ import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
+import com.depromeet.core.resume.service.PortfolioService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -43,6 +44,7 @@ class ReservationService(
     private val memberService: MemberService,
     private val experienceService: ExperienceService,
     private val coverLetterService: CoverLetterService,
+    private val portfolioService: PortfolioService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -80,7 +82,7 @@ class ReservationService(
                     throw BusinessException(ErrorCode.ROOM_FULL)
                 }
                 if (role == ReservationRole.INTERVIEWEE) {
-                    if (!experienceService.hasAny(memberId) && !coverLetterService.hasAny(memberId)) {
+                    if (!experienceService.hasAny(memberId) && !coverLetterService.hasAny(memberId) && !portfolioService.hasAny(memberId)) {
                         throw BusinessException(
                             ErrorCode.PROFILE_INCOMPLETE,
                             properties = mapOf(REQUIRED_ONE_OF to REQUIRED_DOCUMENTS),
@@ -147,7 +149,7 @@ class ReservationService(
     private companion object {
         const val REQUIRED_ONE_OF = "requiredOneOf"
 
-        /** 포트폴리오 API(#65)가 생기면 명세대로 `PORTFOLIO`를 더한다 */
-        val REQUIRED_DOCUMENTS = listOf("EXPERIENCE", "COVER_LETTER")
+        /** 포트폴리오는 업로드를 완료한 것만 서류로 센다. 업로드 중(`PENDING`)은 세지 않는다 */
+        val REQUIRED_DOCUMENTS = listOf("EXPERIENCE", "COVER_LETTER", "PORTFOLIO")
     }
 }

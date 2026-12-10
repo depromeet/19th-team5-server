@@ -11,6 +11,7 @@ import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.service.ReservationService
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
+import com.depromeet.core.resume.service.PortfolioService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -47,6 +48,8 @@ class ReservationBoundaryTest {
     @Autowired lateinit var experienceService: ExperienceService
 
     @Autowired lateinit var coverLetterService: CoverLetterService
+
+    @Autowired lateinit var portfolioService: PortfolioService
 
     @Autowired lateinit var transactionManager: PlatformTransactionManager
 
@@ -133,6 +136,7 @@ class ReservationBoundaryTest {
             memberService,
             experienceService,
             coverLetterService,
+            portfolioService,
             Clock.fixed(now, ZoneOffset.UTC),
             transactionManager,
         )

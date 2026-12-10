@@ -157,14 +157,14 @@ Content-Type: application/merge-patch+json
 
 ### 다른 도메인에 주는 것
 
-- 예약: 면접자 예약 자격(RSV-08) 판단에 쓸 `hasAnyDocument(memberId)`. 경험·자소서·포트폴리오 중 하나라도 있으면 참이다. 지금은 경험과 자소서를 본다 (`PROFILE_INCOMPLETE`의 `requiredOneOf`는 `["EXPERIENCE", "COVER_LETTER"]`). 포트폴리오를 구현하면 `COMPLETE`만 세고(`PENDING`은 서류가 아니다) `requiredOneOf`에 `"PORTFOLIO"`를 더한다
+- 예약: 면접자 예약 자격(RSV-08) 판단에 쓸 `hasAnyDocument(memberId)`. 경험·자소서·포트폴리오 중 하나라도 있으면 참이다. 포트폴리오는 `COMPLETE`만 세고(`PENDING`은 서류가 아니다), `PROFILE_INCOMPLETE`의 `requiredOneOf`는 `["EXPERIENCE", "COVER_LETTER", "PORTFOLIO"]`다. 예약 서비스는 `ExperienceService.hasAny`, `CoverLetterService.hasAny`, `PortfolioService.hasAny`를 부른다
 - 면접관 열람: `resume:read` 판단을 통과한 뒤 쓸 `findAllByMember(memberId)`(경험), `findAllByMemberIdOrderByIdDesc(memberId)`(자소서). 열람 API는 `ExperienceService.findAllOf`, `CoverLetterService.findAllOf`를 쓴다 ([evaluation.md](evaluation.md))
 
 ## 포트폴리오
 
 PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시작과 완료 두 단계이고, 파일 바이트는 브라우저가 S3로 직접 보낸다 ([ADR-0043](../adr/0043-resume-upload-portfolio-with-presigned-put.md)). 로컬 S3는 SeaweedFS다 ([ADR-0044](../adr/0044-infra-use-seaweedfs-for-local-s3.md)). 크기·개수 상한은 정책(ONB-15, DAT-02)이 정하고 설정으로 주입한다.
 
-### `portfolio` (Flyway, 번호는 구현에서 정한다)
+### `portfolio` (Flyway V11)
 
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
@@ -254,7 +254,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 - 에러: 400 `INVALID_REQUEST`, 404 `NOT_FOUND`, 탈퇴 회원 토큰은 401 `INVALID_TOKEN`
 - 경험·경력과 자소서에는 새 에러 코드가 없다
 
-포트폴리오 API (미구현, 구현 때 이 표를 코드와 맞춘다):
+포트폴리오 API:
 
 | Method | URL | 권한 | 성공 |
 | --- | --- | --- | --- |
@@ -296,8 +296,8 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 | 단위 | 자소서 입력 규칙 | `resume/domain/CoverLetterPolicyTest.kt` |
 | 스키마 | V8 제약 | `resume/ResumeSchemaTest.kt` |
 | API | 자소서 4개 API | `resume/CoverLetterApiTest.kt` |
-| API·통합 | 포트폴리오 시작→업로드→완료, 상한, 만료 `PENDING` 정리, 탈퇴 (실제 SeaweedFS 컨테이너) | `resume/PortfolioApiTest.kt` (구현 때) |
-| 동시성 | 같은 회원의 동시 시작이 상한을 넘기지 않는다, 시작과 탈퇴의 경합 | `resume/service/PortfolioServiceLockTest.kt` (구현 때) |
+| API·통합 | 포트폴리오 시작→업로드→완료, 상한, 만료 `PENDING` 정리, 탈퇴 (실제 SeaweedFS 컨테이너) | `resume/PortfolioApiTest.kt` |
+| 동시성 | 같은 회원의 동시 시작이 상한을 넘기지 않는다, 시작과 탈퇴의 경합 | `resume/service/PortfolioServiceLockTest.kt` |
 
 ### 스키마
 

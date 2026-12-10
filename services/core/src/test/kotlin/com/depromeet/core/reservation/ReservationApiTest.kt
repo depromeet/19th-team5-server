@@ -327,8 +327,55 @@ class ReservationApiTest {
             jsonPath("$.code") { value("PROFILE_INCOMPLETE") }
             jsonPath("$.requiredOneOf[0]") { value("EXPERIENCE") }
             jsonPath("$.requiredOneOf[1]") { value("COVER_LETTER") }
-            jsonPath("$.requiredOneOf.length()") { value(2) }
+            jsonPath("$.requiredOneOf[2]") { value("PORTFOLIO") }
+            jsonPath("$.requiredOneOf.length()") { value(3) }
         }
+    }
+
+    @Test
+    fun `완료된 포트폴리오만 있는 회원도 면접자로 예약된다`() {
+        val onlyPortfolio = signup("portfolio@example.com")
+        onboard(onlyPortfolio, nickname = "포폴만")
+        insertPortfolio("portfolio@example.com", status = "COMPLETE")
+
+        create(onlyPortfolio, insertRoom(), "INTERVIEWEE").andExpect { status { isCreated() } }
+    }
+
+    @Test
+    fun `업로드 중인 포트폴리오만 있으면 서류가 없는 것으로 본다`() {
+        val pendingOnly = signup("pending@example.com")
+        onboard(pendingOnly, nickname = "업로드중")
+        insertPortfolio("pending@example.com", status = "PENDING")
+
+        create(pendingOnly, insertRoom(), "INTERVIEWEE").andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("PROFILE_INCOMPLETE") }
+        }
+    }
+
+    @Test
+    fun `면접관은 서류가 없어도 예약된다`() {
+        val noDocs = signup("interviewer-nodocs@example.com")
+        onboard(noDocs, nickname = "면접관")
+
+        create(noDocs, insertRoom(), "INTERVIEWER").andExpect { status { isCreated() } }
+    }
+
+    private fun insertPortfolio(
+        email: String,
+        status: String,
+    ) {
+        jdbc.update(
+            """
+            INSERT INTO portfolio (member_id, file_name, size_bytes, object_key, status, expires_at, created_at, completed_at)
+            SELECT id, 'a.pdf', 1000, 'portfolios/' || id || '/' || gen_random_uuid() || '.pdf', ?,
+                   now() + interval '15 minutes', now(), CASE WHEN ? = 'COMPLETE' THEN now() END
+            FROM member WHERE email = ?
+            """,
+            status,
+            status,
+            email,
+        )
     }
 
     @Test
