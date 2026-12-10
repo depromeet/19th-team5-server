@@ -44,4 +44,10 @@ enum class ErrorCode(
     DOCUMENTS_NOT_OPEN(HttpStatus.CONFLICT, "아직 서류를 볼 수 없거나 열람 기간이 지났습니다."),
     ROOM_REQUEST_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "이번 주 면접방 개설 요청 횟수를 모두 썼습니다."),
     ROOM_REQUEST_ALREADY_OPENED(HttpStatus.CONFLICT, "이미 방이 열린 개설 요청입니다."),
+
+    // 포트폴리오 (docs/design/resume.md 「포트폴리오」)
+    INVALID_FILE_TYPE(HttpStatus.BAD_REQUEST, "PDF 파일만 올릴 수 있습니다."),
+    PORTFOLIO_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "파일이 너무 큽니다."),
+    PORTFOLIO_LIMIT_REACHED(HttpStatus.CONFLICT, "포트폴리오를 더 올릴 수 없습니다. 기존 파일을 지워 주세요."),
+    PORTFOLIO_UPLOAD_INCOMPLETE(HttpStatus.CONFLICT, "파일이 아직 올라오지 않았습니다. 업로드가 끝난 뒤 다시 시도해 주세요."),
 }

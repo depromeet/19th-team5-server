@@ -1,0 +1,57 @@
+package com.depromeet.core.resume.repository
+
+import com.depromeet.core.resume.domain.Portfolio
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
+import java.time.Instant
+
+/** 서류는 항상 주인 조건을 붙여 찾는다. 남의 것과 없는 것이 같은 결과(없음)가 된다 (docs/design/resume.md 「공통」) */
+interface PortfolioRepository : JpaRepository<Portfolio, Long> {
+    fun findByIdAndMemberId(
+        id: Long,
+        memberId: Long,
+    ): Portfolio?
+
+    /** 완료된 것만, 나중에 올린 것 먼저 */
+    @Query("select p from Portfolio p where p.memberId = :memberId and p.status = 'COMPLETE' order by p.completedAt desc, p.id desc")
+    fun findCompleteOf(memberId: Long): List<Portfolio>
+
+    @Query("select p from Portfolio p where p.memberId = :memberId and p.status = 'PENDING' and p.expiresAt <= :now")
+    fun findExpiredPending(
+        memberId: Long,
+        now: Instant,
+    ): List<Portfolio>
+
+    /** 완료와 업로드 중을 모두 센다. 상한에 쓴다 */
+    fun countByMemberId(memberId: Long): Long
+
+    fun findAllByMemberId(memberId: Long): List<Portfolio>
+
+    /** 완료 표시. `PENDING`일 때만 바꾸므로 같은 요청이 겹쳐도 처음 시각이 남는다 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        "update Portfolio p set p.status = 'COMPLETE', p.completedAt = :now where p.id = :id and p.memberId = :memberId and p.status = 'PENDING'",
+    )
+    fun markComplete(
+        id: Long,
+        memberId: Long,
+        now: Instant,
+    ): Int
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from Portfolio p where p.id = :id and p.memberId = :memberId")
+    fun deleteByIdAndMemberId(
+        id: Long,
+        memberId: Long,
+    ): Int
+
+    /** 탈퇴 트랜잭션에서 부른다 (ADR-0024, ADR-0035) */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from Portfolio p where p.memberId = :memberId")
+    fun deleteAllByMemberId(memberId: Long): Int
+
+    /** 면접자 예약 자격(RSV-08)에 쓴다. 업로드 중(`PENDING`)은 서류가 아니다 */
+    @Query("select count(p) > 0 from Portfolio p where p.memberId = :memberId and p.status = 'COMPLETE'")
+    fun existsCompleteOf(memberId: Long): Boolean
+}
