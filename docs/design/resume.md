@@ -235,6 +235,14 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 - 내부 endpoint는 `HeadObject`, 읽기, 삭제에 쓰고, 공개 endpoint는 URL 서명에만 쓴다. 공개 endpoint는 브라우저가 열 수 있는 주소다
 - 버킷은 비공개다. 읽기는 항상 5분짜리 presigned GET으로만 한다
 
+운영에 올리려면 인프라에서 아래를 따로 준비한다. 코드는 버킷과 CORS를 만들지 않는다(`local` 프로필만 만든다).
+
+- 버킷: 비공개로 만들고 이름을 `PORTFOLIO_STORAGE_BUCKET`, 리전을 `PORTFOLIO_STORAGE_REGION`으로 준다. `PORTFOLIO_STORAGE_ENDPOINT`와 `PORTFOLIO_STORAGE_PUBLIC_ENDPOINT`는 비운다
+- 권한: core의 IAM 역할에 그 버킷의 `s3:PutObject`(업로드 URL 서명), `s3:GetObject`, `s3:DeleteObject`, `s3:ListBucket`을 준다. 액세스 키를 환경 변수(`PORTFOLIO_STORAGE_ACCESS_KEY`, `PORTFOLIO_STORAGE_SECRET_KEY`)로 넣는 방식도 되지만 역할을 쓴다
+- 버킷 CORS: 프론트 origin에서 `PUT`, `GET`을 허용하고 `ETag`를 노출한다
+- 수명 규칙(권장): `portfolios/` 경로의 객체를 며칠 뒤 지우도록 건다. 업로드만 하고 완료하지 않은 객체는 같은 회원이 다음에 시작할 때만 지워지므로, 회원이 돌아오지 않으면 남는다. 완료된 객체도 지워지므로 기간은 정책에 맞춰 정해야 하고, 지금은 정해진 값이 없다
+- S3 설정은 포트폴리오 전용이다. 녹음 등 다른 용도가 생기면 `S3Config`를 `global`로 옮기고 버킷을 용도별로 나눈다
+
 ## API
 
 요청·응답 형식은 노션 「멤버 API 명세」의 경험·경력 절을 따른다.
