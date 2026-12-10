@@ -209,6 +209,10 @@ type Options struct {
 	// ExpectedInterviewees is how many interviewees must sit before SEATING
 	// ends early: the reserved interviewees, which can be zero.
 	ExpectedInterviewees int
+	// ManualStart ignores Schedule.StartTime: the room always starts in
+	// WAITING, stays there until an interviewer advances the stage, and
+	// counts Schedule.Duration from when SEATING begins. Demo rooms use it.
+	ManualStart bool
 }
 
 // Room runs the interview stage of one interview room. All methods return
@@ -220,6 +224,7 @@ type Room struct {
 	send                 func(ctx context.Context, participantID string, msg []byte)
 	schedule             Schedule
 	expectedInterviewees int
+	manualStart          bool
 
 	mu    sync.Mutex
 	queue []func()
@@ -244,6 +249,7 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), o
 		send:                 send,
 		schedule:             opts.Schedule,
 		expectedInterviewees: opts.ExpectedInterviewees,
+		manualStart:          opts.ManualStart,
 		roles:                make(map[string]string),
 		seated:               make(map[string]struct{}),
 	}
@@ -304,7 +310,7 @@ func (r *Room) join(ctx context.Context, participantID, role string) {
 	switch {
 	case r.stage == "":
 		first := stageSeating
-		if time.Now().Before(r.schedule.StartTime) {
+		if r.manualStart || time.Now().Before(r.schedule.StartTime) {
 			first = stageWaiting
 		}
 		r.enter(ctx, first)
@@ -377,7 +383,10 @@ func (r *Room) advanceStage(ctx context.Context, participantID string, payload j
 	if expected != r.stage {
 		return &messageError{reason: reasonFailedPrecondition, cause: causeStageMismatch}
 	}
-	if r.stage != stageInterviewing {
+	// An interviewer ends INTERVIEWING early, and starts a manual-start room
+	// from WAITING.
+	allowed := r.stage == stageInterviewing || (r.manualStart && r.stage == stageWaiting)
+	if !allowed {
 		return &messageError{reason: reasonFailedPrecondition, cause: causeInvalidStage}
 	}
 	r.enter(ctx, nextStage[r.stage])
@@ -445,8 +454,14 @@ func (r *Room) enter(ctx context.Context, stage string) {
 	var d time.Duration
 	switch stage {
 	case stageWaiting:
+		if r.manualStart {
+			return
+		}
 		d = r.schedule.StartTime.Sub(now)
 	case stageSeating:
+		if r.manualStart {
+			r.schedule.StartTime = now
+		}
 		d = seatingDuration
 		for pid, role := range r.roles {
 			if role == roleInterviewer {
