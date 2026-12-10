@@ -119,10 +119,10 @@ type InterviewRoom interface {
 	Close()
 }
 
-// InterviewRoomFactory creates an [InterviewRoom] once the interview room's
-// reservation is loaded. send delivers a serialized interview.* message to
-// participantID without blocking.
-type InterviewRoomFactory func(send func(ctx context.Context, participantID string, msg []byte), reservation Reservation) InterviewRoom
+// InterviewRoomFactory creates an [InterviewRoom] once the reservation of the
+// interview room with interviewID is loaded. send delivers a serialized
+// interview.* message to participantID without blocking.
+type InterviewRoomFactory func(send func(ctx context.Context, participantID string, msg []byte), interviewID string, reservation Reservation) InterviewRoom
 
 const (
 	defaultGracePeriod        = 30 * time.Second
@@ -742,7 +742,7 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 		r.space = r.hub.newSpaceRoom(r.sendToParticipant)
 	}
 	if r.hub.newInterviewRoom != nil {
-		r.interview = r.hub.newInterviewRoom(r.sendToParticipant, res)
+		r.interview = r.hub.newInterviewRoom(r.sendToParticipant, r.interviewID, res)
 	}
 	for _, s := range pending {
 		r.applyJoin(ctx, s)

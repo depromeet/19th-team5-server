@@ -469,3 +469,72 @@ func TestCloseStopsTimer(t *testing.T) {
 		}
 	})
 }
+
+func TestManualStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		f := &fakeSender{}
+		// The start time has passed, as when a demo room is used again.
+		r := NewRoom(f.send, Options{
+			Schedule: Schedule{
+				StartTime: time.Now().Add(-time.Hour),
+				Duration:  360 * time.Second,
+			},
+			ExpectedInterviewees: 2,
+			ManualStart:          true,
+		})
+
+		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p2", roleInterviewee)
+		synctest.Wait()
+		waiting := wantState(t, statePayload{
+			Stage:          stageWaiting,
+			ServerTime:     at("00:00:00"),
+			StageStartTime: at("00:00:00"),
+		})
+		if diff := cmp.Diff(append(to(waiting, "p1"), to(waiting, "p2")...), f.take(), sentCmp); diff != "" {
+			t.Errorf("Join(p1), Join(p2): sent messages diff (-want +got):\n%s", diff)
+		}
+
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
+			t.Errorf("time.Sleep(1h) in WAITING: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`))
+		synctest.Wait()
+		seating := wantState(t, statePayload{
+			Stage:                stageSeating,
+			ServerTime:           at("01:00:00"),
+			StageStartTime:       at("01:00:00"),
+			StageEndTime:         at("01:01:00"),
+			SeatedParticipantIDs: []string{"p1"},
+		})
+		if diff := cmp.Diff(to(seating, "p1", "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("advanceStage(WAITING): sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// Only WAITING gains the manual start; SEATING still ends by itself.
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"SEATING"}}`))
+		synctest.Wait()
+		if diff := cmp.Diff(to(wantError(t, reasonFailedPrecondition, causeInvalidStage, ""), "p1"), f.take(), sentCmp); diff != "" {
+			t.Errorf("advanceStage(SEATING): sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// INTERVIEWING ends Duration after SEATING began.
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		interviewing := wantState(t, statePayload{
+			Stage:                stageInterviewing,
+			ServerTime:           at("01:01:00"),
+			StageStartTime:       at("01:01:00"),
+			StageEndTime:         at("01:06:00"),
+			SeatedParticipantIDs: []string{"p1"},
+			AutoSeated:           true,
+		})
+		if diff := cmp.Diff(to(interviewing, "p1", "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("time.Sleep(1m) in SEATING: sent messages diff (-want +got):\n%s", diff)
+		}
+	})
+}

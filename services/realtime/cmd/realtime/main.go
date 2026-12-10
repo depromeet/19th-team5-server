@@ -48,6 +48,9 @@ type config struct {
 	ticketAudience string
 	coreAddr       string
 	coreToken      string
+	// demoInterviewID is the interview whose interviewer starts it from
+	// WAITING at any time. Empty means no demo room.
+	demoInterviewID string
 }
 
 func main() {
@@ -60,19 +63,21 @@ func main() {
 	ticketIssuer := flag.String("ticket_issuer", "", "required iss claim of WebSocket tickets (required)")
 	ticketAudience := flag.String("ticket_audience", "", "aud value WebSocket tickets must carry (required)")
 	coreGRPCAddr := flag.String("core_grpc_addr", "", "core gRPC address (required)")
+	demoInterviewID := flag.String("demo_interview_id", "", "ID of the demo interview room, whose interviewer starts the interview at any time")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	cfg := config{
-		httpAddr:       *httpAddr,
-		voiceUDPAddr:   *voiceUDPAddr,
-		voiceTCPAddr:   *voiceTCPAddr,
-		jwksURL:        *jwksURL,
-		ticketIssuer:   *ticketIssuer,
-		ticketAudience: *ticketAudience,
-		coreAddr:       *coreGRPCAddr,
-		coreToken:      os.Getenv(coreTokenEnv),
+		httpAddr:        *httpAddr,
+		voiceUDPAddr:    *voiceUDPAddr,
+		voiceTCPAddr:    *voiceTCPAddr,
+		jwksURL:         *jwksURL,
+		ticketIssuer:    *ticketIssuer,
+		ticketAudience:  *ticketAudience,
+		coreAddr:        *coreGRPCAddr,
+		coreToken:       os.Getenv(coreTokenEnv),
+		demoInterviewID: *demoInterviewID,
 	}
 	for p := range strings.SplitSeq(*origins, ",") {
 		if p = strings.TrimSpace(p); p != "" {
@@ -162,7 +167,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
 			return space.NewRoom(send)
 		},
-		NewInterviewRoom: newInterviewRoom,
+		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewID),
 	})
 
 	mux := http.NewServeMux()
@@ -217,19 +222,26 @@ func parsePublicIP(s string) (netip.Addr, error) {
 	return addr, nil
 }
 
-// newInterviewRoom starts each room's interview with its reserved timetable
-// and counts the reserved interviewees.
-func newInterviewRoom(send func(ctx context.Context, participantID string, msg []byte), res room.Reservation) room.InterviewRoom {
-	var interviewees int
-	for _, m := range res.Members {
-		if m.Role == room.RoleInterviewee {
-			interviewees++
+// interviewRoomFactory returns a factory that starts each room's interview
+// with its reserved timetable and counts the reserved interviewees. The room
+// with demoInterviewID ignores its start time and waits for an interviewer to
+// start it.
+func interviewRoomFactory(demoInterviewID string) room.InterviewRoomFactory {
+	return func(send func(ctx context.Context, participantID string, msg []byte), interviewID string, res room.Reservation) room.InterviewRoom {
+		var interviewees int
+		for _, m := range res.Members {
+			if m.Role == room.RoleInterviewee {
+				interviewees++
+			}
 		}
+		return interview.NewRoom(send, interview.Options{
+			Schedule:             interview.Schedule(res.Schedule),
+			ExpectedInterviewees: interviewees,
+			// room.join rejects an empty interviewId, so an empty
+			// demoInterviewID matches no room.
+			ManualStart: interviewID == demoInterviewID,
+		})
 	}
-	return interview.NewRoom(send, interview.Options{
-		Schedule:             interview.Schedule(res.Schedule),
-		ExpectedInterviewees: interviewees,
-	})
 }
 
 // dialCore returns a connection to the core gRPC server at target that sends

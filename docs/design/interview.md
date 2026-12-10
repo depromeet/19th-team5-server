@@ -35,9 +35,9 @@
 
 ```mermaid
 stateDiagram-v2
-    [*] --> WAITING : 첫 참가자 입장 (시작 시각 전)
+    [*] --> WAITING : 첫 참가자 입장 (시작 시각 전, 시연방은 항상)
     [*] --> SEATING : 첫 참가자 입장 (시작 시각 경과)
-    WAITING --> SEATING : 시작 시각 도달
+    WAITING --> SEATING : 시작 시각 도달 (시연방은 interview.advanceStage)
     SEATING --> INTERVIEWING : 예약 면접자 전원 착석 또는 60초 만료
     INTERVIEWING --> FINISHED : 면접 시간 만료 또는 interview.advanceStage
     FINISHED --> [*] : 방 제거 또는 서버 종료
@@ -49,8 +49,19 @@ stateDiagram-v2
 - `WAITING`, `SEATING`, `INTERVIEWING`은 각각 종료 시각(`stageEndTime`)에 도달하면 다음 단계로 자동 전이한다.
 - core는 면접 전체 길이(`duration`)를 시작 시각부터 세어 준다. `INTERVIEWING`은 착석이 언제 끝났든 시작 시각 + `duration`에 끝난다([ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)).
 - `SEATING`은 실제로 들어간 시각부터 60초를 센다. 그래서 첫 입장이 시작 시각보다 늦으면 `INTERVIEWING`이 그만큼 짧아지고, 끝 시각이 지난 뒤 방이 다시 만들어지면 착석 뒤 바로 `FINISHED`가 된다.
+- 시연방은 위 규칙과 다르다. 아래 "시연방"을 본다.
 - `FINISHED`는 종료 상태이며 타이머를 걸지 않고 `stageEndTime`을 생략한다. 방, 연결, 음성은 강제로 닫지 않고 그대로 둔다([ADR-0028](../adr/0028-interview-manage-stage-in-memory.md)). 참가자가 모두 나가면 면접방 규칙대로 방이 지워진다.
 - 입장, 퇴장, 메시지, 타이머 만료는 방마다 들어온 순서대로 하나씩 처리한다. 타이머 만료는 그 타이머를 건 단계가 아직 현재 단계일 때만 전이시키고, 그 사이 다른 전이가 있었으면 무시한다.
+
+### 시연방
+
+시연에서는 예약 시각을 기다리지 않고 두 참가자가 준비되는 대로 면접을 시작하고, 같은 방으로 여러 번 다시 시연한다([#102](https://github.com/depromeet/19th-team5-server/issues/102)). 실시간 서버 설정(`-demo_interview_id`)에 적은 면접방 하나만 시연방이고, 나머지 방은 위 규칙 그대로다.
+
+- 시작 시각과 관계없이 첫 참가자가 들어오면 `WAITING`으로 시작한다. `WAITING`에는 타이머를 걸지 않고 `stageEndTime`을 생략한다.
+- 면접관이 `interview.advanceStage`(`expectedStage: "WAITING"`)를 보내면 바로 `SEATING`으로 넘어간다. 이후 착석 규칙은 같다.
+- `INTERVIEWING`은 시작 시각이 아니라 실제로 `SEATING`에 들어간 시각부터 `duration`을 세어 끝난다.
+- 참가자가 모두 나가 방이 지워지면 진행 상태가 사라지므로, 다시 들어오면 `WAITING`부터 다시 시연할 수 있다.
+- 시연방인지는 core 계약(`GetInterview`)이나 응답 필드로 알리지 않는다. 시연에만 쓰는 임시 규칙이라 계약에 남기지 않고, FE도 같은 방 ID를 설정으로 둔다. 시연이 끝나면 설정에서 지운다.
 
 ### 입장·재접속과 스냅샷
 
@@ -81,7 +92,7 @@ sequenceDiagram
     R-->>A: interview.state (stage: FINISHED, ...)
 ```
 
-1. 면접관(`INTERVIEWER`)은 `INTERVIEWING` 단계에서 `interview.advanceStage`로 면접을 일찍 마칠 수 있다(`INTERVIEWING → FINISHED`, [ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)).
+1. 면접관(`INTERVIEWER`)은 `INTERVIEWING` 단계에서 `interview.advanceStage`로 면접을 일찍 마칠 수 있다(`INTERVIEWING → FINISHED`, [ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)). 시연방에서는 `WAITING`에서도 보내 면접을 시작할 수 있다(`WAITING → SEATING`).
 2. `interview.advanceStage`는 `expectedStage`를 필수로 받는다. `expectedStage`가 현재 서버 단계와 다르면 동시 클릭 경합이나 오래된 상태 기반 요청으로 보고 전이하지 않으며, 보낸 참가자에게 `interview.error`(`FAILED_PRECONDITION`)를 단건 전송한다.
 3. 전이에 성공하면 서버 타이머를 취소하고 방 전체에 `interview.state`를 브로드캐스트한다.
 
@@ -109,7 +120,7 @@ sequenceDiagram
 - WebSocket이 끊겨 유예(`RECONNECTING`)에 들어가도 참가자의 면접 진행·착석 상태는 유지한다. 유예 중에 그 참가자에게 보낼 `interview.state`는 면접방이 버린다.
 - `room.leave`나 30초 유예 만료로 퇴장하면 연결된 멤버 목록에서 제거한다. `SEATING` 단계에서 착석 집합에 있던 참가자가 퇴장한 경우 착석 집합에서도 제거하고, 집합이 바뀌었으므로 방 전체에 `interview.state`를 브로드캐스트한다. `INTERVIEWING` 이후에는 착석 판정이 끝났으므로 착석 집합을 건드리지 않는다. 그래서 `INTERVIEWING`부터 `seatedParticipantIds`에는 나간 참가자가 남을 수 있고, 그 뒤에 처음 들어온 참가자는 들어가지 않는다.
 - 방에 남은 참가자가 없어 방이 실제로 제거되거나 서버가 종료되면 진행 중인 서버 타이머를 즉시 정지한다.
-- 방이 지워지면 어느 단계였든 진행 상태가 사라진다. 다시 들어오면 방을 새로 만들고, 시작 시각을 기준으로 `WAITING`이나 `SEATING`부터 다시 시작한다. `FINISHED` 뒤에 방이 지워진 경우도 같다. core가 면접 종료를 알고 재입장을 막기 전까지는 이 경로를 막지 않는다.
+- 방이 지워지면 어느 단계였든 진행 상태가 사라진다. 다시 들어오면 방을 새로 만들고, 시작 시각을 기준으로 `WAITING`이나 `SEATING`부터 다시 시작한다(시연방은 항상 `WAITING`). `FINISHED` 뒤에 방이 지워진 경우도 같다. core가 면접 종료를 알고 재입장을 막기 전까지는 이 경로를 막지 않는다.
 
 ### 면접방과의 경계
 
@@ -117,7 +128,7 @@ sequenceDiagram
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 면접방 → 면접 진행 | 그 방의 예약(시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 입장·재접속(`room.join`, 참가자 ID·역할), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·역할), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지 |
 
 ## API
@@ -130,7 +141,7 @@ sequenceDiagram
 | 타입 | 방향 | 권한 | payload | 용도 |
 | --- | --- | --- | --- | --- |
 | `interview.sit` | 클라이언트 → 서버 | `INTERVIEWEE` | 없음 | `SEATING` 단계에서 면접자 착석 보고 |
-| `interview.advanceStage` | 클라이언트 → 서버 | `INTERVIEWER` | `expectedStage` | 면접 조기 종료(`INTERVIEWING→FINISHED`) |
+| `interview.advanceStage` | 클라이언트 → 서버 | `INTERVIEWER` | `expectedStage` | 면접 조기 종료(`INTERVIEWING→FINISHED`), 시연방의 면접 시작(`WAITING→SEATING`) |
 | `interview.askQuestion` | 클라이언트 → 서버 | `INTERVIEWER` | `targetParticipantId`, `text` | `INTERVIEWING` 단계에서 면접자 한 명에게 질문 출제 |
 | `interview.state` | 서버 → 클라이언트 | - | `stage`, `serverTime`, `stageStartTime`, `stageEndTime`?, `seatedParticipantIds`, `autoSeated`, `currentQuestion`? | 입장·재접속 단건 스냅샷 및 단계·착석·지금 질문 변경 시 방 전체 브로드캐스트 |
 | `interview.error` | 서버 → 클라이언트 | - | `reason`, `message`, `metadata` | 처리하지 못한 메시지 단건 에러 |
@@ -141,7 +152,7 @@ sequenceDiagram
 | `stage` | string | 현재 서버 단계. `WAITING`, `SEATING`, `INTERVIEWING`, `FINISHED` 중 하나. 나중에 값이 늘 수 있으므로 클라이언트는 모르는 값을 받아도 멈추지 않게 처리한다 |
 | `serverTime` | string | 이 스냅샷을 만든 서버 시각. RFC 3339 UTC 문자열이고 소수 초는 밀리초 3자리로 고정한다(예: `2026-12-05T13:01:00.000Z`). ECMAScript `Date.parse`가 표준으로 해석하는 형식이다 |
 | `stageStartTime` | string | 현재 단계가 시작된 시각. `serverTime`과 같은 형식 |
-| `stageEndTime` | string (선택) | 현재 단계가 자동으로 끝나는 시각. `serverTime`과 같은 형식. `FINISHED` 단계에서는 생략한다 |
+| `stageEndTime` | string (선택) | 현재 단계가 자동으로 끝나는 시각. `serverTime`과 같은 형식. `FINISHED` 단계와 시연방의 `WAITING` 단계에서는 생략한다 |
 | `seatedParticipantIds` | array | 착석한 참가자의 `participantId` 목록. 오름차순 정렬. 착석한 참가자가 없으면 빈 배열(`[]`). `SEATING`까지는 지금 상태이고, `INTERVIEWING`부터는 착석 판정이 끝난 시점의 기록이다. `INTERVIEWING`부터 클라이언트는 이 목록과 관계없이 방의 모든 참가자를 자리에 앉힌다 |
 | `targetParticipantId` | string | `interview.askQuestion`: 질문을 받을 면접자의 `participantId`. 필수이며 빈 문자열을 허용하지 않는다 |
 | `text` | string | `interview.askQuestion`: 질문 문구. 필수이며 빈 문자열을 허용하지 않는다. 길이는 WebSocket 메시지 크기 제한만 받는다. 메시지 전체가 32768바이트를 넘으면 `interview.error` 없이 연결이 `1009`로 닫히고 질문은 적용되지 않으므로, 면접관 화면이 이보다 짧게 보낸다 |
@@ -162,7 +173,7 @@ sequenceDiagram
 | `INVALID_MESSAGE` | `cause`, `field` | `invalid-field-value` | `expectedStage`가 허용 단계 값이 아님 (`field`: `/payload/expectedStage`) |
 | `PERMISSION_DENIED` | `cause` | `role-not-allowed` | 허용되지 않은 역할이 메시지를 보냄(`INTERVIEWER`가 `interview.sit`, `INTERVIEWEE`가 `interview.advanceStage`·`interview.askQuestion`) |
 | `FAILED_PRECONDITION` | `cause` | `stage-mismatch` | `expectedStage`가 현재 서버 단계와 다름(동시 클릭 경합 등) |
-| `FAILED_PRECONDITION` | `cause` | `invalid-stage` | 현재 단계에서 허용되지 않는 동작(`SEATING` 외에서 `interview.sit`, `WAITING`/`SEATING`/`FINISHED`에서 `interview.advanceStage`·`interview.askQuestion`) |
+| `FAILED_PRECONDITION` | `cause` | `invalid-stage` | 현재 단계에서 허용되지 않는 동작(`SEATING` 외에서 `interview.sit`, `WAITING`(시연방 제외)/`SEATING`/`FINISHED`에서 `interview.advanceStage`, `WAITING`/`SEATING`/`FINISHED`에서 `interview.askQuestion`) |
 | `FAILED_PRECONDITION` | `cause` | `invalid-target` | `targetParticipantId`가 지금 방 멤버인 면접자가 아님(나갔거나, 없는 ID이거나, 면접관) |
 
 `PERMISSION_DENIED`와 `FAILED_PRECONDITION`에는 호출자 역할이나 현재 단계를 담지 않는다. 클라이언트는 역할을 `room.participants`로, 현재 단계를 먼저 도착하는 `interview.state`로 이미 안다.

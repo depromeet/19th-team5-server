@@ -528,7 +528,7 @@ func TestInterviewStageOverWebSocket(t *testing.T) {
 		},
 		room.Options{
 			Logger: slog.New(slog.DiscardHandler),
-			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), _ room.Reservation) room.InterviewRoom {
+			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), _ string, _ room.Reservation) room.InterviewRoom {
 				return interview.NewRoom(send, interview.Options{
 					Schedule: interview.Schedule{
 						StartTime: time.Now(),

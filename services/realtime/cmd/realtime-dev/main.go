@@ -155,7 +155,7 @@ func (devReservationStore) Reservation(_ context.Context, _ string) (room.Reserv
 
 // newInterviewRoom starts each room's interview with its reserved timetable
 // and counts the reserved interviewees.
-func newInterviewRoom(send func(ctx context.Context, participantID string, msg []byte), res room.Reservation) room.InterviewRoom {
+func newInterviewRoom(send func(ctx context.Context, participantID string, msg []byte), _ string, res room.Reservation) room.InterviewRoom {
 	var interviewees int
 	for _, m := range res.Members {
 		if m.Role == room.RoleInterviewee {
