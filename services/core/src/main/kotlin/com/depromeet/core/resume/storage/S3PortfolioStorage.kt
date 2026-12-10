@@ -75,25 +75,52 @@ class S3PortfolioStorage(
     }
 
     override fun inspect(objectKey: String): StoredObject? {
-        val size =
+        val meta =
             try {
-                s3.headObject { it.bucket(storage.bucket).key(objectKey) }.contentLength()
+                s3.headObject { it.bucket(storage.bucket).key(objectKey) }
             } catch (e: NoSuchKeyException) {
                 return null
             } catch (e: S3Exception) {
                 if (e.statusCode() == 404) return null else throw e
             }
-        if (size == 0L) return StoredObject(0, ByteArray(0))
+        val size = meta.contentLength()
+        val etag = meta.eTag()
+        if (size == 0L) return StoredObject(0, ByteArray(0), etag)
         val head =
-            s3
-                .getObjectAsBytes {
-                    it
-                        .bucket(storage.bucket)
-                        .key(objectKey)
-                        .range("bytes=0-${StoredObject.PDF_MAGIC.size - 1}")
-                }.asByteArray()
-        return StoredObject(size, head)
+            try {
+                s3
+                    .getObjectAsBytes {
+                        it
+                            .bucket(storage.bucket)
+                            .key(objectKey)
+                            .ifMatch(etag)
+                            .range("bytes=0-${StoredObject.PDF_MAGIC.size - 1}")
+                    }.asByteArray()
+            } catch (e: S3Exception) {
+                // 크기를 본 뒤 읽기 전에 객체가 바뀌었다
+                if (e.statusCode() == 412) return null else throw e
+            }
+        return StoredObject(size, head, etag)
     }
+
+    override fun copyIfUnchanged(
+        from: String,
+        to: String,
+        etag: String,
+    ): Boolean =
+        try {
+            s3.copyObject {
+                it
+                    .sourceBucket(storage.bucket)
+                    .sourceKey(from)
+                    .copySourceIfMatch(etag)
+                    .destinationBucket(storage.bucket)
+                    .destinationKey(to)
+            }
+            true
+        } catch (e: S3Exception) {
+            if (e.statusCode() == 412) false else throw e
+        }
 
     override fun deleteQuietly(objectKeys: Collection<String>) {
         if (objectKeys.isEmpty()) return

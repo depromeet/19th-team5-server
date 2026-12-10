@@ -4,6 +4,7 @@ import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.AuthService
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.resume.domain.PortfolioPolicy
 import com.depromeet.core.resume.storage.FakePortfolioStorage
 import com.depromeet.core.resume.storage.FakePortfolioStorageConfig
 import org.assertj.core.api.Assertions.assertThat
@@ -107,7 +108,7 @@ class PortfolioServiceLockTest {
     @Test
     fun `완료와 삭제는 FOR SHARE라 다른 서류 쓰기를 기다리지 않는다`() {
         val started = service.start(memberId, "a.pdf", 1000)
-        storage.put(started.portfolio.objectKey, "%PDF-".toByteArray() + ByteArray(995))
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), "%PDF-".toByteArray() + ByteArray(995))
         val pool = Executors.newSingleThreadExecutor()
         try {
             dataSource.connection.use { conn ->
@@ -163,7 +164,7 @@ class PortfolioServiceLockTest {
     @Test
     fun `저장소를 부르는 동안 회원 행과 포트폴리오 행이 잠겨 있지 않다`() {
         val started = service.start(memberId, "a.pdf", 1000)
-        storage.put(started.portfolio.objectKey, "%PDF-".toByteArray() + ByteArray(995))
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), "%PDF-".toByteArray() + ByteArray(995))
         val observed = mutableListOf<String>()
         storage.onCall = {
             // 다른 연결이 NOWAIT로 잡을 수 있어야 한다. 잠겨 있으면 즉시 예외가 난다

@@ -138,6 +138,22 @@ class S3PortfolioStorageTest {
     }
 
     @Test
+    fun `검증한 버전이면 복사하고, 그 사이 같은 URL로 다시 올렸으면 복사하지 않는다`() {
+        val upload = storage.presignUpload("portfolio-uploads/7/cp.pdf", 1000)
+        put(upload, pdf(1000))
+        val verified = storage.inspect("portfolio-uploads/7/cp.pdf")!!
+
+        assertThat(storage.copyIfUnchanged("portfolio-uploads/7/cp.pdf", "portfolios/7/cp.pdf", verified.etag)).isTrue()
+        assertThat(storage.inspect("portfolios/7/cp.pdf")!!.sizeBytes).isEqualTo(1000)
+
+        // 같은 업로드 URL로 다른 내용을 다시 올린다. 완료 키는 그대로이고, 옛 etag로는 복사되지 않는다
+        put(upload, "<html>".toByteArray() + ByteArray(994))
+        assertThat(storage.copyIfUnchanged("portfolio-uploads/7/cp.pdf", "portfolios/7/cp2.pdf", verified.etag)).isFalse()
+        assertThat(storage.inspect("portfolios/7/cp2.pdf")).isNull()
+        assertThat(storage.inspect("portfolios/7/cp.pdf")!!.looksLikePdf).isTrue()
+    }
+
+    @Test
     fun `5바이트보다 작은 객체와 빈 객체도 던지지 않는다`() {
         s3.putObject(
             {

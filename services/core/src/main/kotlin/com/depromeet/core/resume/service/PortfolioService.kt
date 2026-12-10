@@ -69,11 +69,11 @@ class PortfolioService(
                         portfolioRepository.save(
                             Portfolio(memberId, fileName, sizeBytes, PortfolioPolicy.objectKey(memberId), now, properties.pendingTtl),
                         )
-                    created to expired.map { it.objectKey }
+                    created to expired.flatMap { keysOf(it.objectKey) }
                 },
             )
         storage.deleteQuietly(expiredKeys)
-        return PortfolioStart(portfolio, storage.presignUpload(portfolio.objectKey, portfolio.sizeBytes))
+        return PortfolioStart(portfolio, storage.presignUpload(PortfolioPolicy.uploadKey(portfolio.objectKey), portfolio.sizeBytes))
     }
 
     fun complete(
@@ -86,25 +86,35 @@ class PortfolioService(
         if (pending.isComplete) return pending
         if (pending.isExpiredPending(clock.instant())) throw BusinessException(ErrorCode.NOT_FOUND)
 
-        val stored = storage.inspect(pending.objectKey) ?: throw BusinessException(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
+        val uploadKey = PortfolioPolicy.uploadKey(pending.objectKey)
+        val stored = storage.inspect(uploadKey) ?: throw BusinessException(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
         if (stored.sizeBytes != pending.sizeBytes || !stored.looksLikePdf) {
             log.info("포트폴리오 {} 검증 실패: 선언 크기와 다르거나 PDF가 아니어서 지웁니다", portfolioId)
             transaction.executeWithoutResult {
                 memberService.lockForDocumentWrite(memberId)
                 portfolioRepository.deleteByIdAndMemberId(portfolioId, memberId)
             }
-            storage.deleteQuietly(listOf(pending.objectKey))
+            storage.deleteQuietly(keysOf(pending.objectKey))
             throw BusinessException(ErrorCode.INVALID_FILE_TYPE)
         }
 
-        return checkNotNull(
-            transaction.execute {
-                memberService.lockForDocumentWrite(memberId)
-                portfolioRepository.markComplete(portfolioId, memberId, clock.instant())
-                // 0건이면 이미 완료됐거나(같은 요청이 겹침) 그 사이 지워졌다. 다시 읽어 구분한다
-                portfolioRepository.findByIdAndMemberId(portfolioId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
-            },
-        )
+        // 검증한 그 버전을 업로드 URL로 쓸 수 없는 키로 복사한다. 이후 같은 URL로 다시 올려도 읽는 객체는 바뀌지 않는다.
+        // 검증과 복사 사이에 바뀌었으면 복사하지 않고, 클라이언트가 다시 완료를 부르게 한다
+        if (!storage.copyIfUnchanged(uploadKey, pending.objectKey, stored.etag)) {
+            throw BusinessException(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
+        }
+
+        val completed =
+            checkNotNull(
+                transaction.execute {
+                    memberService.lockForDocumentWrite(memberId)
+                    portfolioRepository.markComplete(portfolioId, memberId, clock.instant())
+                    // 0건이면 이미 완료됐거나(같은 요청이 겹침) 그 사이 지워졌다. 다시 읽어 구분한다
+                    portfolioRepository.findByIdAndMemberId(portfolioId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
+                },
+            )
+        storage.deleteQuietly(listOf(uploadKey))
+        return completed
     }
 
     /** 완료된 것만, 나중에 올린 것 먼저 */
@@ -133,17 +143,17 @@ class PortfolioService(
         memberId: Long,
         portfolioId: Long,
     ) {
-        val objectKey =
+        val objectKeys =
             checkNotNull(
                 transaction.execute {
                     memberService.lockForDocumentWrite(memberId)
                     val portfolio =
                         portfolioRepository.findByIdAndMemberId(portfolioId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
                     portfolioRepository.deleteByIdAndMemberId(portfolioId, memberId)
-                    portfolio.objectKey
+                    keysOf(portfolio.objectKey)
                 },
             )
-        storage.deleteQuietly(listOf(objectKey))
+        storage.deleteQuietly(objectKeys)
     }
 
     /**
@@ -151,7 +161,7 @@ class PortfolioService(
      * 행은 지금 지우고, 객체는 커밋된 뒤에 지운다. 롤백되면 객체는 그대로 둔다.
      */
     fun deleteAllOf(memberId: Long) {
-        val keys = portfolioRepository.findAllByMemberId(memberId).map { it.objectKey }
+        val keys = portfolioRepository.findAllByMemberId(memberId).flatMap { keysOf(it.objectKey) }
         portfolioRepository.deleteAllByMemberId(memberId)
         if (keys.isEmpty()) return
         check(TransactionSynchronizationManager.isSynchronizationActive()) { "탈퇴 트랜잭션 안에서 불러야 한다" }
@@ -161,6 +171,9 @@ class PortfolioService(
             },
         )
     }
+
+    /** 한 포트폴리오가 저장소에 가질 수 있는 키: 완료 키와 업로드 키. 지울 때는 둘 다 지운다 */
+    private fun keysOf(objectKey: String): List<String> = listOf(objectKey, PortfolioPolicy.uploadKey(objectKey))
 
     /** 면접자 예약 자격(RSV-08)에 쓴다. 업로드 중은 서류가 아니다 */
     fun hasAny(memberId: Long): Boolean = portfolioRepository.existsCompleteOf(memberId)

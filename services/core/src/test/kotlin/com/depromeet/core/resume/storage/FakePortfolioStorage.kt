@@ -22,6 +22,7 @@ class FakePortfolioStorage : PortfolioStorage {
         objects.clear()
         deleted.clear()
         onCall = null
+        beforeCopy = null
     }
 
     fun put(
@@ -55,8 +56,25 @@ class FakePortfolioStorage : PortfolioStorage {
     override fun inspect(objectKey: String): StoredObject? {
         onCall?.invoke()
         val bytes = objects[objectKey] ?: return null
-        return StoredObject(bytes.size.toLong(), bytes.copyOf(minOf(5, bytes.size)))
+        return StoredObject(bytes.size.toLong(), bytes.copyOf(minOf(5, bytes.size)), etagOf(bytes))
     }
+
+    /** 복사 직전에 끼어들어 볼 것이 있을 때. 예: 검증과 복사 사이에 같은 URL로 다시 올리는 경우 */
+    @Volatile var beforeCopy: (() -> Unit)? = null
+
+    override fun copyIfUnchanged(
+        from: String,
+        to: String,
+        etag: String,
+    ): Boolean {
+        beforeCopy?.invoke()
+        val bytes = objects[from] ?: return false
+        if (etagOf(bytes) != etag) return false
+        objects[to] = bytes
+        return true
+    }
+
+    private fun etagOf(bytes: ByteArray): String = bytes.contentHashCode().toString()
 
     override fun deleteQuietly(objectKeys: Collection<String>) {
         objectKeys.forEach {

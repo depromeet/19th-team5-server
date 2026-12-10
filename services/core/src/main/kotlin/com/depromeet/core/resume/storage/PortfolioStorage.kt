@@ -19,8 +19,18 @@ interface PortfolioStorage {
         fileName: String,
     ): PresignedDownload
 
-    /** 객체 크기와 앞 5바이트를 읽는다. 객체가 없으면 null */
+    /** 객체 크기와 앞 5바이트를 읽는다. 객체가 없거나 읽는 도중 바뀌면 null */
     fun inspect(objectKey: String): StoredObject?
+
+    /**
+     * 검증한 객체를 [to]로 복사한다. [from]이 [StoredObject.etag]와 다르게 바뀌었으면 복사하지 않고 false다.
+     * [to]는 클라이언트가 쓸 수 있는 URL이 없는 키여야 한다. [from]은 지우지 않는다.
+     */
+    fun copyIfUnchanged(
+        from: String,
+        to: String,
+        etag: String,
+    ): Boolean
 
     /** 객체를 지운다. 없어도 성공이다. 실패하면 로그만 남기고 던지지 않는다(고아 객체는 DB 정합성보다 덜 해롭다) */
     fun deleteQuietly(objectKeys: Collection<String>)
@@ -43,6 +53,8 @@ data class PresignedDownload(
 class StoredObject(
     val sizeBytes: Long,
     val head: ByteArray,
+    /** 읽은 시점의 객체 버전. 복사할 때 같은 버전인지 확인하는 데 쓴다 */
+    val etag: String,
 ) {
     /** PDF 파일의 첫 5바이트(`%PDF-`)다. 내용 검사는 이것뿐이다 */
     val looksLikePdf: Boolean get() = head.size >= PDF_MAGIC.size && head.copyOf(PDF_MAGIC.size).contentEquals(PDF_MAGIC)

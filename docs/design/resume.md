@@ -172,7 +172,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 | `member_id` | `BIGINT` NOT NULL FK → `member` | |
 | `file_name` | `VARCHAR(255)` NOT NULL | 화면에 보이는 이름. 객체 키에는 쓰지 않는다 |
 | `size_bytes` | `BIGINT` NOT NULL | 시작 때 선언한 크기. 완료 때 실제 크기와 같은지 확인한다 |
-| `object_key` | `VARCHAR(200)` NOT NULL UNIQUE | `portfolios/{memberId}/{uuid}.pdf` |
+| `object_key` | `VARCHAR(200)` NOT NULL UNIQUE | `portfolios/{memberId}/{uuid}.pdf`. 업로드 키는 저장하지 않고 이 값에서 `portfolio-uploads/…`로 만든다 |
 | `status` | `VARCHAR(16)` NOT NULL | `PENDING`, `COMPLETE` |
 | `expires_at` | `TIMESTAMPTZ` NOT NULL | `PENDING`이 정리 대상이 되는 시각. 발급 15분 뒤(업로드 URL 유효 5분 + 완료 호출 여유, 개발 임시값) |
 | `created_at` | `TIMESTAMPTZ` NOT NULL | |
@@ -197,7 +197,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
    d. INSERT (status = 'PENDING', expires_at = now() + 15분, object_key = portfolios/7/{uuid}.pdf)
    e. 커밋
 3. 커밋 뒤: b에서 지운 행의 객체 삭제(실패하면 로그만), presigned PUT 서명
-   (Content-Length = sizeBytes, Content-Type = application/pdf, 유효 5분, 공개 주소)
+   (키는 portfolio-uploads/7/{uuid}.pdf, Content-Length = sizeBytes, Content-Type = application/pdf, 유효 5분, 공개 주소)
 4. 201 { id, fileName, sizeBytes, upload: { url, method: "PUT", headers, expiresAt } }
 
 업로드  브라우저 → S3  PUT {url}   (진행률은 브라우저가 표시)
@@ -205,17 +205,20 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 완료  POST /api/v1/members/me/portfolios/{id}/complete
 1. SELECT ... WHERE id = :id AND member_id = 7  (없거나 남의 것이면 404 NOT_FOUND)
    이미 COMPLETE면 그대로 200 (다시 눌러도 같은 결과)
-2. 트랜잭션 밖: HeadObject, 앞 5바이트 읽기
+2. 트랜잭션 밖: portfolio-uploads/ 키의 HeadObject(ETag 포함), 앞 5바이트 읽기
    - 객체 없음: 409 PORTFOLIO_UPLOAD_INCOMPLETE (PENDING 그대로 둔다. 같은 URL로 다시 올릴 수 있다)
    - 크기가 선언과 다름 또는 %PDF- 아님: 객체와 행을 지우고 400 INVALID_FILE_TYPE
+   - 통과하면 검증한 ETag와 같을 때만 portfolios/ 키로 복사한다. 그 사이 바뀌었으면 복사하지 않고 409 PORTFOLIO_UPLOAD_INCOMPLETE(다시 완료를 부르면 다시 검사한다)
 3. 트랜잭션: 회원 행 FOR SHARE → UPDATE portfolio SET status = 'COMPLETE', completed_at = now()
    WHERE id = :id AND member_id = 7 AND status = 'PENDING'
-4. 200 + 메타데이터
+4. 커밋 뒤 portfolio-uploads/ 키 삭제(실패하면 로그, 수명 규칙이 정리한다)
+5. 200 + 메타데이터
 ```
 
 - 시작이 회원 행을 `FOR UPDATE`로 잠그는 이유: 개수를 세고 쓰는 요청이라 `FOR SHARE`로는 동시에 시작한 두 요청이 같은 개수를 읽고 상한을 넘긴다. `FOR UPDATE`는 같은 회원의 다른 시작과 탈퇴를 줄 세운다. 경험·자소서 등록(`FOR SHARE`)과는 서로 기다리지만 짧다
 - 완료와 삭제는 개수를 세지 않으므로 `FOR SHARE`다. 순서는 항상 회원 행 → 포트폴리오 행이다
 - S3 호출은 어느 경우에도 DB 트랜잭션과 잠금 밖에서 한다
+- 읽는 키(`portfolios/`)에는 업로드 URL로 쓸 수 없다. 완료 뒤 같은 URL로 다시 올려도 검증한 객체는 바뀌지 않는다. 삭제·탈퇴 뒤 다시 올리면 `portfolio-uploads/`에 고아 객체가 생길 수 있고, 수명 규칙이 지운다
 - `expires_at`이 지난 `PENDING`에는 완료를 받지 않고 404로 끝낸다. 객체는 다음 시작 요청이 지운다
 - 삭제 `DELETE /portfolios/{id}`: `COMPLETE`와 `PENDING` 모두 지울 수 있다. 행을 지운 뒤 객체를 지운다(실패하면 로그). 남의 것이거나 없으면 404
 - 읽기 링크 `GET /portfolios/{id}/file`: `COMPLETE`만. 5분짜리 presigned GET을 공개 주소로 서명한다. `response-content-disposition`에 `file_name`을 UTF-8 인코딩으로 넣는다
@@ -238,9 +241,9 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 운영에 올리려면 인프라에서 아래를 따로 준비한다. 코드는 버킷과 CORS를 만들지 않는다(`local` 프로필만 만든다).
 
 - 버킷: 비공개로 만들고 이름을 `PORTFOLIO_STORAGE_BUCKET`, 리전을 `PORTFOLIO_STORAGE_REGION`으로 준다. `PORTFOLIO_STORAGE_ENDPOINT`와 `PORTFOLIO_STORAGE_PUBLIC_ENDPOINT`는 비운다
-- 권한: core의 IAM 역할에 그 버킷의 `s3:PutObject`(업로드 URL 서명), `s3:GetObject`, `s3:DeleteObject`, `s3:ListBucket`을 준다. 액세스 키를 환경 변수(`PORTFOLIO_STORAGE_ACCESS_KEY`, `PORTFOLIO_STORAGE_SECRET_KEY`)로 넣는 방식도 되지만 역할을 쓴다
+- 권한: core의 IAM 역할에 그 버킷의 `s3:PutObject`(업로드 URL 서명과 복사), `s3:GetObject`, `s3:DeleteObject`, `s3:ListBucket`을 준다. 액세스 키를 환경 변수(`PORTFOLIO_STORAGE_ACCESS_KEY`, `PORTFOLIO_STORAGE_SECRET_KEY`)로 넣는 방식도 되지만 역할을 쓴다
 - 버킷 CORS: 프론트 origin에서 `PUT`, `GET`을 허용하고 `ETag`를 노출한다
-- 수명 규칙(권장): `portfolios/` 경로의 객체를 며칠 뒤 지우도록 건다. 업로드만 하고 완료하지 않은 객체는 같은 회원이 다음에 시작할 때만 지워지므로, 회원이 돌아오지 않으면 남는다. 완료된 객체도 지워지므로 기간은 정책에 맞춰 정해야 하고, 지금은 정해진 값이 없다
+- 수명 규칙(필수): `portfolio-uploads/` 경로의 객체를 1일 뒤 지우도록 건다. 업로드 URL은 만료(5분)까지 다시 쓸 수 있어서, 완료·삭제·탈퇴 뒤에 같은 URL로 올리면 `portfolio-uploads/`에 읽을 수 없는 객체가 다시 생긴다. 이 객체는 DB 행이 없어 코드가 찾아 지우지 못하므로 수명 규칙이 유일한 정리 수단이다. `portfolios/`는 완료된 객체라 수명 규칙을 걸지 않는다(정책이 정하면 그때 정한다)
 - S3 설정은 포트폴리오 전용이다. 녹음 등 다른 용도가 생기면 `S3Config`를 `global`로 옮기고 버킷을 용도별로 나눈다
 
 ## API

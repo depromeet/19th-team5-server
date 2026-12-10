@@ -4,6 +4,7 @@ import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.AuthService
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.resume.domain.PortfolioPolicy
 import com.depromeet.core.resume.domain.PortfolioStatus
 import com.depromeet.core.resume.storage.FakePortfolioStorage
 import com.depromeet.core.resume.storage.FakePortfolioStorageConfig
@@ -56,13 +57,17 @@ class PortfolioServiceTest {
     private fun rows(owner: Long = memberId): Int =
         jdbc.queryForObject("SELECT count(*) FROM portfolio WHERE member_id = ?", Int::class.java, owner)!!
 
+    /** 완료 키와 업로드 키. 지울 때는 둘 다 지워진다 */
+    private fun keys(vararg objectKeys: String): Array<String> =
+        objectKeys.flatMap { listOf(it, PortfolioPolicy.uploadKey(it)) }.toTypedArray()
+
     /** 시작하고 객체를 올린 뒤 완료까지 */
     private fun uploaded(
         owner: Long = memberId,
         size: Int = 2000,
     ): Long {
         val started = service.start(owner, "이력서.pdf", size.toLong())
-        storage.put(started.portfolio.objectKey, pdf(size))
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), pdf(size))
         return service.complete(owner, started.portfolio.id!!).id!!
     }
 
@@ -74,7 +79,9 @@ class PortfolioServiceTest {
         assertThat(started.portfolio.fileName).isEqualTo("내 이력서.pdf")
         assertThat(started.portfolio.objectKey).matches("portfolios/$memberId/[0-9a-f-]{36}\\.pdf")
         assertThat(started.upload.method).isEqualTo("PUT")
-        assertThat(started.upload.url).contains(started.portfolio.objectKey)
+        // 업로드 URL은 완료 키가 아니라 업로드 전용 키를 가리킨다
+        assertThat(started.upload.url).contains(PortfolioPolicy.uploadKey(started.portfolio.objectKey))
+        assertThat(started.upload.url).doesNotContain("/portfolios/")
         assertThat(rows()).isEqualTo(1)
     }
 
@@ -112,15 +119,15 @@ class PortfolioServiceTest {
     fun `만료된 PENDING은 상한에 세지 않고 시작할 때 행과 객체가 정리된다`() {
         val old1 = service.start(memberId, "a.pdf", 100).portfolio
         val old2 = service.start(memberId, "b.pdf", 100).portfolio
-        storage.put(old1.objectKey, pdf(100))
+        storage.put(PortfolioPolicy.uploadKey(old1.objectKey), pdf(100))
         jdbc.update("UPDATE portfolio SET expires_at = now() - interval '1 minute' WHERE member_id = ?", memberId)
 
         val fresh = service.start(memberId, "c.pdf", 100).portfolio
 
         assertThat(rows()).isEqualTo(1)
         assertThat(jdbc.queryForObject("SELECT id FROM portfolio WHERE member_id = ?", Long::class.java, memberId)).isEqualTo(fresh.id)
-        assertThat(storage.deleted).containsExactlyInAnyOrder(old1.objectKey, old2.objectKey)
-        assertThat(storage.objects).doesNotContainKey(old1.objectKey)
+        assertThat(storage.deleted).containsExactlyInAnyOrder(*keys(old1.objectKey, old2.objectKey))
+        assertThat(storage.objects).doesNotContainKey(PortfolioPolicy.uploadKey(old1.objectKey))
     }
 
     @Test
@@ -134,7 +141,7 @@ class PortfolioServiceTest {
     @Test
     fun `완료하면 COMPLETE가 되고 완료 시각이 생긴다`() {
         val started = service.start(memberId, "a.pdf", 3000)
-        storage.put(started.portfolio.objectKey, pdf(3000))
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), pdf(3000))
 
         val done = service.complete(memberId, started.portfolio.id!!)
 
@@ -162,28 +169,74 @@ class PortfolioServiceTest {
         assertThat(code { service.complete(memberId, id) }).isEqualTo(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
         assertThat(service.hasAny(memberId)).isFalse()
 
-        storage.put(started.portfolio.objectKey, pdf(1000))
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), pdf(1000))
         assertThat(service.complete(memberId, id).status).isEqualTo(PortfolioStatus.COMPLETE)
+    }
+
+    @Test
+    fun `완료하면 검증한 객체가 완료 키로 복사되고 업로드 키는 지워진다`() {
+        val started = service.start(memberId, "a.pdf", 1000)
+        val uploadKey = PortfolioPolicy.uploadKey(started.portfolio.objectKey)
+        storage.put(uploadKey, pdf(1000))
+
+        service.complete(memberId, started.portfolio.id!!)
+
+        assertThat(storage.objects).containsKey(started.portfolio.objectKey)
+        assertThat(storage.objects).doesNotContainKey(uploadKey)
+        assertThat(storage.deleted).containsExactly(uploadKey)
+    }
+
+    @Test
+    fun `완료한 뒤 같은 업로드 URL로 다시 올려도 읽는 객체는 바뀌지 않는다`() {
+        val started = service.start(memberId, "a.pdf", 1000)
+        val uploadKey = PortfolioPolicy.uploadKey(started.portfolio.objectKey)
+        storage.put(uploadKey, pdf(1000))
+        service.complete(memberId, started.portfolio.id!!)
+        val verified = storage.objects.getValue(started.portfolio.objectKey).copyOf()
+
+        storage.put(uploadKey, "<html>".toByteArray() + ByteArray(994)) // 같은 URL로 다시 PUT
+
+        assertThat(storage.objects.getValue(started.portfolio.objectKey)).isEqualTo(verified)
+        assertThat(service.fileLink(memberId, started.portfolio.id!!).url).contains(started.portfolio.objectKey)
+    }
+
+    @Test
+    fun `검증과 복사 사이에 객체가 바뀌면 복사하지 않고 409이며 다시 완료할 수 있다`() {
+        val started = service.start(memberId, "a.pdf", 1000)
+        val uploadKey = PortfolioPolicy.uploadKey(started.portfolio.objectKey)
+        storage.put(uploadKey, pdf(1000))
+        storage.beforeCopy = {
+            storage.put(uploadKey, "<html>".toByteArray() + ByteArray(994))
+            storage.beforeCopy = null
+        }
+
+        assertThat(code { service.complete(memberId, started.portfolio.id!!) }).isEqualTo(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
+        assertThat(storage.objects).doesNotContainKey(started.portfolio.objectKey)
+        assertThat(service.hasAny(memberId)).isFalse()
+
+        // 다시 완료하면 바뀐 내용을 다시 검사하고, PDF가 아니므로 거절한다
+        assertThat(code { service.complete(memberId, started.portfolio.id!!) }).isEqualTo(ErrorCode.INVALID_FILE_TYPE)
+        assertThat(storage.objects).doesNotContainKey(started.portfolio.objectKey)
     }
 
     @Test
     fun `크기가 선언과 다르면 객체와 행을 지우고 400`() {
         val started = service.start(memberId, "a.pdf", 1000)
-        storage.put(started.portfolio.objectKey, pdf(1001))
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), pdf(1001))
 
         assertThat(code { service.complete(memberId, started.portfolio.id!!) }).isEqualTo(ErrorCode.INVALID_FILE_TYPE)
         assertThat(rows()).isZero()
-        assertThat(storage.deleted).contains(started.portfolio.objectKey)
+        assertThat(storage.deleted).contains(PortfolioPolicy.uploadKey(started.portfolio.objectKey))
     }
 
     @Test
     fun `PDF가 아닌 내용이면 객체와 행을 지우고 400`() {
         val started = service.start(memberId, "a.pdf", 1000)
-        storage.put(started.portfolio.objectKey, "<html>".toByteArray() + ByteArray(994))
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), "<html>".toByteArray() + ByteArray(994))
 
         assertThat(code { service.complete(memberId, started.portfolio.id!!) }).isEqualTo(ErrorCode.INVALID_FILE_TYPE)
         assertThat(rows()).isZero()
-        assertThat(storage.objects).doesNotContainKey(started.portfolio.objectKey)
+        assertThat(storage.objects).doesNotContainKey(PortfolioPolicy.uploadKey(started.portfolio.objectKey))
     }
 
     @Test
@@ -200,7 +253,7 @@ class PortfolioServiceTest {
     @Test
     fun `만료된 PENDING은 완료를 받지 않는다`() {
         val started = service.start(memberId, "a.pdf", 1000)
-        storage.put(started.portfolio.objectKey, pdf(1000))
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), pdf(1000))
         jdbc.update("UPDATE portfolio SET expires_at = now() - interval '1 second'")
 
         assertThat(code { service.complete(memberId, started.portfolio.id!!) }).isEqualTo(ErrorCode.NOT_FOUND)
@@ -233,7 +286,7 @@ class PortfolioServiceTest {
         service.delete(memberId, pending.id!!)
 
         assertThat(rows()).isZero()
-        assertThat(storage.deleted).contains(doneKey, pending.objectKey)
+        assertThat(storage.deleted).contains(*keys(doneKey, pending.objectKey))
     }
 
     @Test
@@ -246,9 +299,10 @@ class PortfolioServiceTest {
         authService.withdraw(memberId)
 
         assertThat(rows()).isZero()
-        assertThat(storage.deleted).containsExactlyInAnyOrder(doneKey, pending.objectKey)
+        // 완료 때 지운 업로드 키가 목록에 이미 있을 수 있어 포함 여부로 본다
+        assertThat(storage.deleted).contains(*keys(doneKey, pending.objectKey))
         assertThat(rows(otherId)).isOne()
-        assertThat(storage.deleted).doesNotContain(otherPortfolio.objectKey)
+        assertThat(storage.deleted).doesNotContain(*keys(otherPortfolio.objectKey))
     }
 
     @Test

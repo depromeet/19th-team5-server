@@ -21,9 +21,9 @@
 1. **시작** `POST /api/v1/members/me/portfolios`: 요청에 `fileName`, `sizeBytes`를 받는다. 서버는 확장자(`.pdf`), 크기 상한, 개수 상한을 확인한 뒤 `PENDING` 행을 만들고 presigned PUT URL을 돌려준다.
    - URL은 `Content-Length`와 `Content-Type: application/pdf`를 서명에 포함한다. 선언한 크기와 다른 본문은 S3가 거절한다
    - 유효 시간은 5분이다
-   - 객체 키는 `portfolios/{memberId}/{uuid}.pdf`다. 파일 이름은 키에 쓰지 않고 DB에만 둔다
+   - 객체 키는 두 개다. 브라우저가 올리는 `portfolio-uploads/{memberId}/{uuid}.pdf`(업로드 URL은 이 키에만 쓸 수 있다)와 서버가 읽는 `portfolios/{memberId}/{uuid}.pdf`다. DB에는 뒤의 것만 둔다. 파일 이름은 키에 쓰지 않고 DB에만 둔다
 2. **업로드**: 브라우저가 URL로 S3에 PUT한다. 진행률은 브라우저의 요청 진행률로 보여 준다.
-3. **완료** `POST /api/v1/members/me/portfolios/{id}/complete`: 서버가 `HeadObject`로 실제 크기가 선언 크기와 같은지 확인하고, 앞 5바이트를 읽어 `%PDF-`로 시작하는지 확인한다. 통과하면 `COMPLETE`로 바꾼다. 실패하면 객체와 행을 지우고 에러를 돌려준다.
+3. **완료** `POST /api/v1/members/me/portfolios/{id}/complete`: 서버가 `HeadObject`로 실제 크기가 선언 크기와 같은지 확인하고, 앞 5바이트를 읽어 `%PDF-`로 시작하는지 확인한다. 통과하면 검증한 버전(ETag)을 `portfolios/` 키로 복사하고 `COMPLETE`로 바꾼 뒤 업로드 키를 지운다. 복사는 검증한 ETag와 같을 때만 한다. 업로드 URL은 만료(5분)까지 다시 쓸 수 있으므로, 같은 키에서 읽으면 완료 뒤 다시 올린 객체가 검증 없이 내려가기 때문이다. 검증과 복사 사이에 객체가 바뀌었으면 복사하지 않고 `PORTFOLIO_UPLOAD_INCOMPLETE`(409)를 돌려주며, 클라이언트가 완료를 다시 부르면 바뀐 내용을 다시 검사한다. 실패하면 객체와 행을 지우고 에러를 돌려준다.
 
 세부 규칙은 다음과 같다.
 

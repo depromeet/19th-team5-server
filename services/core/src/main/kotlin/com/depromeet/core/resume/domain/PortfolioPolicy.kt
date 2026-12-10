@@ -31,5 +31,17 @@ object PortfolioPolicy {
     fun objectKey(
         memberId: Long,
         id: UUID = UUID.randomUUID(),
-    ): String = "portfolios/$memberId/$id.pdf"
+    ): String = "$FINAL_PREFIX/$memberId/$id.pdf"
+
+    /**
+     * 브라우저가 올리는 키. 업로드 URL은 이 키에만 쓸 수 있다.
+     * 완료 때 검증한 객체를 [objectKey]로 복사하므로, 완료한 뒤 같은 URL로 다시 올려도 읽는 객체는 바뀌지 않는다 (ADR-0043).
+     */
+    fun uploadKey(objectKey: String): String {
+        require(objectKey.startsWith("$FINAL_PREFIX/")) { "완료 키가 아니다" }
+        return UPLOAD_PREFIX + objectKey.removePrefix(FINAL_PREFIX)
+    }
+
+    private const val FINAL_PREFIX = "portfolios"
+    private const val UPLOAD_PREFIX = "portfolio-uploads"
 }
