@@ -531,10 +531,8 @@ func TestInterviewStageOverWebSocket(t *testing.T) {
 			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), _ room.Reservation) room.InterviewRoom {
 				return interview.NewRoom(send, interview.Options{
 					Schedule: interview.Schedule{
-						StartTime:      time.Now(),
-						CommonDuration: time.Hour,
-						CustomDuration: time.Hour,
-						FreeDuration:   time.Hour,
+						StartTime: time.Now(),
+						Duration:  3 * time.Hour,
 					},
 					ExpectedInterviewees: 1,
 				})
@@ -582,11 +580,11 @@ func TestInterviewStageOverWebSocket(t *testing.T) {
 	}
 
 	write(ws2, `{"type":"interview.sit"}`)
-	common := interviewState{Stage: "COMMON", SeatedParticipantIDs: []string{"p1", "p2"}}
-	if diff := cmp.Diff(common, readState(ws1)); diff != "" {
+	interviewing := interviewState{Stage: "INTERVIEWING", SeatedParticipantIDs: []string{"p1", "p2"}}
+	if diff := cmp.Diff(interviewing, readState(ws1)); diff != "" {
 		t.Errorf("ws1 interview.state diff (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(common, readState(ws2)); diff != "" {
+	if diff := cmp.Diff(interviewing, readState(ws2)); diff != "" {
 		t.Errorf("ws2 interview.state diff (-want +got):\n%s", diff)
 	}
 

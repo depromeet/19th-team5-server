@@ -163,7 +163,7 @@ GET /api/v1/members/2/resume/files/1
 
 ### realtime
 
-- 모든 `room.join`에서 core가 입장 가능 시간인지 확인한다. 허용 시간이 아니면 core가 `FAILED_PRECONDITION`으로 거절한다. 이 시간 확인은 참가자 목록 조회와 분리한다
+- 모든 `room.join`에서 입장 가능 시간인지 확인한다. 대기실 오픈 전과 면접 종료 뒤는 realtime이 core가 준 `start_time`과 `duration`으로 판단하고, core는 취소된 방만 `FAILED_PRECONDITION`으로 거절한다 ([RFC-0001](../rfc/0001-room-interview-grpc.md) 3절). 이 시간 확인은 참가자 목록 조회와 분리한다
 - realtime 방이 없을 때만 첫 `room.join`에서 `GetParticipants`를 호출해 방을 만들고, 받은 목록(참가자 ID, 방 역할)을 방 메모리에 둔다. 방이 이미 있으면 참가자 목록을 다시 요청하지 않고 저장된 목록을 쓴다
 - 메시지를 처리하기 전에 메시지 종류에 맞는 권한을 이 목록으로 판단한다. 방 안 진행 메시지 중 허용 역할이 정해지지 않은 것은 거부한다. `voice.*`와 `space.*`는 각각의 설계를 따른다
 - 목록은 방이 삭제될 때까지 보관한다. 면접 중 탈퇴한 회원은 방이 삭제될 때까지 realtime에서는 참가자 목록에 남지만, core에서는 즉시 권한이 없다

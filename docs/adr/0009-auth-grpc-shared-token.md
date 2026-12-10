@@ -1,6 +1,6 @@
 # realtime → core gRPC는 공유 랜덤 토큰으로 인증한다
 
-승인 | 2026-11-24 | 관련 RFC: 없음
+승인, 일부 대체됨 → [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절 (상태 코드: 시간 확인은 realtime이 하고 core의 `FAILED_PRECONDITION`은 취소된 방만) | 2026-11-24 | 관련 RFC: 없음
 
 ## 상황
 

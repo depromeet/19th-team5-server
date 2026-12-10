@@ -1,0 +1,22 @@
+# Google API linter (https://linter.aip.dev) settings. Run from this directory:
+#   api-linter --config api-linter.yaml --proto-path . depromeet/interview/v1/interview.proto
+#
+# The `google.api` annotation rules are turned off on purpose. Nothing reads the
+# annotations: this is server-to-server gRPC without HTTP transcoding, and no
+# GAPIC client generator is used. Using them would add the `googleapis`
+# dependency to buf, the Go module, and the core build
+# (docs/adr/0030-room-get-interview-over-grpc.md).
+#
+# `core::0191::java-package` is off too: the generated Java classes live under
+# the core service's package (`com.depromeet.core.interview.grpc.v1`), not
+# under one that mirrors the proto package.
+- included_paths:
+    - 'depromeet/**/*.proto'
+  disabled_rules:
+    - 'core::0123::resource-annotation'
+    - 'core::0127::http-annotation'
+    - 'core::0131::method-signature'
+    - 'core::0131::request-name-behavior'
+    - 'core::0131::request-name-reference'
+    - 'core::0203::field-behavior-required'
+    - 'core::0191::java-package'
