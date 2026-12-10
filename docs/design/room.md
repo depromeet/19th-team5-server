@@ -52,7 +52,7 @@ sequenceDiagram
 1. 브라우저는 티켓을 받아 WebSocket을 연다(①②). 티켓 검증은 업그레이드 전에 끝난다(인증/인가 설계 "WebSocket 연결 (티켓)").
 2. 연결이 열리면 `room.join`으로 들어갈 방을 고른다(③). 연결 하나는 방 하나에만 들어가고, `room.join`은 연결마다 한 번만 보낸다.
 3. 메모리에 그 방이 없으면 core에서 시간표와 참가자 목록을 받아 방을 만든다(④). 음성·공간·면접 진행 방은 예약을 받은 뒤 만들고, 받지 못하면 만들지 않는다. 면접 진행 방에는 받은 시간표를 넘긴다. 방을 만드는 동안 들어온 다른 `room.join`은 기다렸다가 같은 목록으로 처리한다. 방이 이미 있으면 core에 다시 묻지 않는다.
-4. 목록에 없는 계정이거나 그런 면접이 없으면(`NOT_FOUND`, 형식이 틀린 ID의 `INVALID_ARGUMENT`) 연결을 `4003 FORBIDDEN`으로 닫는다. 대기실 오픈 전이거나 면접이 끝났으면(`FAILED_PRECONDITION`) `4012 ROOM_NOT_OPEN`으로, core가 응답하지 않거나 응답이 계약의 유효성 규칙을 어기면 `1013 Try Again Later`로 닫는다. 상태 코드 대응은 [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절을 따른다.
+4. 목록에 없는 계정이거나 그런 면접이 없으면(`NOT_FOUND`, 형식이 틀린 ID의 `INVALID_ARGUMENT`) 연결을 `4003 FORBIDDEN`으로 닫는다. 면접이 취소됐으면(`FAILED_PRECONDITION`) `4012 ROOM_NOT_OPEN`으로, core가 응답하지 않거나 응답이 계약의 유효성 규칙을 어기면 `1013 Try Again Later`로 닫는다. 상태 코드 대응은 [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절을 따른다.
 5. 들어온 참가자에게 방 참가자 ID를 알리고(⑤), 참가자 목록이 바뀌었으므로 방의 모든 연결에 새 목록을 보낸다(⑥).
 
 `room.joined`를 받은 뒤에야 다른 기능의 메시지(`voice.join` 등)를 보낼 수 있다. 그 전에 보낸 메시지에는 `room.error`로 답한다.
@@ -106,7 +106,7 @@ stateDiagram-v2
 ### 방의 수명
 
 - 첫 `room.join`에서 방을 만들고, 목록에 남은 참가자가 없으면 방을 지운다. 참가자 목록은 방을 만들 때 한 번 받아 방이 지워질 때까지 쓴다.
-- 방이 지워진 뒤 다시 들어오면 core에 목록을 다시 묻는다. 면접이 끝난 방이면 core가 `FAILED_PRECONDITION`을 돌려주므로 `4012 ROOM_NOT_OPEN`으로 닫힌다.
+- 방이 지워진 뒤 다시 들어오면 core에 목록을 다시 묻는다. 면접이 끝났는지는 core가 아니라 realtime이 `start_time + duration`으로 판단한다. 대기실 오픈 시각이 정해지기 전이라 이 차단은 아직 구현하지 않았다 ([면접 진행 설계](interview.md)).
 
 ### 방 안 기능과의 경계
 
@@ -171,13 +171,13 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 | `1013 Try Again Later` | core가 면접 조회에 응답하지 않거나 응답이 유효성 규칙을 어김 | 재연결 규칙대로 다시 연결 |
 | `4003 FORBIDDEN` | 참가자 목록에 없는 계정, 없는 면접 | 다시 연결하지 않음 |
 | `4009 REPLACED` | 같은 계정의 새 연결이 대신함 | 다시 연결하지 않고 `RTCPeerConnection`을 닫음 |
-| `4012 ROOM_NOT_OPEN` | 대기실 오픈 전이거나 면접이 끝남 | 다시 연결하지 않음 |
+| `4012 ROOM_NOT_OPEN` | 면접이 취소됨 | 다시 연결하지 않음 |
 
 `1013`은 RFC 6455가 아니라 IANA WebSocket Close Code Number Registry에 등록된 코드다. 그 밖의 이유로 끊기면(`1006` 등) 재연결 규칙대로 다시 연결한다.
 
 **gRPC** (realtime → core)
 
-- `GetInterview(name)`: 면접 시작 시각, 1·2·3부 시간, 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
+- `GetInterview(name)`: 면접 시작 시각, 면접 전체 길이(`duration`), 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
 
 ## 관련 결정
 

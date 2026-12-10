@@ -224,7 +224,7 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 | 상황 | gRPC 상태 |
 | --- | --- |
 | 서비스 토큰 없음·틀림 | `UNAUTHENTICATED` |
-| 대기실 오픈 전이거나 면접이 끝남 | `FAILED_PRECONDITION` |
+| 취소된 방 | `FAILED_PRECONDITION` |
 
 - 서비스 토큰은 32바이트 랜덤 값. core는 일정 시간 비교(`MessageDigest.isEqual`)로 확인하고, 교체 중에는 새 토큰과 옛 토큰 두 개를 받는다
 - 화면·채팅·음성 메시지에는 회원 ID 대신 realtime이 입장 시 부여하는 방 참가자 ID(예: `p7`)를 쓴다

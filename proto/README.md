@@ -13,7 +13,10 @@
 cd proto
 buf lint
 buf generate
+api-linter --config api-linter.yaml --proto-path . depromeet/interview/v1/interview.proto
 ```
+
+`api-linter`는 구글의 AIP 검사 도구다(`go install github.com/googleapis/api-linter/cmd/api-linter@latest`). `google.api` annotation 규칙 6개와 `java-package` 규칙은 `api-linter.yaml`에서 일부러 껐다. annotation은 쓰는 곳이 없고, Java 패키지는 core 서비스 패키지 아래에 두기로 했다([ADR-0030](../docs/adr/0030-room-get-interview-over-grpc.md)).
 
 ## 계약 목록
 

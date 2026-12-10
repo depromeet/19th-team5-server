@@ -49,10 +49,8 @@ func TestNewInterviewRoomCountsInterviewees(t *testing.T) {
 				{MemberID: "m3", Role: room.RoleInterviewee},
 			},
 			Schedule: room.Schedule{
-				StartTime:      time.Now(),
-				CommonDuration: time.Minute,
-				CustomDuration: time.Minute,
-				FreeDuration:   time.Minute,
+				StartTime: time.Now(),
+				Duration:  4 * time.Minute,
 			},
 		})
 		defer ir.Close()
@@ -107,11 +105,9 @@ func TestRunWithLocalCore(t *testing.T) {
 	}
 	gs := grpc.NewServer()
 	interviewpb.RegisterInterviewServiceServer(gs, &fakeInterviewServer{resp: &interviewpb.Interview{
-		Name:           "interviews/31",
-		StartTime:      timestamppb.New(time.Now().Add(time.Hour)),
-		CommonDuration: durationpb.New(time.Minute),
-		CustomDuration: durationpb.New(time.Minute),
-		FreeDuration:   durationpb.New(time.Minute),
+		Name:      "interviews/31",
+		StartTime: timestamppb.New(time.Now().Add(time.Hour)),
+		Duration:  durationpb.New(4 * time.Minute),
 		Participants: []*interviewpb.Participant{
 			{MemberId: memberID, Nickname: "면접관", Role: interviewpb.Participant_INTERVIEWER, AvatarId: 1},
 		},
@@ -332,11 +328,9 @@ func newTestStore(ctx context.Context, t *testing.T, srv *fakeInterviewServer) r
 
 func validResponse() *interviewpb.Interview {
 	return &interviewpb.Interview{
-		Name:           "interviews/31",
-		StartTime:      timestamppb.New(testStart),
-		CommonDuration: durationpb.New(10 * time.Minute),
-		CustomDuration: durationpb.New(15 * time.Minute),
-		FreeDuration:   durationpb.New(5 * time.Minute),
+		Name:      "interviews/31",
+		StartTime: timestamppb.New(testStart),
+		Duration:  durationpb.New(30 * time.Minute),
 		Participants: []*interviewpb.Participant{
 			{MemberId: "m1", Nickname: "면접관", Role: interviewpb.Participant_INTERVIEWER, AvatarId: 1},
 			{MemberId: "m2", Nickname: "면접자", Role: interviewpb.Participant_INTERVIEWEE, AvatarId: 2},
@@ -358,10 +352,8 @@ func TestReservationStore(t *testing.T) {
 			{MemberID: "m2", Nickname: "면접자", Role: room.RoleInterviewee, Avatar: "2"},
 		},
 		Schedule: room.Schedule{
-			StartTime:      testStart,
-			CommonDuration: 10 * time.Minute,
-			CustomDuration: 15 * time.Minute,
-			FreeDuration:   5 * time.Minute,
+			StartTime: testStart,
+			Duration:  30 * time.Minute,
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -415,11 +407,11 @@ func TestReservationStoreInvalidResponse(t *testing.T) {
 		},
 		{
 			name:   "missing_duration",
-			modify: func(in *interviewpb.Interview) { in.CustomDuration = nil },
+			modify: func(in *interviewpb.Interview) { in.Duration = nil },
 		},
 		{
 			name:   "zero_duration",
-			modify: func(in *interviewpb.Interview) { in.FreeDuration = durationpb.New(0) },
+			modify: func(in *interviewpb.Interview) { in.Duration = durationpb.New(0) },
 		},
 		{
 			name:   "unspecified_role",

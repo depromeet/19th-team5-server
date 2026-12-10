@@ -16,8 +16,7 @@ import (
 )
 
 var (
-	// ErrNotOpen reports that an interview room has not opened yet or has
-	// already ended.
+	// ErrNotOpen reports that the interview of a room was canceled.
 	ErrNotOpen = errors.New("room is not open")
 	// ErrNotFound reports that no interview has the requested ID.
 	ErrNotFound = errors.New("interview not found")
@@ -52,10 +51,9 @@ type Member struct {
 // Schedule is the timetable of an interview that core reserved.
 type Schedule struct {
 	// StartTime is when seating begins.
-	StartTime      time.Time
-	CommonDuration time.Duration
-	CustomDuration time.Duration
-	FreeDuration   time.Duration
+	StartTime time.Time
+	// Duration is how long the interview lasts, counted from StartTime.
+	Duration time.Duration
 }
 
 // Reservation is what core reserved for an interview room.
@@ -65,7 +63,7 @@ type Reservation struct {
 }
 
 // ReservationStore returns the reservation of an interview room. It returns
-// [ErrNotOpen] if the room has not opened yet or has ended, and
+// [ErrNotOpen] if the interview was canceled, and
 // [ErrNotFound] if no interview has the ID. Rooms load their reservations
 // concurrently, so implementations must be safe for simultaneous use by
 // multiple goroutines.

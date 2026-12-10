@@ -28,8 +28,20 @@ const (
 //
 // Serves interviews to the realtime server, which calls it once when it
 // creates an interview room.
+// (-- aip.dev/not-precedent: This is internal server-to-server gRPC with a
+//
+//	single client, so there is no HTTP transcoding and no GAPIC client.
+//	Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127),
+//	every resource needs List (AIP-121), and every error needs `ErrorInfo`
+//	in its details (AIP-193). The realtime server needs only Get and tells
+//	errors apart by status code alone, as mapped in ADR-0030. --)
 type InterviewServiceClient interface {
-	// Gets an interview's timetable and reserved participants.
+	// Gets an interview's timetable and reserved participants. Fails with
+	// `FAILED_PRECONDITION` if the interview was canceled, `NOT_FOUND` if no
+	// interview has the name, and `INVALID_ARGUMENT` if the name is malformed.
+	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
+	//     and using them would add the `googleapis` dependency (ADR-0030).
+	//     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
 	GetInterview(ctx context.Context, in *GetInterviewRequest, opts ...grpc.CallOption) (*Interview, error)
 }
 
@@ -57,8 +69,20 @@ func (c *interviewServiceClient) GetInterview(ctx context.Context, in *GetInterv
 //
 // Serves interviews to the realtime server, which calls it once when it
 // creates an interview room.
+// (-- aip.dev/not-precedent: This is internal server-to-server gRPC with a
+//
+//	single client, so there is no HTTP transcoding and no GAPIC client.
+//	Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127),
+//	every resource needs List (AIP-121), and every error needs `ErrorInfo`
+//	in its details (AIP-193). The realtime server needs only Get and tells
+//	errors apart by status code alone, as mapped in ADR-0030. --)
 type InterviewServiceServer interface {
-	// Gets an interview's timetable and reserved participants.
+	// Gets an interview's timetable and reserved participants. Fails with
+	// `FAILED_PRECONDITION` if the interview was canceled, `NOT_FOUND` if no
+	// interview has the name, and `INVALID_ARGUMENT` if the name is malformed.
+	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
+	//     and using them would add the `googleapis` dependency (ADR-0030).
+	//     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
 	GetInterview(context.Context, *GetInterviewRequest) (*Interview, error)
 	mustEmbedUnimplementedInterviewServiceServer()
 }

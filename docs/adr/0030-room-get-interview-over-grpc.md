@@ -8,14 +8,14 @@
 
 ## 결정
 
-- `depromeet.interview.v1.InterviewService/GetInterview` 하나로 시작 시각, 1·2·3부 시간, 참가자 목록을 함께 받는다. 요청은 `name`(`interviews/{interview}`)이고 응답은 `Interview` 리소스 자체다.
+- `depromeet.interview.v1.InterviewService/GetInterview` 하나로 시작 시각, 면접 전체 길이(`duration`), 참가자 목록을 함께 받는다(#82: 처음의 1·2·3부 시간 필드는 면접이 단계로 나뉘지 않게 되어 없앴고 번호는 `reserved`로 막았다). 요청은 `name`(`interviews/{interview}`)이고 응답은 `Interview` 리소스 자체다.
 - 참가자 역할 enum은 `ROLE_UNSPECIFIED = 0`, `INTERVIEWER`, `INTERVIEWEE`이고, 값에 enum 이름을 붙이지 않는다.
 - 공유 토큰은 메타데이터 `authorization: Bearer <토큰>`으로 보낸다. v1은 TLS 없이 보낸다(ADR-0009).
 - gRPC 상태와 WebSocket 종료 코드는 이렇게 잇는다.
 
 | gRPC 상태 | 종료 코드 |
 | --- | --- |
-| `FAILED_PRECONDITION` | `4012 ROOM_NOT_OPEN` |
+| `FAILED_PRECONDITION` (취소된 방. 대기실 오픈 전이나 면접이 끝난 것은 realtime이 시작 시각과 `duration`으로 판단한다. #82) | `4012 ROOM_NOT_OPEN` |
 | `NOT_FOUND`, `INVALID_ARGUMENT` | `4003 FORBIDDEN` |
 | 그 밖의 오류, 응답 유효성 규칙 위반 | `1013 Try Again Later` |
 

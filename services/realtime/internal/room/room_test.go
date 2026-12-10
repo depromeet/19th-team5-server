@@ -971,10 +971,8 @@ func TestInterviewRoutingAndLifecycle(t *testing.T) {
 			{MemberID: "m3", Nickname: "Carol", Role: RoleInterviewee, Avatar: "boy"},
 		}}
 		store.schedule = Schedule{
-			StartTime:      time.Now().Add(time.Minute),
-			CommonDuration: 10 * time.Minute,
-			CustomDuration: 15 * time.Minute,
-			FreeDuration:   5 * time.Minute,
+			StartTime: time.Now().Add(time.Minute),
+			Duration:  30 * time.Minute,
 		}
 		var ir *fakeInterviewRoom
 		h := newInterviewHub(store, &ir)

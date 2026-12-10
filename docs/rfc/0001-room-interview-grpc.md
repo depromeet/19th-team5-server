@@ -7,7 +7,7 @@
 현재 실시간 서버(realtime)는 개발용 가짜 데이터로 동작하고 있으며, core와 실제 연동하려면 아래 네 가지를 먼저 합의해야 한다.
 
 1. **`.proto` 계약이 없다**: [면접방 설계](../design/room.md), [인증/인가 설계](../design/auth.md), [ADR-0006](../adr/0006-auth-room-role-from-reservation.md)에는 realtime이 core의 `GetParticipants(interview_id)`를 부른다고만 적혀 있고, [`proto/`](../../proto/README.md)에 실제 정의가 없다.
-2. **면접 시간표가 계약에 빠져 있다**: [면접 진행 설계](../design/interview.md)의 단계 상태 머신(`WAITING` → `SEATING` → `COMMON` → `CUSTOM` → `FREE` → `FINISHED`)을 돌리려면 core의 시작 시각과 1·2·3부 시간이 필요하다. 지금은 시간표를 받을 방법이 없어 realtime이 임시 설정값을 쓰고 있다.
+2. **면접 시간표가 계약에 빠져 있다**: [면접 진행 설계](../design/interview.md)의 단계 상태 머신(`WAITING` → `SEATING` → `COMMON` → `CUSTOM` → `FREE` → `FINISHED`)을 돌리려면 core의 시작 시각과 면접 길이가 필요하다(처음에는 1·2·3부 시간으로 설계했다가 #82에서 `duration` 하나로 바꿨다). 지금은 시간표를 받을 방법이 없어 realtime이 임시 설정값을 쓰고 있다.
 3. **인증 형식과 에러 대응이 비어 있다**: [ADR-0009](../adr/0009-auth-grpc-shared-token.md)는 공유 토큰을 gRPC 메타데이터로 보낸다고 정했지만 키 이름과 형식이 없다. 없는 면접 ID나 형식이 틀린 ID가 들어왔을 때의 gRPC 상태 코드와 WebSocket 종료 코드 대응도 정해지지 않았다.
 4. **realtime 새 라이브러리 도입이 필요하다**: WebSocket 티켓(JWKS) 검증과 gRPC 호출을 구현하려면 Go 모듈에 JWT·gRPC·protobuf 라이브러리를 추가해야 한다.
 
@@ -59,10 +59,12 @@ message Interview {
   // 리소스 이름. 형식: "interviews/{interview}" ({interview}는 1~19자리 양의 정수 문자열, 예: "interviews/31")
   string name = 1;
   google.protobuf.Timestamp start_time = 2;
-  google.protobuf.Duration common_duration = 3;
-  google.protobuf.Duration custom_duration = 4;
-  google.protobuf.Duration free_duration = 5;
+  // 면접 전체 길이. `start_time`부터 센다.
+  google.protobuf.Duration duration = 7;
   repeated Participant participants = 6;
+  // 1·2·3부 시간 필드(3~5번)는 면접을 단계로 나누지 않게 되어 `duration`으로 바꿨다. 번호와 이름은 다시 쓰지 않는다.
+  reserved 3, 4, 5;
+  reserved "common_duration", "custom_duration", "free_duration";
 }
 
 message GetInterviewRequest {
@@ -91,7 +93,7 @@ message Participant {
 
 - **리소스 이름 (`name`)**: AIP-122·AIP-131에 따라 `interviews/{interview}` 형식을 쓰고, 응답은 리소스 메시지(`Interview`) 자체를 돌려준다. `{interview}`는 DB 자동 증가 `BIGINT`에 해당하는 양의 정수 문자열(숫자 1~19자리, 예: `interviews/31`)이다.
 - **아바타 (`avatar_id`)**: core DB(`SMALLINT`)와 REST 응답에 맞춰 `int32 avatar_id`로 내려준다. realtime은 기존 WebSocket `room.participants`의 `avatar` 문자열 계약에 맞춰 변환해 전달하거나, 프론트엔드와 합의해 숫자로 통일한다.
-- **시간표와 착석 규칙**: core는 시작 시각(`start_time`)과 1·2·3부 진행 시간(`common_duration`, `custom_duration`, `free_duration`)만 내려준다. 착석 제한 시간(60초)은 예약 데이터가 아니라 진행 규칙이므로 realtime 설정으로 남긴다.
+- **시간표와 착석 규칙**: core는 시작 시각(`start_time`)과 면접 전체 길이(`duration`)만 내려준다. 1·2·3부 시간은 정책이 바뀌어 없앴다(#82). 착석 제한 시간(60초)은 예약 데이터가 아니라 진행 규칙이므로 realtime 설정으로 남긴다.
 - **예약 면접자 수**: 별도 필드를 두지 않고, realtime이 `participants`에서 `role == INTERVIEWEE`인 항목을 세어 착석 완료 판정에 쓴다.
 
 #### 응답 유효성 규칙
@@ -101,7 +103,7 @@ core는 아래 조건을 만족하는 응답을 내려줘야 한다. 하나라�
 | 필드 | 필수 조건 |
 | --- | --- |
 | `start_time` | 누락되지 않고 유효한 시각 |
-| `common_duration`, `custom_duration`, `free_duration` | 누락되지 않고 유효하며 모두 `0`보다 큼 |
+| `duration` | 누락되지 않고 유효하며 `0`보다 큼 |
 | `Participant.member_id` | 비어 있지 않은 문자열 (WebSocket 티켓 `sub`와 동일) |
 | `Participant.role` | `INTERVIEWER` 또는 `INTERVIEWEE` (`ROLE_UNSPECIFIED`와 알 수 없는 enum 값은 거절 — AIP-126, proto3 open enum 대응) |
 | `Participant.avatar_id` | `0`보다 큰 정수 |
@@ -118,7 +120,7 @@ core는 아래 조건을 만족하는 응답을 내려줘야 한다. 하나라�
 | core 상황 | gRPC 상태 | WebSocket 종료 코드 | 브라우저 동작 |
 | --- | --- | --- | --- |
 | 서비스 토큰 없음·틀림 | `UNAUTHENTICATED` | `1013 Try Again Later` | 재연결 규칙대로 다시 연결 (서버 설정 오류로 로그 기록) |
-| 대기실 오픈 전이거나 면접이 끝남 | `FAILED_PRECONDITION` | `4012 ROOM_NOT_OPEN` | 다시 연결하지 않음 |
+| 취소된 방 (#82에서 바꿈. 대기실 오픈 전이나 면접이 끝난 것은 시작 시각과 `duration`으로 realtime이 판단한다) | `FAILED_PRECONDITION` | `4012 ROOM_NOT_OPEN` | 다시 연결하지 않음 |
 | 없는 면접 ID | `NOT_FOUND` | `4003 FORBIDDEN` | 다시 연결하지 않음 |
 | 형식이 틀린 `name` (`interviews/` 누락, `/` 포함, ID 형식 위반 등) | `INVALID_ARGUMENT` | `4003 FORBIDDEN` | 다시 연결하지 않음 |
 | 응답 불가·시간 초과·내부 오류 | `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL` 등 | `1013 Try Again Later` | 재연결 규칙대로 다시 연결 |
