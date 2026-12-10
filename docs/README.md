@@ -76,3 +76,4 @@
 | 큰 변경 제안·결정 | `docs/rfc/`, `docs/adr/` |
 | 서버 간 gRPC 계약 | [`proto/`](../proto/) |
 | 패키지 구조, 실행 방법, 로컬 설정 | `services/core/README.md`, `services/realtime/README.md` |
+| 공용 개발 서버 배포·운영 절차 | 루트 [`DEPLOY.md`](../DEPLOY.md) |

@@ -332,7 +332,7 @@ v1에서 외부에 여는 포트는 세 개(시그널링 443, 음성 UDP 1개, �
 
 | 용도 | 프로토콜 | 포트 | 비고 |
 | --- | --- | --- | --- |
-| 시그널링 | TCP, WebSocket over TLS(wss) | 443 | TLS 인증서는 서버가 직접 둔다 |
+| 시그널링 | TCP, WebSocket over TLS(wss) | 443 | 공용 개발 서버는 앞단 Caddy가 TLS를 종단한다([인프라 설계](infra.md) "공용 개발 서버"). 운영 서버는 아직 정하지 않았다 |
 | 음성 | UDP | 1개 | ICE UDP mux |
 | 음성 (UDP가 막힐 때) | TCP, ICE-TCP | 1개 | ICE TCP mux |
 | TURN 중계 (필요 시 도입) | TCP, TURN over TLS | 443 | 두 번째 공인 IP에서 받는다 |
