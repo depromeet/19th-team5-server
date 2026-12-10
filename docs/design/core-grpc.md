@@ -1,10 +1,10 @@
 # core gRPC 서버 설계 (GetInterview)
 
-담당: 노을 | 최종 갱신: 2026-12-09
+담당: 노을 | 최종 갱신: 2026-12-10
 
 ## 개요
 
-realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/GetInterview`를 core가 제공한다. 응답은 면접 시작 시각, 길이, 예약된 참가자(회원 ID, 닉네임, 역할, 아바타)다. 계약(`proto/depromeet/interview/v1/interview.proto`)과 상태 코드 대응은 [ADR-0030](../adr/0030-room-get-interview-over-grpc.md)과 [RFC-0001](../rfc/0001-room-interview-grpc.md)이 정했고, 이 문서는 core 쪽 구현만 다룬다. 이 문서는 #95(`duration` 하나로 바꾸는 계약 변경)가 머지된 상태를 전제로 쓴다.
+realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/GetInterview`를 core가 제공한다. 응답은 면접 시작 시각, 길이, 예약된 참가자(회원 ID, 닉네임, 역할, 아바타)다. 계약(`proto/depromeet/interview/v1/interview.proto`)과 상태 코드 대응은 [ADR-0030](../adr/0030-room-get-interview-over-grpc.md)과 [RFC-0001](../rfc/0001-room-interview-grpc.md)이 정했고, 이 문서는 core 쪽 구현만 다룬다. 계약은 #95에서 `duration` 하나로 정리됐고, 이 문서는 그 계약을 core에 구현한 내용이다.
 
 ## 목표와 비목표
 
@@ -77,7 +77,9 @@ sequenceDiagram
 ### 빌드
 
 - `proto/`를 읽어 Gradle 빌드에서 Kotlin/Java 코드를 생성한다(protobuf Gradle 플러그인, 소스 디렉터리 `../../proto`). 생성 코드는 커밋하지 않는다. `java_package`는 계약대로 `com.depromeet.core.interview.grpc.v1`.
-- gRPC 서버는 Spring의 gRPC 지원(Netty 서버, `BindableService` 빈 자동 등록, 전역 `ServerInterceptor` 빈)을 쓴다. 정확한 starter 이름과 Spring Boot 4.2에서의 설정 키는 구현 때 공식 문서로 확인한다. 이 설계를 쓰는 시점에는 Boot 4.2 gRPC 문서 페이지를 읽지 못했다.
+- gRPC 서버는 Spring Boot 4.2의 `spring-boot-starter-grpc-server`(Netty)를 쓴다. `BindableService` 빈이 자동 등록되고, `@GlobalServerInterceptor` 빈이 모든 서비스에 적용된다. 포트는 `spring.grpc.server.port`(9090)다. 코루틴 스텁(grpc-kotlin)은 쓰지 않고 Java `ImplBase`를 상속한다.
+- 이 starter는 Spring Security의 JWT 리소스 서버 설정이 있으면 gRPC 호출에 JWT 인증을 자동으로 붙인다. realtime은 JWT가 아니라 공유 토큰을 보내므로 `GrpcServerOAuth2ResourceServerAutoConfiguration`을 제외한다(`application.yml`). 리플렉션 서비스도 끈다.
+- Docker 빌드 컨텍스트는 저장소 루트다. `proto/`가 `services/core` 밖에 있어서 `compose.yaml`의 `core` 빌드는 `context: .`, `dockerfile: services/core/Dockerfile`이고, Dockerfile이 `proto/`를 복사한다.
 
 ### 패키지
 
@@ -135,11 +137,10 @@ gRPC 서버는 Spring Security의 HTTP 필터 체인을 거치지 않는다. 사
 - [권한 문서](authz.md): 서비스 호출자 절 추가.
 - [proto README](../../proto/README.md): 계약 목록의 core 구현 위치.
 - README: 로컬에서 `core:9090`이 열린다는 한 줄.
-- gRPC 서버 라이브러리 선택은 구현 때 확인한 뒤 ADR로 남긴다(Spring gRPC 지원 vs grpc-kotlin 직접 구성).
+- gRPC 서버 라이브러리 선택과 JWT 자동 인증 제외는 [ADR-0042](../adr/0042-core-grpc-server-with-spring-boot-starter.md)에 남긴다.
 
 ## 열린 질문
 
-- Spring Boot 4.2의 gRPC starter 이름·설정 키·전역 인터셉터 등록 방식(문서 확인 필요). 마땅한 starter가 없으면 grpc-java + grpc-kotlin을 직접 구성하는 안으로 바꾸고 ADR에 이유를 쓴다.
 - 닉네임·아바타가 비어 있는 활성 회원을 응답에서 빼는 처리(위 「참가자 범위」)는 임시 판단이다. 데이터상 없어야 하는 경우이므로, 실제로 생기면 온보딩 검증을 고치는 쪽이 맞다.
 - 입장 출석 기록 RPC는 영훈님과 정하는 입장 정보 계약에서 정해진다. 이 문서의 범위가 아니다.
 
@@ -149,3 +150,4 @@ gRPC 서버는 Spring Security의 HTTP 필터 체인을 거치지 않는다. 사
 - [realtime → core gRPC는 공유 랜덤 토큰으로 인증한다](../adr/0009-auth-grpc-shared-token.md)
 - [탈퇴한 회원의 예약은 취소하지 않고 자리 셈에서 뺀다](../adr/0038-reservation-skip-withdrawn-members-instead-of-canceling.md)
 - [방 상태는 시간으로 계산한다](../adr/0039-reservation-derive-room-status-from-time.md)
+- [core gRPC 서버는 Spring Boot starter로 만들고 JWT 자동 인증을 끈다](../adr/0042-core-grpc-server-with-spring-boot-starter.md)

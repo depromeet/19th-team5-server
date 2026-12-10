@@ -9,6 +9,17 @@ spring:
     hibernate:
       ddl-auto: validate
 
+  autoconfigure:
+    exclude:
+      # gRPC 서버에 JWT 인증을 자동으로 붙이는 설정. realtime은 JWT가 아니라 공유 토큰을 쓰므로 ServiceTokenInterceptor가 인증한다
+      - org.springframework.boot.grpc.server.autoconfigure.security.GrpcServerOAuth2ResourceServerAutoConfiguration
+  grpc:
+    server:
+      # realtime만 부르는 내부 포트. 호스트로 열지 않는다 (docs/design/core-grpc.md)
+      port: 9090
+      reflection:
+        enabled: false
+
 management:
   endpoints:
     web:
@@ -29,12 +40,20 @@ auth:
     audience: http://localhost:8080
     # realtime 주소. realtime이 검증하는 aud와 같아야 한다
     ws-ticket-audience: ws://localhost:8081
+  # realtime → core gRPC 공유 토큰(쉼표로 여러 개). 운영은 AUTH_GRPC_TOKENS로 넣고, 비면 모든 호출을 거절한다
+  grpc:
+    tokens: ${AUTH_GRPC_TOKENS:}
 
 ---
 spring:
   config:
     activate:
       on-profile: local
+
+# compose의 realtime(REALTIME_CORE_TOKEN 기본값)과 맞춘 로컬 전용 토큰
+auth:
+  grpc:
+    tokens: ${AUTH_GRPC_TOKENS:local-dev-token}
 
 dev:
   seed:
