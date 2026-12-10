@@ -1,0 +1,8 @@
+# 빌드 컨텍스트는 저장소 루트다(proto/를 읽어야 한다). 필요한 것만 넣는다
+**
+!services/core/gradlew
+!services/core/gradle
+!services/core/settings.gradle.kts
+!services/core/build.gradle.kts
+!services/core/src
+!proto
