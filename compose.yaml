@@ -58,6 +58,8 @@ services:
       # LAN 시연이면 S3_PUBLIC_ENDPOINT를 http://<백엔드IP>:8333으로 준다. 나머지 값(버킷, 더미 키)은 application.yml의 local 블록이다
       PORTFOLIO_STORAGE_ENDPOINT: http://seaweedfs:8333
       PORTFOLIO_STORAGE_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
+      # 시험 계정 비밀번호(dev.seed.password). 비우면 시험 데이터를 넣지 않으므로 기본값을 둔다
+      DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-1234}
     ports:
       - "${BIND_HOST:-127.0.0.1}:8080:8080"
     healthcheck:
@@ -96,8 +98,8 @@ services:
       - "${REALTIME_AUDIENCE:-ws://localhost:8081}"
       - "-core_grpc_addr"
       - "core:9090"
-      - "-demo_interview_id"
-      - "${REALTIME_DEMO_INTERVIEW_ID:-}"
+      - "-demo_interview_ids"
+      - "${REALTIME_DEMO_INTERVIEW_IDS:-}"
     ports:
       - "${BIND_HOST:-127.0.0.1}:8081:8081"
       - "${BIND_HOST:-127.0.0.1}:50000:50000/udp"

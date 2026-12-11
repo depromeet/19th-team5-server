@@ -38,8 +38,11 @@ Compose 스택이 떠 있는 상태에서 실행합니다.
 
 ```bash
 cd services/realtime
-go test -v -tags=e2e ./test/stack
+go test -v -tags=e2e ./test/e2e/protocol        # Go 클라이언트
+(cd test/e2e/browser && npm install && npm run test:stack)  # Chrome
 ```
+
+면접·음성 시나리오는 시연방 ID(`E2E_DEMO_INTERVIEW_ID`)가 있어야 돈다. 대상 주소와 변수는 [인프라 설계](docs/design/infra.md) "백엔드 전체 스택 E2E 구조"를 본다.
 
 ### 하이브리드 개발 (일부 서비스만 Compose 실행)
 
@@ -64,8 +67,12 @@ docker compose up -d --build --wait
 
 종료할 때는 `docker compose down`(DB 볼륨까지 초기화하려면 `docker compose down -v`)을 실행합니다.
 
+## 공용 개발 서버
+
+팀과 FE가 함께 쓰는 개발 서버를 세우고 배포하는 절차, 시연방 운영은 [DEPLOY.md](DEPLOY.md)를 보세요. 서버 주소와 접속 키는 팀 비공개 공간에 있습니다.
+
 ## 설계 문서
 
 - [docs/](docs/README.md): 현재 설계(`design/`) · 변경 제안(`rfc/`) · 결정 근거(`adr/`)
-- [docs/design/infra.md](docs/design/infra.md): 로컬 통합 컨테이너 구조, 환경 변수, E2E 실행 구조
+- [docs/design/infra.md](docs/design/infra.md): 로컬 통합·공용 개발 서버 구조, 환경 변수, E2E 실행 구조
 - [CONTRIBUTING.md](CONTRIBUTING.md): 브랜치 · 커밋 · PR 규칙
