@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -48,9 +49,9 @@ type config struct {
 	ticketAudience string
 	coreAddr       string
 	coreToken      string
-	// demoInterviewID is the interview whose interviewer starts it from
-	// WAITING at any time. Empty means no demo room.
-	demoInterviewID string
+	// demoInterviewIDs are the interviews whose interviewer starts them from
+	// WAITING at any time.
+	demoInterviewIDs []string
 }
 
 func main() {
@@ -63,26 +64,22 @@ func main() {
 	ticketIssuer := flag.String("ticket_issuer", "", "required iss claim of WebSocket tickets (required)")
 	ticketAudience := flag.String("ticket_audience", "", "aud value WebSocket tickets must carry (required)")
 	coreGRPCAddr := flag.String("core_grpc_addr", "", "core gRPC address (required)")
-	demoInterviewID := flag.String("demo_interview_id", "", "ID of the demo interview room, whose interviewer starts the interview at any time")
+	demoInterviewIDs := flag.String("demo_interview_ids", "", "comma-separated IDs of demo interview rooms, whose interviewer starts the interview at any time")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	cfg := config{
-		httpAddr:        *httpAddr,
-		voiceUDPAddr:    *voiceUDPAddr,
-		voiceTCPAddr:    *voiceTCPAddr,
-		jwksURL:         *jwksURL,
-		ticketIssuer:    *ticketIssuer,
-		ticketAudience:  *ticketAudience,
-		coreAddr:        *coreGRPCAddr,
-		coreToken:       os.Getenv(coreTokenEnv),
-		demoInterviewID: *demoInterviewID,
-	}
-	for p := range strings.SplitSeq(*origins, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			cfg.originPatterns = append(cfg.originPatterns, p)
-		}
+		httpAddr:         *httpAddr,
+		voiceUDPAddr:     *voiceUDPAddr,
+		voiceTCPAddr:     *voiceTCPAddr,
+		jwksURL:          *jwksURL,
+		ticketIssuer:     *ticketIssuer,
+		ticketAudience:   *ticketAudience,
+		coreAddr:         *coreGRPCAddr,
+		coreToken:        os.Getenv(coreTokenEnv),
+		originPatterns:   splitList(*origins),
+		demoInterviewIDs: splitList(*demoInterviewIDs),
 	}
 	var missing []string
 	for _, f := range []struct{ name, value string }{
@@ -167,7 +164,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
 			return space.NewRoom(send)
 		},
-		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewID),
+		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewIDs),
 	})
 
 	mux := http.NewServeMux()
@@ -223,10 +220,10 @@ func parsePublicIP(s string) (netip.Addr, error) {
 }
 
 // interviewRoomFactory returns a factory that starts each room's interview
-// with its reserved timetable and counts the reserved interviewees. The room
-// with demoInterviewID ignores its start time and waits for an interviewer to
-// start it.
-func interviewRoomFactory(demoInterviewID string) room.InterviewRoomFactory {
+// with its reserved timetable and counts the reserved interviewees. Rooms
+// listed in demoInterviewIDs ignore their start time and wait for an
+// interviewer to start them.
+func interviewRoomFactory(demoInterviewIDs []string) room.InterviewRoomFactory {
 	return func(send func(ctx context.Context, participantID string, msg []byte), interviewID string, res room.Reservation) room.InterviewRoom {
 		var interviewees int
 		for _, m := range res.Members {
@@ -237,11 +234,20 @@ func interviewRoomFactory(demoInterviewID string) room.InterviewRoomFactory {
 		return interview.NewRoom(send, interview.Options{
 			Schedule:             interview.Schedule(res.Schedule),
 			ExpectedInterviewees: interviewees,
-			// room.join rejects an empty interviewId, so an empty
-			// demoInterviewID matches no room.
-			ManualStart: interviewID == demoInterviewID,
+			ManualStart:          slices.Contains(demoInterviewIDs, interviewID),
 		})
 	}
+}
+
+// splitList splits a comma-separated flag value into trimmed, non-blank items.
+func splitList(s string) []string {
+	var items []string
+	for item := range strings.SplitSeq(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
 }
 
 // dialCore returns a connection to the core gRPC server at target that sends

@@ -31,7 +31,18 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+func TestSplitList(t *testing.T) {
+	// Compose passes an empty value when the variable is unset, and operators
+	// may leave spaces or a trailing comma.
+	in := " 5, ,7 ,"
+	got := splitList(in)
+	if diff := cmp.Diff([]string{"5", "7"}, got); diff != "" {
+		t.Errorf("splitList(%q) mismatch (-want +got):\n%s", in, diff)
+	}
+}
+
 func TestInterviewRoomFactory(t *testing.T) {
+	demoIDs := []string{"5", "7"}
 	tests := []struct {
 		name        string
 		interviewID string
@@ -39,7 +50,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 	}{
 		// With two reserved interviewees, one sitting keeps SEATING.
 		{name: "counts_interviewees", interviewID: "31", want: "SEATING"},
-		// The demo room waits even though its start time has passed.
+		// A listed demo room waits even though its start time has passed.
 		{name: "demo_room_waits", interviewID: "7", want: "WAITING"},
 	}
 	for _, tt := range tests {
@@ -54,7 +65,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 					sent = append(sent, msg)
 					mu.Unlock()
 				}
-				ir := interviewRoomFactory("7")(send, tt.interviewID, room.Reservation{
+				ir := interviewRoomFactory(demoIDs)(send, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
 						{MemberID: "m2", Role: room.RoleInterviewee},
@@ -91,7 +102,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 				}
 				mu.Unlock()
 				if stage != tt.want {
-					t.Errorf("interviewRoomFactory(%q)(_, %q, _): last interview.state stage = %q, want %q", "7", tt.interviewID, stage, tt.want)
+					t.Errorf("interviewRoomFactory(%q)(_, %q, _): last interview.state stage = %q, want %q", demoIDs, tt.interviewID, stage, tt.want)
 				}
 			})
 		})

@@ -33,7 +33,7 @@ const (
 // TestDemoInterviewWithVoice runs a whole interview in the demo room: both
 // reserve, join, the interviewer starts, the interviewee sits, both hear each
 // other, and the interviewer finishes. The demo room must already exist and be
-// passed to realtime as -demo_interview_id (DEPLOY.md "시연방").
+// listed in realtime's -demo_interview_ids (DEPLOY.md "시연방").
 func TestDemoInterviewWithVoice(t *testing.T) {
 	interviewID := os.Getenv("E2E_DEMO_INTERVIEW_ID")
 	if interviewID == "" {
