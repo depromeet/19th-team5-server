@@ -79,7 +79,7 @@ flowchart LR
 | `REALTIME_AUDIENCE` | `ws://localhost:8081` | `core`, `realtime` | WebSocket 티켓 `aud` |
 | `REALTIME_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | `realtime` (`-origins`) | 허용 WebSocket Origin 패턴 목록 |
 | `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다 |
-| `REALTIME_DEMO_INTERVIEW_ID` | (비어 있음) | `realtime` (`-demo_interview_id`) | 시연방으로 쓸 면접방 ID. 절차는 [`DEPLOY.md`](../../DEPLOY.md) "시연방" |
+| `REALTIME_DEMO_INTERVIEW_IDS` | (비어 있음) | `realtime` (`-demo_interview_ids`) | 시연방으로 쓸 면접방 ID 목록(쉼표로 구분). 절차는 [`DEPLOY.md`](../../DEPLOY.md) "시연방" |
 
 ## 개발·시연 워크플로
 
@@ -114,7 +114,7 @@ flowchart LR
 | --- | --- | --- |
 | `E2E_CORE_URL` | `http://localhost:8080` | core 주소 |
 | `E2E_REALTIME_URL` | `ws://localhost:8081` | realtime 주소 |
-| `E2E_DEMO_INTERVIEW_ID` | (비어 있음) | realtime의 `-demo_interview_id`와 같은 시연방 ID. 비어 있으면 면접 시나리오를 건너뛴다 |
+| `E2E_DEMO_INTERVIEW_ID` | (비어 있음) | realtime의 `-demo_interview_ids`에 든 시연방 ID 하나. 비어 있으면 면접 시나리오를 건너뛴다 |
 | `E2E_APP_ORIGIN` | `http://localhost:3000` | 브라우저 테스트의 페이지 출처. realtime의 `REALTIME_ORIGINS`에 들어 있어야 한다 |
 
 **시나리오**
@@ -125,7 +125,7 @@ flowchart LR
   - 미리 있던 예약은 그대로 쓰고, 테스트가 만든 예약만 끝날 때 취소한다. 시험 계정이 필요하므로 core가 `local` 프로필이어야 한다.
   - 서로의 음성을 받으면 고른 ICE 경로(UDP 또는 ICE-TCP와 서버 주소)를 로그(Go)와 annotation(Playwright)으로 남긴다. 서버에서 음성이 어느 경로로 붙는지 확인하는 데 쓴다.
   - 브라우저 테스트는 페이지를 `E2E_APP_ORIGIN`에 띄우고 `/api`를 core로 넘긴다(FE 배포의 rewrite와 같은 동일 출처 호출). WebSocket과 WebRTC는 realtime에 직접 붙는다.
-- 공용 개발 서버에는 시연방을 상시로 두고, 그 ID를 realtime의 `REALTIME_DEMO_INTERVIEW_ID`와 `E2E_DEMO_INTERVIEW_ID`에 같이 쓴다. FE 시연도 같은 방을 쓴다. 서버 주소와 방 ID는 공개 레포에 적지 않는다.
+- 공용 개발 서버에는 시연방을 상시로 두고, 그 ID를 realtime의 `REALTIME_DEMO_INTERVIEW_IDS`에 넣는다. E2E는 그중 한 방(`E2E_DEMO_INTERVIEW_ID`)을 쓰고, FE 시연은 목록의 방을 모두 쓸 수 있다. 서버 주소와 방 ID는 공개 레포에 적지 않는다.
 - 테스트가 취소한 예약 행은 시험 계정 것이라 core가 재시작할 때 지워진다. 인증 시나리오가 가입한 `e2e-*@example.com` 회원은 남으므로 공용 서버에서 돌린 뒤에는 지운다.
 
 ## 공용 개발 서버
@@ -164,7 +164,7 @@ flowchart LR
 | WebSocket Origin | `REALTIME_ORIGINS`에 FE 출처(`https://…`)를 넣는다. `://`가 있으면 scheme까지 비교한다 | coder/websocket의 `OriginPatterns` 규칙 |
 | gRPC 토큰 | `REALTIME_CORE_TOKEN`을 기본값 대신 임의의 긴 값으로 준다 | 기본값은 레포에 공개돼 있다 |
 | FE 연동 | FE는 REST를 같은 출처 `/api`로 부르고 Vercel rewrite가 서버로 넘긴다. WebSocket은 서버에 직접 붙는다 | [ADR-0043](../adr/0043-infra-dev-server-compose-behind-caddy.md) |
-| 시연방 | 상시로 하나 두고 FE 시연과 E2E가 같이 쓴다 | 방을 만들 때마다 realtime을 다시 띄워야 한다 |
+| 시연방 | 상시로 두고 FE 시연과 E2E가 같이 쓴다 | 방을 만들 때마다 realtime을 다시 띄워야 한다 |
 
 ### 알려진 한계
 

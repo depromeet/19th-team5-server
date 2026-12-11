@@ -55,13 +55,13 @@ stateDiagram-v2
 
 ### 시연방
 
-시연에서는 예약 시각을 기다리지 않고 두 참가자가 준비되는 대로 면접을 시작하고, 같은 방으로 여러 번 다시 시연한다([#102](https://github.com/depromeet/19th-team5-server/issues/102)). 실시간 서버 설정(`-demo_interview_id`)에 적은 면접방 하나만 시연방이고, 나머지 방은 위 규칙 그대로다.
+시연에서는 예약 시각을 기다리지 않고 참가자들이 준비되는 대로 면접을 시작하고, 같은 방으로 여러 번 다시 시연한다([#102](https://github.com/depromeet/19th-team5-server/issues/102)). 실시간 서버 설정(`-demo_interview_ids`)에 적은 면접방들만 시연방이고, 나머지 방은 위 규칙 그대로다.
 
 - 시작 시각과 관계없이 첫 참가자가 들어오면 `WAITING`으로 시작한다. `WAITING`에는 타이머를 걸지 않고 `stageEndTime`을 생략한다.
 - 면접관이 `interview.advanceStage`(`expectedStage: "WAITING"`)를 보내면 바로 `SEATING`으로 넘어간다. 이후 착석 규칙은 같다.
 - `INTERVIEWING`은 시작 시각이 아니라 실제로 `SEATING`에 들어간 시각부터 `duration`을 세어 끝난다.
 - 참가자가 모두 나가 방이 지워지면 진행 상태가 사라지므로, 다시 들어오면 `WAITING`부터 다시 시연할 수 있다.
-- 시연방인지는 core 계약(`GetInterview`)이나 응답 필드로 알리지 않는다. 시연에만 쓰는 임시 규칙이라 계약에 남기지 않고, FE도 같은 방 ID를 설정으로 둔다. 시연이 끝나면 설정에서 지운다.
+- 시연방인지는 core 계약(`GetInterview`)이나 응답 필드로 알리지 않는다. 시연에만 쓰는 임시 규칙이라 계약에 남기지 않고, FE도 같은 방 ID를 설정으로 둔다. 로컬은 시연이 끝나면 설정에서 지우고, 공용 개발 서버는 상시로 둔다([인프라 설계](infra.md) "공용 개발 서버").
 
 ### 입장·재접속과 스냅샷
 

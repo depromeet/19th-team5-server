@@ -57,7 +57,7 @@ CORE_ISSUER=https://<도메인>
 REALTIME_AUDIENCE=wss://<도메인>
 REALTIME_ORIGINS=http://localhost:*,http://127.0.0.1:*,https://<FE 도메인>
 REALTIME_CORE_TOKEN=<openssl rand -hex 32로 만든 값>
-REALTIME_DEMO_INTERVIEW_ID=<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 넣는다
+REALTIME_DEMO_INTERVIEW_IDS=<시연방 ID>,<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 쉼표로 이어 넣는다
 ```
 
 ## 5. 띄우기
@@ -105,7 +105,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/ws     # 401 (티�
 
 ```bash
 cd services/realtime
-export E2E_CORE_URL=https://<도메인> E2E_REALTIME_URL=wss://<도메인> E2E_DEMO_INTERVIEW_ID=<시연방 ID>
+export E2E_CORE_URL=https://<도메인> E2E_REALTIME_URL=wss://<도메인> E2E_DEMO_INTERVIEW_ID=<시연방 ID 하나>
 go test -tags=e2e -count=1 -v ./test/e2e/protocol
 cd test/e2e/browser && E2E_APP_ORIGIN=https://<FE 도메인> npm run test:stack
 ```
@@ -140,7 +140,7 @@ FE는 REST를 같은 출처 `/api`로 부르고 Vercel이 서버로 넘긴다. W
 | --- | --- |
 | `VITE_API_BASE_URL` | 비움 |
 | `VITE_REALTIME_URL` | `wss://<도메인>/ws` |
-| `VITE_DEMO_ROOM_ID` | `<시연방 ID>` |
+| `VITE_DEMO_ROOM_IDS` | `<시연방 ID>,<시연방 ID>` (realtime의 `REALTIME_DEMO_INTERVIEW_IDS`와 같은 값) |
 
 `VITE_*`는 빌드할 때 들어가므로 값을 바꾸면 다시 배포한다. FE 도메인이 바뀌면(프리뷰 배포 등) `.env`의 `REALTIME_ORIGINS`에 더하고 realtime을 다시 만든다.
 
@@ -174,7 +174,7 @@ cd ~/19th-team5-server && docker compose up -d --wait
 API=http://localhost:8080   # 공용 서버면 https://<도메인>
 ```
 
-공용 서버에는 시연방을 상시로 하나 두고 FE 시연과 E2E가 같이 쓰므로, 이미 있으면 2·4단계를 넘어간다.
+공용 서버에는 시연방을 상시로 두고 FE 시연과 E2E가 같이 쓰므로, 이미 있으면 2·4단계를 넘어간다. 방을 더 두려면 2단계로 만들고 4단계의 목록에 더한다.
 
 ### 되는 것과 안 되는 것
 
@@ -235,13 +235,13 @@ core를 다시 켜면 시험 계정의 예약이 모두 지워진다. 시연방�
 
 ### 4. realtime에 시연방 알려 주기
 
-`.env`의 `REALTIME_DEMO_INTERVIEW_ID`에 시연방 ID를 넣고 realtime만 다시 만든다. core는 그대로 둔다.
+`.env`의 `REALTIME_DEMO_INTERVIEW_IDS`에 시연방 ID를 쉼표로 이어 넣고 realtime만 다시 만든다. core는 그대로 둔다. realtime을 다시 만들면 열린 방과 음성이 모두 끊기므로 시연 중에는 하지 않는다.
 
 ```bash
 docker compose up -d --wait realtime
 ```
 
-이 값이 없으면 시연방이 아닌 보통 방으로 돌아간다. FE에도 같은 방 ID를 알려 준다. FE는 이 방에서만 대기실 입장 버튼과 면접관의 `면접 시작하기` 버튼을 보인다.
+목록에 없는 방은 보통 방으로 돌아간다. FE의 `VITE_DEMO_ROOM_IDS`에도 같은 값을 넣는다(위 "FE 연동"). FE는 이 방들에서만 대기실 입장 버튼과 면접관의 `면접 시작하기` 버튼을 보인다.
 
 ### 5. 시연하기
 
@@ -260,4 +260,4 @@ docker compose up -d --wait realtime
 
 ### 7. 시연이 끝나면
 
-로컬이면 `.env`에서 `REALTIME_DEMO_INTERVIEW_ID`를 지우고 realtime을 다시 만든 뒤, 운영자 계정으로 시연방을 취소한다(`DELETE /api/v1/admin/interview-rooms/{roomId}`). 공용 서버의 상시 시연방은 그대로 둔다.
+로컬이면 `.env`에서 `REALTIME_DEMO_INTERVIEW_IDS`를 지우고 realtime을 다시 만든 뒤, 운영자 계정으로 시연방을 취소한다(`DELETE /api/v1/admin/interview-rooms/{roomId}`). 공용 서버의 상시 시연방은 그대로 둔다.
