@@ -3,7 +3,7 @@ package com.depromeet.core.resume.storage
 import java.time.Instant
 
 /**
- * 포트폴리오 PDF가 있는 저장소 (ADR-0043). 서비스는 S3를 모르고 이 인터페이스만 쓴다.
+ * 포트폴리오 PDF가 있는 저장소 (ADR-0044). 서비스는 S3를 모르고 이 인터페이스만 쓴다.
  * 모든 호출은 DB 트랜잭션과 잠금 밖에서 한다.
  */
 interface PortfolioStorage {

@@ -14,7 +14,7 @@
 
 - Kotlin 2.4 (JVM 21), Spring Boot 4.2, Gradle (Kotlin DSL)
 - PostgreSQL 17, Flyway (`src/main/resources/db/migration`)
-- 파일 저장: S3. 로컬은 SeaweedFS (`docker/seaweedfs`, ADR-0044)
+- 파일 저장: S3. 로컬은 SeaweedFS (`docker/seaweedfs`, ADR-0045)
 - 테스트: JUnit 5, Testcontainers
 
 ## 실행 방법

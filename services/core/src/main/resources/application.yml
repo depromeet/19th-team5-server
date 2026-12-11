@@ -60,7 +60,7 @@ dev:
     # 로컬 시험 계정 비밀번호 (docs/design/dev-seed.md)
     password: "1234"
 
-# 로컬 S3(SeaweedFS). docker/seaweedfs/s3.json의 더미 키와 맞춘다 (ADR-0044)
+# 로컬 S3(SeaweedFS). docker/seaweedfs/s3.json의 더미 키와 맞춘다 (ADR-0045)
 portfolio:
   storage:
     bucket: portfolio

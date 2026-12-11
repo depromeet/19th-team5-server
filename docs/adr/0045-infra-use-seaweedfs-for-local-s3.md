@@ -6,9 +6,9 @@
 
 ## 상황
 
-[ADR-0043](0043-resume-upload-portfolio-with-presigned-put.md)이 포트폴리오 PDF를 presigned PUT으로 S3에 직접 올리기로 했다. 개발자 노트북에서도 같은 흐름이 돌아야 하므로 로컬에 S3 호환 서버가 필요하다. 로컬 서버가 갖춰야 할 조건은 다음과 같다.
+[ADR-0044](0044-resume-upload-portfolio-with-presigned-put.md)이 포트폴리오 PDF를 presigned PUT으로 S3에 직접 올리기로 했다. 개발자 노트북에서도 같은 흐름이 돌아야 하므로 로컬에 S3 호환 서버가 필요하다. 로컬 서버가 갖춰야 할 조건은 다음과 같다.
 
-- presigned PUT/GET을 지원하고, **서명을 검증해** `Content-Length`·`Content-Type` 서명 위반을 거절한다. ADR-0043의 크기 상한이 이 동작에 기대고 있어서, 로컬이 느슨하면 서명 버그를 로컬에서 못 잡는다
+- presigned PUT/GET을 지원하고, **서명을 검증해** `Content-Length`·`Content-Type` 서명 위반을 거절한다. ADR-0044의 크기 상한이 이 동작에 기대고 있어서, 로컬이 느슨하면 서명 버그를 로컬에서 못 잡는다
 - 브라우저가 직접 PUT하므로 버킷 CORS를 설정할 수 있다
 - 계정 없이 `docker compose up`으로 뜬다
 
@@ -34,7 +34,7 @@ MinIO는 저장소가 보관(archive) 상태이고 공식 이미지가 중단되
 
 ## 이유
 
-- 시험한 세 후보 중 SeaweedFS와 S3Proxy만 서명을 검증했다. Floci는 크기·형식·서명이 틀린 요청을 모두 받아 주었다. 이 상태에서는 ADR-0043의 "S3가 크기를 강제한다"를 로컬에서 확인할 수 없다
+- 시험한 세 후보 중 SeaweedFS와 S3Proxy만 서명을 검증했다. Floci는 크기·형식·서명이 틀린 요청을 모두 받아 주었다. 이 상태에서는 ADR-0044의 "S3가 크기를 강제한다"를 로컬에서 확인할 수 없다
 - SeaweedFS는 버킷 CORS 설정 API를 지원해 운영과 같은 방식으로 CORS를 설정할 수 있다. S3Proxy는 API가 없고 전역 허용 옵션만 있어 운영과 모양이 다르다
 - SeaweedFS는 2018년부터 S3를 지원했고 Apache 2.0이다. S3Proxy는 메인테이너가 1명이고 의존 라이브러리(jclouds)가 Apache Attic으로 넘어갔다. 이미지도 가장 크다
 - Floci는 가볍고 빠르지만 서명 검증이 없다는 점 하나로 이 용도에 맞지 않는다. 서명 검증이 들어오면 다시 후보가 될 수 있다
@@ -42,7 +42,7 @@ MinIO는 저장소가 보관(archive) 상태이고 공식 이미지가 중단되
 
 ## 결과
 
-- 얻는 것: 로컬에서도 서명, 크기, `Content-Type`, 만료, CORS가 운영 S3처럼 동작해 ADR-0043의 업로드 흐름을 그대로 시험할 수 있다. 계정 없이 compose로 뜬다
+- 얻는 것: 로컬에서도 서명, 크기, `Content-Type`, 만료, CORS가 운영 S3처럼 동작해 ADR-0044의 업로드 흐름을 그대로 시험할 수 있다. 계정 없이 compose로 뜬다
 - 감수하는 것:
   - 이미지가 783MB로 크다
   - identity 설정 파일을 저장소에 두어야 한다. 파일이 없거나 비어 있으면 서명 검증이 꺼질 수 있어, 구현할 때 이 경우를 확인한다

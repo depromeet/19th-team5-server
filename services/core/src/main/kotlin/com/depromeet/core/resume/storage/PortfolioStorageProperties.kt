@@ -3,7 +3,7 @@ package com.depromeet.core.resume.storage
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 /**
- * 포트폴리오 PDF를 두는 S3 연결 설정 (ADR-0043, ADR-0044). 운영은 endpoint와 자격 증명을 비워 실제 S3와 IAM 역할을 쓴다.
+ * 포트폴리오 PDF를 두는 S3 연결 설정 (ADR-0044, ADR-0045). 운영은 endpoint와 자격 증명을 비워 실제 S3와 IAM 역할을 쓴다.
  * 로컬 값은 application.yml의 local 블록에 있다.
  *
  * @property bucket 버킷 이름

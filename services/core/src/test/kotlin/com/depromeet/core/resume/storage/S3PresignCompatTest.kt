@@ -26,7 +26,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 
 /**
- * ADR-0043·0044가 기대는 가정을 Java SDK v2와 SeaweedFS 컨테이너로 확인한다.
+ * ADR-0044·0045가 기대는 가정을 Java SDK v2와 SeaweedFS 컨테이너로 확인한다.
  * presigned PUT이 서명에 넣은 크기·Content-Type을 S3가 강제하는지, SDK 기본 체크섬 설정이 서명 검증을 깨지 않는지 본다.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)

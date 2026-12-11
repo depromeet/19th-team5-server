@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /**
- * 포트폴리오 쓰기의 회원 행 잠금을 실제 DB로 확인한다 (ADR-0035, ADR-0043).
+ * 포트폴리오 쓰기의 회원 행 잠금을 실제 DB로 확인한다 (ADR-0035, ADR-0044).
  * 시작은 FOR UPDATE, 완료·삭제는 FOR SHARE이고, 저장소 호출은 잠금 밖이다.
  */
 @Import(TestcontainersConfiguration::class, FakePortfolioStorageConfig::class)

@@ -18,7 +18,7 @@ services:
       timeout: 3s
       retries: 10
 
-  # 포트폴리오 PDF를 두는 로컬 S3 (ADR-0044). 브라우저가 presigned URL로 직접 올리고 받으므로 호스트에 연다
+  # 포트폴리오 PDF를 두는 로컬 S3 (ADR-0045). 브라우저가 presigned URL로 직접 올리고 받으므로 호스트에 연다
   seaweedfs:
     image: chrislusf/seaweedfs:4.57
     command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data"]
@@ -54,7 +54,7 @@ services:
       AUTH_JWT_WS_TICKET_AUDIENCE: ${REALTIME_AUDIENCE:-ws://localhost:8081}
       # realtime이 gRPC 호출에 실어 보내는 공유 토큰. realtime의 REALTIME_CORE_TOKEN과 같은 값이어야 한다
       AUTH_GRPC_TOKENS: ${REALTIME_CORE_TOKEN:-local-dev-token}
-      # 포트폴리오 S3 (ADR-0043). core는 내부 주소로 부르고, 브라우저가 열 URL은 공개 주소로 서명한다.
+      # 포트폴리오 S3 (ADR-0044). core는 내부 주소로 부르고, 브라우저가 열 URL은 공개 주소로 서명한다.
       # LAN 시연이면 S3_PUBLIC_ENDPOINT를 http://<백엔드IP>:8333으로 준다. 나머지 값(버킷, 더미 키)은 application.yml의 local 블록이다
       PORTFOLIO_STORAGE_ENDPOINT: http://seaweedfs:8333
       PORTFOLIO_STORAGE_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}

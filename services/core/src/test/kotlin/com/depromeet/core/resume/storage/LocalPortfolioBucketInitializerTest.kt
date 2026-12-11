@@ -13,7 +13,7 @@ import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import java.net.URI
 
-/** local 프로필이 SeaweedFS에 버킷과 CORS를 만든다 (ADR-0044). 실제 SeaweedFS 컨테이너로 확인한다 */
+/** local 프로필이 SeaweedFS에 버킷과 CORS를 만든다 (ADR-0045). 실제 SeaweedFS 컨테이너로 확인한다 */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class LocalPortfolioBucketInitializerTest {
     private val container = SeaweedFsContainer()

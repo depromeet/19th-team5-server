@@ -32,7 +32,7 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 
 - core (Kotlin)
   - `resume`: 서류(경험·경력, 자기소개서, 포트폴리오) 등록·조회·수정·삭제, 탈퇴 시 삭제, 예약 자격용 존재 여부 조회
-  - 포트폴리오: 업로드 URL과 읽기 URL 발급, 완료 때 S3 객체 검증. 파일 바이트는 거치지 않는다 ([ADR-0043](../adr/0043-resume-upload-portfolio-with-presigned-put.md))
+  - 포트폴리오: 업로드 URL과 읽기 URL 발급, 완료 때 S3 객체 검증. 파일 바이트는 거치지 않는다 ([ADR-0044](../adr/0044-resume-upload-portfolio-with-presigned-put.md))
   - `auth`: 탈퇴 트랜잭션 안에서 `resume`에 그 회원의 서류 삭제를 맡긴다
 - realtime (Go): 관여하지 않는다
 
@@ -162,7 +162,7 @@ Content-Type: application/merge-patch+json
 
 ## 포트폴리오
 
-PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시작과 완료 두 단계이고, 파일 바이트는 브라우저가 S3로 직접 보낸다 ([ADR-0043](../adr/0043-resume-upload-portfolio-with-presigned-put.md)). 로컬 S3는 SeaweedFS다 ([ADR-0044](../adr/0044-infra-use-seaweedfs-for-local-s3.md)). 크기·개수 상한은 정책(ONB-15, DAT-02)이 정하고 설정으로 주입한다.
+PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시작과 완료 두 단계이고, 파일 바이트는 브라우저가 S3로 직접 보낸다 ([ADR-0044](../adr/0044-resume-upload-portfolio-with-presigned-put.md)). 로컬 S3는 SeaweedFS다 ([ADR-0045](../adr/0045-infra-use-seaweedfs-for-local-s3.md)). 크기·개수 상한은 정책(ONB-15, DAT-02)이 정하고 설정으로 주입한다.
 
 ### `portfolio` (Flyway V11)
 
@@ -350,8 +350,8 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 
 - [ADR-0024: 탈퇴하면 회원 행은 남기고 개인정보를 즉시 지운다](../adr/0024-member-erase-personal-data-on-withdrawal.md) (삭제 범위에 서류 추가)
 - [ADR-0035: 서류를 쓰는 트랜잭션은 회원 행을 FOR SHARE로, 탈퇴는 FOR UPDATE로 잠근다](../adr/0035-resume-lock-member-row-before-writing-documents.md)
-- [ADR-0043: 포트폴리오 PDF는 presigned PUT으로 S3에 직접 올리고, 완료 요청에서 검증한다](../adr/0043-resume-upload-portfolio-with-presigned-put.md)
-- [ADR-0044: 로컬 S3는 SeaweedFS로 띄우고, 서명 검증을 켠다](../adr/0044-infra-use-seaweedfs-for-local-s3.md)
+- [ADR-0044: 포트폴리오 PDF는 presigned PUT으로 S3에 직접 올리고, 완료 요청에서 검증한다](../adr/0044-resume-upload-portfolio-with-presigned-put.md)
+- [ADR-0045: 로컬 S3는 SeaweedFS로 띄우고, 서명 검증을 켠다](../adr/0045-infra-use-seaweedfs-for-local-s3.md)
 - [ADR-0025: 닉네임은 허용 목록으로 받고 보이는 글자로 센다](../adr/0025-member-nickname-allowlist-count-graphemes.md) (글자 세는 방식)
 - [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
 - [ADR-0033: 권한을 정하지 않은 라우트는 테스트로 막는다](../adr/0033-authz-test-every-route-has-permission.md)

@@ -19,7 +19,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.time.Instant
 
-/** S3PortfolioStorage를 실제 SeaweedFS에 붙여 본다. 서비스가 기대는 동작(ADR-0043)을 어댑터 단위로 확인한다 */
+/** S3PortfolioStorage를 실제 SeaweedFS에 붙여 본다. 서비스가 기대는 동작(ADR-0044)을 어댑터 단위로 확인한다 */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class S3PortfolioStorageTest {
     private val container = SeaweedFsContainer()

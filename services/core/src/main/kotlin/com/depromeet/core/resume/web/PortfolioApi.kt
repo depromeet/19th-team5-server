@@ -13,7 +13,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import org.springframework.http.ResponseEntity
 import org.springframework.security.oauth2.jwt.Jwt
 
-/** [PortfolioController]의 API 문서. 명세: 노션 멤버 API 명세, 설계: docs/design/resume.md 「포트폴리오」, ADR-0043 */
+/** [PortfolioController]의 API 문서. 명세: 노션 멤버 API 명세, 설계: docs/design/resume.md 「포트폴리오」, ADR-0044 */
 @Tag(
     name = "포트폴리오",
     description =

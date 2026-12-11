@@ -13,7 +13,7 @@ import java.time.Instant
 
 /**
  * 포트폴리오 PDF 하나의 메타데이터. 파일은 S3에 있다. 입력 규칙은 [PortfolioPolicy]가 확인한 뒤에 만든다.
- * 시작하면 [PortfolioStatus.PENDING]이고, 완료 요청에서 S3 객체를 확인하면 [PortfolioStatus.COMPLETE]가 된다 (ADR-0043).
+ * 시작하면 [PortfolioStatus.PENDING]이고, 완료 요청에서 S3 객체를 확인하면 [PortfolioStatus.COMPLETE]가 된다 (ADR-0044).
  */
 @Entity
 @Table(name = "portfolio")

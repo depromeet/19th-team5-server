@@ -46,7 +46,7 @@ flowchart LR
 | 서비스 | 이미지·빌드 | 역할 | 준비 확인 |
 | --- | --- | --- | --- |
 | `postgres` | `postgres:17-alpine` | `core` 데이터베이스 (`postgres-data` 볼륨 유지) | `pg_isready -U core -d core` |
-| `seaweedfs` | `chrislusf/seaweedfs:4.57` | 포트폴리오 PDF를 두는 로컬 S3. 서명 검증이 켜져 있다 (`seaweedfs-data` 볼륨 유지, [ADR-0044](../adr/0044-infra-use-seaweedfs-for-local-s3.md)) | `GET http://localhost:9333/cluster/status` (컨테이너 안) |
+| `seaweedfs` | `chrislusf/seaweedfs:4.57` | 포트폴리오 PDF를 두는 로컬 S3. 서명 검증이 켜져 있다 (`seaweedfs-data` 볼륨 유지, [ADR-0045](../adr/0045-infra-use-seaweedfs-for-local-s3.md)) | `GET http://localhost:9333/cluster/status` (컨테이너 안) |
 | `core` | `services/core/Dockerfile` (`eclipse-temurin:21-jdk` → `21-jre-alpine`, 비루트 `app`) | 핵심 REST API, JWKS, gRPC 서버(`:9090`, `GetInterview`). Docker 빌드 컨텍스트는 저장소 루트다(`proto/`를 읽는다) | `GET http://localhost:8080/actuator/health` |
 | `realtime` | `services/realtime/Dockerfile` (`golang:1.27` → `gcr.io/distroless/static-debian12:nonroot`) | 면접방 WebSocket, 공간·진행, Pion WebRTC SFU | `core` healthy 후 기동, 외부에서는 `GET /ws`의 HTTP `401` 응답으로 준비 확인 |
 
@@ -71,7 +71,7 @@ flowchart LR
 ### 컨테이너 내부 주소와 외부 주소 분리
 
 - `realtime`이 `core`를 호출하는 주소(`-jwks_url http://core:8080/.well-known/jwks.json`, `-core_grpc_addr core:9090`)는 Compose 내부 DNS를 쓴다.
-- 포트폴리오 업로드·열람 URL은 브라우저가 연다. 그래서 `core`가 URL을 서명하는 공개 주소(`PORTFOLIO_STORAGE_PUBLIC_ENDPOINT`, 기본 `http://localhost:8333`)와 `core`가 S3를 직접 부르는 내부 주소(`PORTFOLIO_STORAGE_ENDPOINT`, `http://seaweedfs:8333`)를 나눈다. 서명에 호스트가 들어가므로 둘을 섞으면 403이다 ([ADR-0043](../adr/0043-resume-upload-portfolio-with-presigned-put.md)).
+- 포트폴리오 업로드·열람 URL은 브라우저가 연다. 그래서 `core`가 URL을 서명하는 공개 주소(`PORTFOLIO_STORAGE_PUBLIC_ENDPOINT`, 기본 `http://localhost:8333`)와 `core`가 S3를 직접 부르는 내부 주소(`PORTFOLIO_STORAGE_ENDPOINT`, `http://seaweedfs:8333`)를 나눈다. 서명에 호스트가 들어가므로 둘을 섞으면 403이다 ([ADR-0044](../adr/0044-resume-upload-portfolio-with-presigned-put.md)).
 - JWT의 `iss`(`AUTH_JWT_ISSUER`, `-ticket_issuer`)와 `aud`(`AUTH_JWT_WS_TICKET_AUDIENCE`, `-ticket_audience`)는 클라이언트가 인식하는 외부 주소로 맞춘다.
 - 컨테이너 내부의 `realtime`은 자신의 사설 브리지 IP(예: `172.18.x.x`)만 보므로, `-voice_public_ip`로 외부 도달 가능 IPv4를 주입한다. `internal/voice/media/pion`은 Pion의 `SetICEAddressRewriteRules`(`ICECandidateTypeHost`, `ICEAddressRewriteReplace`)로 UDP·TCP host 후보 IP를 지정한 IPv4로 치환해 사설 IP가 SDP에 남지 않게 한다.
 

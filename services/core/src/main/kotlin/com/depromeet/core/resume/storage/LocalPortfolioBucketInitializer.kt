@@ -13,7 +13,7 @@ import software.amazon.awssdk.services.s3.model.CORSRule
 import software.amazon.awssdk.services.s3.model.S3Exception
 
 /**
- * 로컬 S3(SeaweedFS)에 포트폴리오 버킷과 CORS를 만든다 (ADR-0044). `local` 프로필에서만 뜬다.
+ * 로컬 S3(SeaweedFS)에 포트폴리오 버킷과 CORS를 만든다 (ADR-0045). `local` 프로필에서만 뜬다.
  * 이미 있으면 그대로 두고 CORS만 설정값으로 다시 맞춘다. 로컬 S3가 꺼져 있어도 core는 뜬다(포트폴리오 API만 실패한다).
  * 끄려면 `portfolio.storage.init-bucket=false`. 운영 버킷은 인프라에서 만든다.
  */

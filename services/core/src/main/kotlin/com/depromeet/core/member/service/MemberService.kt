@@ -198,7 +198,7 @@ class MemberService(
 
     /**
      * 개수를 세고 쓰는 서류 쓰기(포트폴리오 시작)가 맨 앞에 부른다. 회원 행을 FOR UPDATE로 잠그고 탈퇴했는지 본다.
-     * FOR SHARE로는 동시에 시작한 두 요청이 같은 개수를 읽고 상한을 넘기므로, 같은 회원의 시작끼리 줄을 세운다 (ADR-0043).
+     * FOR SHARE로는 동시에 시작한 두 요청이 같은 개수를 읽고 상한을 넘기므로, 같은 회원의 시작끼리 줄을 세운다 (ADR-0044).
      */
     fun lockForCountedDocumentWrite(id: Long) {
         memberRepository.findByIdForUpdate(id)?.takeIf { it.status != MemberStatus.WITHDRAWN }

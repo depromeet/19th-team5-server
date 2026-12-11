@@ -6,7 +6,7 @@ import org.testcontainers.utility.MountableFile
 import java.nio.file.Path
 
 /**
- * 로컬 S3와 같은 SeaweedFS 컨테이너 (compose와 같은 이미지·identity 파일, ADR-0044).
+ * 로컬 S3와 같은 SeaweedFS 컨테이너 (compose와 같은 이미지·identity 파일, ADR-0045).
  * 액세스 키는 [ACCESS_KEY], 시크릿은 [SECRET_KEY]다.
  */
 class SeaweedFsContainer : GenericContainer<SeaweedFsContainer>(DockerImageName.parse("chrislusf/seaweedfs:4.57")) {

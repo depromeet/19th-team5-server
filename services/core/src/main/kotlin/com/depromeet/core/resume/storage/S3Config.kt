@@ -14,7 +14,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.net.URI
 
 /**
- * S3 클라이언트와 presigner. 두 빈은 주소가 다르다 (ADR-0043).
+ * S3 클라이언트와 presigner. 두 빈은 주소가 다르다 (ADR-0044).
  * - [S3Client]: core가 S3를 직접 부르는 내부 주소 (`endpoint`)
  * - [S3Presigner]: 브라우저가 열 URL에 들어가는 공개 주소 (`publicEndpoint`, 없으면 `endpoint`)
  */

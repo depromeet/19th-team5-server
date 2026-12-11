@@ -30,7 +30,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 
 /**
- * 시작 → 브라우저 업로드 → 완료까지를 실제 SeaweedFS로 확인한다 (ADR-0043). 설계: docs/design/resume.md 「테스트」.
+ * 시작 → 브라우저 업로드 → 완료까지를 실제 SeaweedFS로 확인한다 (ADR-0044). 설계: docs/design/resume.md 「테스트」.
  * 잠금 경합은 PortfolioServiceLockTest가 본다.
  */
 @Import(TestcontainersConfiguration::class)

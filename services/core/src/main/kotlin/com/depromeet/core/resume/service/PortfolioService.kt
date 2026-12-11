@@ -25,7 +25,7 @@ data class PortfolioStart(
 )
 
 /**
- * 포트폴리오 시작·완료·목록·읽기 링크·삭제 (docs/design/resume.md 「포트폴리오」, ADR-0043).
+ * 포트폴리오 시작·완료·목록·읽기 링크·삭제 (docs/design/resume.md 「포트폴리오」, ADR-0044).
  *
  * - 저장소(S3) 호출은 어느 경우에도 DB 트랜잭션과 잠금 밖에서 한다
  * - 시작은 개수를 세고 쓰므로 회원 행을 FOR UPDATE로 잠근다. 완료·삭제는 FOR SHARE다 (ADR-0035)

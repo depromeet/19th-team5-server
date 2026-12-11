@@ -10,7 +10,7 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 import java.net.URI
 import java.time.Duration
 
-/** S3 클라이언트는 내부 주소, presigner는 공개 주소를 쓴다 (ADR-0043). 운영은 endpoint를 비워 실제 S3를 쓴다 */
+/** S3 클라이언트는 내부 주소, presigner는 공개 주소를 쓴다 (ADR-0044). 운영은 endpoint를 비워 실제 S3를 쓴다 */
 class S3ConfigTest {
     private val runner =
         ApplicationContextRunner()

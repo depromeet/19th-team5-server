@@ -1,4 +1,4 @@
--- 포트폴리오 PDF 메타데이터 (docs/design/resume.md 「포트폴리오」, ADR-0043)
+-- 포트폴리오 PDF 메타데이터 (docs/design/resume.md 「포트폴리오」, ADR-0044)
 
 -- 파일은 S3에 있고 여기에는 메타데이터만 둔다. 시작하면 PENDING 행이 생기고 완료를 확인하면 COMPLETE가 된다
 -- 탈퇴하면 탈퇴 트랜잭션이 직접 지운다. 회원 행은 남으므로 ON DELETE CASCADE로 지울 수 없다 (ADR-0024, ADR-0035)
