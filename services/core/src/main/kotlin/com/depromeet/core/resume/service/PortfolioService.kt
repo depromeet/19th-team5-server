@@ -87,13 +87,20 @@ class PortfolioService(
         if (pending.isExpiredPending(clock.instant())) throw BusinessException(ErrorCode.NOT_FOUND)
 
         val uploadKey = PortfolioPolicy.uploadKey(pending.objectKey)
-        val stored = storage.inspect(uploadKey) ?: throw BusinessException(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
+        val stored =
+            storage.inspect(uploadKey)
+                ?: return completedByAnotherRequest(memberId, portfolioId) ?: throw BusinessException(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
         if (stored.sizeBytes != pending.sizeBytes || !stored.looksLikePdf) {
+            // 그 사이 다른 요청이 완료했다면 완료된 행과 객체는 그대로 둔다. 아직 PENDING일 때만 지운다
+            val deleted =
+                checkNotNull(
+                    transaction.execute {
+                        memberService.lockForDocumentWrite(memberId)
+                        portfolioRepository.deletePendingByIdAndMemberId(portfolioId, memberId)
+                    },
+                )
+            if (deleted == 0) return completedByAnotherRequest(memberId, portfolioId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
             log.info("포트폴리오 {} 검증 실패: 선언 크기와 다르거나 PDF가 아니어서 지웁니다", portfolioId)
-            transaction.executeWithoutResult {
-                memberService.lockForDocumentWrite(memberId)
-                portfolioRepository.deleteByIdAndMemberId(portfolioId, memberId)
-            }
             storage.deleteQuietly(keysOf(pending.objectKey))
             throw BusinessException(ErrorCode.INVALID_FILE_TYPE)
         }
@@ -101,7 +108,7 @@ class PortfolioService(
         // 검증한 그 버전을 업로드 URL로 쓸 수 없는 키로 복사한다. 이후 같은 URL로 다시 올려도 읽는 객체는 바뀌지 않는다.
         // 검증과 복사 사이에 바뀌었으면 복사하지 않고, 클라이언트가 다시 완료를 부르게 한다
         if (!storage.copyIfUnchanged(uploadKey, pending.objectKey, stored.etag)) {
-            throw BusinessException(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
+            return completedByAnotherRequest(memberId, portfolioId) ?: throw BusinessException(ErrorCode.PORTFOLIO_UPLOAD_INCOMPLETE)
         }
 
         val completed =
@@ -116,6 +123,12 @@ class PortfolioService(
         storage.deleteQuietly(listOf(uploadKey))
         return completed
     }
+
+    /** 겹친 완료 요청이 먼저 끝냈으면 그 결과. 같은 요청을 다시 보내도 같은 200이어야 한다 */
+    private fun completedByAnotherRequest(
+        memberId: Long,
+        portfolioId: Long,
+    ): Portfolio? = portfolioRepository.findByIdAndMemberId(portfolioId, memberId)?.takeIf { it.isComplete }
 
     /** 완료된 것만, 나중에 올린 것 먼저 */
     fun list(memberId: Long): List<Portfolio> {

@@ -219,6 +219,43 @@ class PortfolioServiceTest {
         assertThat(storage.objects).doesNotContainKey(started.portfolio.objectKey)
     }
 
+    /** 이 요청이 객체를 보는 순간, 겹친 다른 요청이 완료를 끝낸 것처럼 만든다 */
+    private fun anotherRequestCompletes(
+        started: PortfolioStart,
+        afterwards: (uploadKey: String, finalKey: String) -> Unit,
+    ) {
+        val uploadKey = PortfolioPolicy.uploadKey(started.portfolio.objectKey)
+        storage.onCall = {
+            storage.onCall = null
+            storage.put(started.portfolio.objectKey, pdf(1000))
+            jdbc.update("UPDATE portfolio SET status = 'COMPLETE', completed_at = now() WHERE id = ?", started.portfolio.id)
+            afterwards(uploadKey, started.portfolio.objectKey)
+        }
+    }
+
+    @Test
+    fun `겹친 완료 요청이 먼저 끝나 업로드 키가 없어졌어도 완료된 결과를 돌려준다`() {
+        val started = service.start(memberId, "a.pdf", 1000)
+        anotherRequestCompletes(started) { upload, _ -> storage.objects.remove(upload) }
+
+        assertThat(service.complete(memberId, started.portfolio.id!!).status).isEqualTo(PortfolioStatus.COMPLETE)
+    }
+
+    @Test
+    fun `겹친 완료 요청이 먼저 끝난 뒤 가짜 파일이 올라와도 완료된 행과 객체를 지우지 않는다`() {
+        val started = service.start(memberId, "a.pdf", 1000)
+        val uploadKey = PortfolioPolicy.uploadKey(started.portfolio.objectKey)
+        storage.put(uploadKey, pdf(1000))
+        // 이 요청이 검사하는 순간에는 이미 다른 요청이 완료했고, 같은 URL로 가짜 파일이 다시 올라와 있다
+        anotherRequestCompletes(started) { upload, _ -> storage.put(upload, "<html>".toByteArray() + ByteArray(994)) }
+
+        assertThat(service.complete(memberId, started.portfolio.id!!).status).isEqualTo(PortfolioStatus.COMPLETE)
+        assertThat(rows()).isOne()
+        assertThat(storage.objects).containsKey(started.portfolio.objectKey)
+        assertThat(storage.deleted).doesNotContain(started.portfolio.objectKey)
+        assertThat(service.list(memberId)).hasSize(1)
+    }
+
     @Test
     fun `크기가 선언과 다르면 객체와 행을 지우고 400`() {
         val started = service.start(memberId, "a.pdf", 1000)

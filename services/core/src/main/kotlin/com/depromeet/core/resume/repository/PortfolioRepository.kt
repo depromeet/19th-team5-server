@@ -46,6 +46,14 @@ interface PortfolioRepository : JpaRepository<Portfolio, Long> {
         memberId: Long,
     ): Int
 
+    /** 검증 실패 정리. 그 사이 다른 요청이 완료했다면 지우지 않고 0을 돌려준다 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from Portfolio p where p.id = :id and p.memberId = :memberId and p.status = 'PENDING'")
+    fun deletePendingByIdAndMemberId(
+        id: Long,
+        memberId: Long,
+    ): Int
+
     /** 탈퇴 트랜잭션에서 부른다 (ADR-0024, ADR-0035) */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from Portfolio p where p.memberId = :memberId")
