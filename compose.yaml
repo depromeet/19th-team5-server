@@ -73,8 +73,8 @@ services:
       - "${REALTIME_AUDIENCE:-ws://localhost:8081}"
       - "-core_grpc_addr"
       - "core:9090"
-      - "-demo_interview_id"
-      - "${REALTIME_DEMO_INTERVIEW_ID:-}"
+      - "-demo_interview_ids"
+      - "${REALTIME_DEMO_INTERVIEW_IDS:-}"
     ports:
       - "${BIND_HOST:-127.0.0.1}:8081:8081"
       - "${BIND_HOST:-127.0.0.1}:50000:50000/udp"

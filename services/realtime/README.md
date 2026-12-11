@@ -136,7 +136,7 @@ go run ./cmd/realtime-dev \
 - `-jwks_url`: core JWKS 주소
 - `-ticket_issuer`, `-ticket_audience`: 티켓의 `iss`와, `aud`에 들어 있어야 할 자기 값
 - `-core_grpc_addr`: core gRPC 주소
-- `-demo_interview_id`: 시연방으로 쓸 면접방 ID (선택). 이 방은 시작 시각과 관계없이 면접관이 대기실에서 면접을 시작한다. 시연 절차는 [DEPLOY.md](../../DEPLOY.md) "시연방"
+- `-demo_interview_ids`: 시연방으로 쓸 면접방 ID 목록, 쉼표로 구분 (선택). 이 방들은 시작 시각과 관계없이 면접관이 대기실에서 면접을 시작한다. 시연 절차는 [DEPLOY.md](../../DEPLOY.md) "시연방"
 - 환경 변수 `REALTIME_CORE_TOKEN`: core gRPC 공유 토큰 (`ps`에 보이지 않게 플래그로 받지 않는다)
 
 로컬 core(`./gradlew bootRun`, 8080)와 붙이는 예. core gRPC 서버는 아직 없어 주소는 정해지지 않았다:
