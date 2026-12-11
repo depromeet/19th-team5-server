@@ -2,7 +2,7 @@
 
 팀원과 FE가 함께 쓰는 공용 개발 서버를 세우고, 새 버전을 배포하고, 시연방을 운영하는 절차다. 구성과 그렇게 한 이유는 [인프라 설계](docs/design/infra.md) "공용 개발 서버"와 [ADR-0043](docs/adr/0043-infra-dev-server-compose-behind-caddy.md)에 있다.
 
-서버 주소, 도메인, SSH 키, 토큰, 시연방 ID는 이 레포에 적지 않고 팀 비공개 공간에 둔다. 아래에서는 `<서버IP>`, `<도메인>`, `<시연방 ID>`로 쓴다. 도메인은 `<서버IP>.nip.io`다.
+서버 주소, 도메인, SSH 키, 토큰, 비밀번호는 이 레포에 적지 않고 팀 비공개 공간에 둔다. 아래에서는 `<서버IP>`, `<도메인>`, `<시험 계정 비밀번호>`로 쓴다. 시연방 ID는 방 목록에 나오는 값이라 감추지 않지만, 서버마다 달라 `<시연방 ID>`로 쓴다. 도메인은 `<서버IP>.nip.io`다.
 
 ## 1. Lightsail 인스턴스
 
@@ -57,6 +57,7 @@ CORE_ISSUER=https://<도메인>
 REALTIME_AUDIENCE=wss://<도메인>
 REALTIME_ORIGINS=http://localhost:*,http://127.0.0.1:*,https://<FE 도메인>
 REALTIME_CORE_TOKEN=<openssl rand -hex 32로 만든 값>
+DEV_SEED_PASSWORD=<시험 계정 비밀번호>   # 공개된 기본값 1234 대신 쓴다
 REALTIME_DEMO_INTERVIEW_IDS=<시연방 ID>,<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 쉼표로 이어 넣는다
 ```
 
@@ -105,7 +106,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/ws     # 401 (티�
 
 ```bash
 cd services/realtime
-export E2E_CORE_URL=https://<도메인> E2E_REALTIME_URL=wss://<도메인> E2E_DEMO_INTERVIEW_ID=<시연방 ID 하나>
+export E2E_CORE_URL=https://<도메인> E2E_REALTIME_URL=wss://<도메인> E2E_DEMO_INTERVIEW_ID=<시연방 ID 하나> E2E_SEED_PASSWORD=<시험 계정 비밀번호>
 go test -tags=e2e -count=1 -v ./test/e2e/protocol
 cd test/e2e/browser && E2E_APP_ORIGIN=https://<FE 도메인> npm run test:stack
 ```
@@ -168,10 +169,11 @@ cd ~/19th-team5-server && docker compose up -d --wait
 
 예약 시각을 기다리지 않고 면접관이 대기실에서 바로 면접을 시작하고, 같은 방으로 몇 번이든 다시 시연하는 방법이다([#102](https://github.com/depromeet/19th-team5-server/issues/102)). 면접 진행 규칙은 [면접 진행 설계](docs/design/interview.md) "시연방"에 있다.
 
-로컬 Compose와 공용 개발 서버에서 절차가 같다. 아래 명령은 `API`를 먼저 정해 두고 쓴다.
+로컬 Compose와 공용 개발 서버에서 절차가 같다. 아래 명령은 `API`와 시험 계정 비밀번호 `PW`를 먼저 정해 두고 쓴다.
 
 ```bash
 API=http://localhost:8080   # 공용 서버면 https://<도메인>
+PW=1234                     # 공용 서버면 <시험 계정 비밀번호>
 ```
 
 공용 서버에는 시연방을 상시로 두고 FE 시연과 E2E가 같이 쓰므로, 이미 있으면 2·4단계를 넘어간다. 방을 더 두려면 2단계로 만들고 4단계의 목록에 더한다.
@@ -199,7 +201,7 @@ docker compose up -d --build --wait
 
 ```bash
 ADMIN=$(curl -s $API/api/v1/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"admin1@moing.test","password":"1234"}' | jq -r .accessToken)
+  -d "{\"email\":\"admin1@moing.test\",\"password\":\"$PW\"}" | jq -r .accessToken)
 
 curl -s $API/api/v1/admin/interview-rooms -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -d '{
   "title": "시연 인성면접",
@@ -221,7 +223,7 @@ curl -s $API/api/v1/admin/interview-rooms -H "Authorization: Bearer $ADMIN" -H '
 ROOM_ID=<시연방 ID>
 reserve() {
   TOKEN=$(curl -s $API/api/v1/auth/login -H 'Content-Type: application/json' \
-    -d "{\"email\":\"$1\",\"password\":\"1234\"}" | jq -r .accessToken)
+    -d "{\"email\":\"$1\",\"password\":\"$PW\"}" | jq -r .accessToken)
   curl -s $API/api/v1/reservations -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
     -d "{\"roomId\":$ROOM_ID,\"role\":\"$2\"}" | jq -c '{id, role, code}'
 }
