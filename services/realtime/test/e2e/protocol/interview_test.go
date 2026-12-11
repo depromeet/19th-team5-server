@@ -27,7 +27,6 @@ import (
 const (
 	interviewerEmail = "user2@moing.test"
 	intervieweeEmail = "user1@moing.test"
-	seedPassword     = "1234"
 )
 
 // TestDemoInterviewWithVoice runs a whole interview in the demo room: both
@@ -48,12 +47,14 @@ func TestDemoInterviewWithVoice(t *testing.T) {
 	ctx := t.Context()
 	coreURL := strings.TrimRight(envOrDefault("E2E_CORE_URL", "http://localhost:8080"), "/")
 	realtimeURL := strings.TrimRight(envOrDefault("E2E_REALTIME_URL", "ws://localhost:8081"), "/")
+	// The seed accounts' password, 1234 in core's local profile.
+	password := envOrDefault("E2E_SEED_PASSWORD", "1234")
 	waitRealtimeReady(ctx, t, realtimeURL)
 
 	// realtime reads the participant list once, when the first participant
 	// joins, so both reserve before either joins.
-	interviewerToken := loginAndReserve(ctx, t, coreURL, roomID, interviewerEmail, "INTERVIEWER")
-	intervieweeToken := loginAndReserve(ctx, t, coreURL, roomID, intervieweeEmail, "INTERVIEWEE")
+	interviewerToken := loginAndReserve(ctx, t, coreURL, roomID, interviewerEmail, password, "INTERVIEWER")
+	intervieweeToken := loginAndReserve(ctx, t, coreURL, roomID, intervieweeEmail, password, "INTERVIEWEE")
 	interviewer := joinRoom(ctx, t, coreURL, realtimeURL, interviewID, interviewerEmail, interviewerToken)
 	interviewee := joinRoom(ctx, t, coreURL, realtimeURL, interviewID, intervieweeEmail, intervieweeToken)
 
@@ -114,14 +115,14 @@ type stackClient struct {
 	heard map[string]chan struct{}
 }
 
-// loginAndReserve logs in as email, makes sure it has a reservation of role in
-// roomID and returns the access token.
-func loginAndReserve(ctx context.Context, t *testing.T, coreURL string, roomID int64, email, role string) string {
+// loginAndReserve logs in as email with password, makes sure it has a
+// reservation of role in roomID and returns the access token.
+func loginAndReserve(ctx context.Context, t *testing.T, coreURL string, roomID int64, email, password, role string) string {
 	t.Helper()
 	var tokens struct {
 		AccessToken string `json:"accessToken"`
 	}
-	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/login", "", map[string]string{"email": email, "password": seedPassword}, &tokens)
+	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/login", "", map[string]string{"email": email, "password": password}, &tokens)
 	reserve(ctx, t, coreURL, tokens.AccessToken, roomID, role)
 	return tokens.AccessToken
 }

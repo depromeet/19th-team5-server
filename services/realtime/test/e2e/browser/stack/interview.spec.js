@@ -5,8 +5,9 @@ const coreURL = (process.env.E2E_CORE_URL ?? "http://localhost:8080").replace(/\
 const realtimeURL = (process.env.E2E_REALTIME_URL ?? "ws://localhost:8081").replace(/\/$/, "");
 const interviewId = process.env.E2E_DEMO_INTERVIEW_ID ?? "";
 
-// Seed accounts of core's local profile (docs/design/dev-seed.md).
-const seedPassword = "1234";
+// Seed accounts of core's local profile (docs/design/dev-seed.md). Their
+// password is E2E_SEED_PASSWORD, or 1234 as in core's local profile.
+const seedPassword = process.env.E2E_SEED_PASSWORD ?? "1234";
 const interviewerEmail = "user2@moing.test";
 const intervieweeEmail = "user1@moing.test";
 
