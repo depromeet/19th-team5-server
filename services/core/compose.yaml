@@ -1,4 +1,4 @@
-# 로컬 개발용 PostgreSQL. ./gradlew bootRun 하면 Spring Boot가 자동으로 띄운다.
+# 로컬 개발용 PostgreSQL과 S3(SeaweedFS). ./gradlew bootRun 하면 Spring Boot가 자동으로 띄운다.
 services:
   postgres:
     image: postgres:17-alpine
@@ -9,3 +9,20 @@ services:
     ports:
       # 내 컴퓨터(127.0.0.1)에서만 접속 가능. 호스트 포트는 비워 두면 Docker가 빈 포트를 고르고 Spring Boot가 찾아 연결한다
       - "127.0.0.1::5432"
+
+  # 포트폴리오 PDF를 두는 로컬 S3 (ADR-0045). postgres처럼 볼륨이 없어 bootRun을 끄면 데이터가 사라진다
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data"]
+    volumes:
+      # 서명 검증용 개발 identity. 비우면 검증이 꺼질 수 있다 (docker/seaweedfs/README.md)
+      - ../../docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    ports:
+      # presigned URL의 주소가 브라우저와 서버에서 같아야 하므로 호스트 포트를 고정한다. 루트 compose.yaml과 함께 띄우면 충돌한다
+      - "127.0.0.1:8333:8333"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9333/cluster/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s

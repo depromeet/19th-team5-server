@@ -1,4 +1,4 @@
-# 로컬 통합 백엔드 스택 (postgres + core + realtime).
+# 로컬 통합 백엔드 스택 (postgres + seaweedfs + core + realtime).
 # 기본은 127.0.0.1에 바인딩하며, LAN 시연 시 BIND_HOST, REALTIME_PUBLIC_IP,
 # CORE_ISSUER, REALTIME_AUDIENCE 환경 변수로 외부 주소를 주입한다.
 services:
@@ -18,6 +18,23 @@ services:
       timeout: 3s
       retries: 10
 
+  # 포트폴리오 PDF를 두는 로컬 S3 (ADR-0045). 브라우저가 presigned URL로 직접 올리고 받으므로 호스트에 연다
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data"]
+    volumes:
+      # 서명 검증용 개발 identity. 비우면 검증이 꺼질 수 있다 (docker/seaweedfs/README.md)
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+      - seaweedfs-data:/data
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:8333:8333"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9333/cluster/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
   core:
     build:
       # gRPC 계약(proto/)을 읽으므로 컨텍스트가 저장소 루트다
@@ -25,6 +42,8 @@ services:
       dockerfile: services/core/Dockerfile
     depends_on:
       postgres:
+        condition: service_healthy
+      seaweedfs:
         condition: service_healthy
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/core
@@ -35,6 +54,10 @@ services:
       AUTH_JWT_WS_TICKET_AUDIENCE: ${REALTIME_AUDIENCE:-ws://localhost:8081}
       # realtime이 gRPC 호출에 실어 보내는 공유 토큰. realtime의 REALTIME_CORE_TOKEN과 같은 값이어야 한다
       AUTH_GRPC_TOKENS: ${REALTIME_CORE_TOKEN:-local-dev-token}
+      # 포트폴리오 S3 (ADR-0044). core는 내부 주소로 부르고, 브라우저가 열 URL은 공개 주소로 서명한다.
+      # LAN 시연이면 S3_PUBLIC_ENDPOINT를 http://<백엔드IP>:8333으로 준다. 나머지 값(버킷, 더미 키)은 application.yml의 local 블록이다
+      PORTFOLIO_STORAGE_ENDPOINT: http://seaweedfs:8333
+      PORTFOLIO_STORAGE_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
       # 시험 계정 비밀번호(dev.seed.password). 비우면 시험 데이터를 넣지 않으므로 기본값을 둔다
       DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-1234}
     ports:
@@ -84,3 +107,4 @@ services:
 
 volumes:
   postgres-data:
+  seaweedfs-data:

@@ -7,12 +7,14 @@
 - `auth`: 인증
 - `member`: 회원
 - `reservation`: 예약
+- `resume`: 서류 (경험·경력, 자기소개서, 포트폴리오). 포트폴리오 PDF는 S3에 두고 `resume/storage`가 다룬다
 - `global`: 공통 (에러 응답, 보안 설정)
 
 ## 기술
 
 - Kotlin 2.4 (JVM 21), Spring Boot 4.2, Gradle (Kotlin DSL)
 - PostgreSQL 17, Flyway (`src/main/resources/db/migration`)
+- 파일 저장: S3. 로컬은 SeaweedFS (`docker/seaweedfs`, ADR-0045)
 - 테스트: JUnit 5, Testcontainers
 
 ## 실행 방법
@@ -23,7 +25,9 @@
 ./gradlew bootRun
 ```
 
-- `compose.yaml`의 PostgreSQL을 Spring Boot가 자동으로 띄우고 연결한다
+- `compose.yaml`의 PostgreSQL과 SeaweedFS(로컬 S3, `127.0.0.1:8333`)를 Spring Boot가 자동으로 띄우고 연결한다. `local`이면 `portfolio` 버킷과 CORS도 만든다
+- 8333 포트는 고정이라 루트 `compose.yaml`의 `seaweedfs`와 동시에 띄우면 충돌한다. 자세한 구성은 `docs/design/infra.md`
+- 운영은 `PORTFOLIO_STORAGE_*` 설정과 버킷·권한·CORS가 따로 필요하다 (`docs/design/resume.md` 「S3 설정」)
 - 헬스 체크: `GET /actuator/health`
 - 프로필을 정하지 않으면 `local`로 켜진다. `local`은 켜질 때마다 메모리에서 임시 서명 키를 만들므로, 재시작하면 이전 액세스 토큰은 모두 무효가 된다
 - 공개키 목록: `GET /.well-known/jwks.json`

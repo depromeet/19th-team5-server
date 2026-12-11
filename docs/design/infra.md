@@ -10,7 +10,7 @@
 
 **목표**
 
-- 팀원 누구나 JDK나 Go를 설치하지 않고 `docker compose up` 한 번으로 `postgres`, `core`, `realtime` 전체 백엔드 스택을 같은 환경에서 띄운다.
+- 팀원 누구나 JDK나 Go를 설치하지 않고 `docker compose up` 한 번으로 `postgres`, `seaweedfs`(로컬 S3), `core`, `realtime` 전체 백엔드 스택을 같은 환경에서 띄운다.
 - 단일 머신 로컬 개발(`127.0.0.1`)과 같은 와이파이 LAN·임시 VM 다중 노트북 시연(`0.0.0.0` + 외부 IP)을 같은 `compose.yaml`과 환경 변수만으로 전환한다.
 - 같은 `compose.yaml`을 클라우드 VM 한 대에 띄워, FE 배포본(HTTPS)과 팀원이 함께 쓰는 공용 개발 서버를 둔다.
 - 실행 중인 전체 스택을 블랙박스로 검증하는 E2E 테스트 구조를 제공한다.
@@ -19,7 +19,7 @@
 
 - 운영 서버, 비밀키 저장소(Secrets Manager) 구성, 공용 개발 서버의 자동 배포·백업·재부팅 복구.
 - CI 환경에서의 Docker Compose 자동 실행.
-- `services/core/compose.yaml` 대체(Spring Boot `./gradlew bootRun` 자동 PostgreSQL 기동 용도로 유지한다).
+- `services/core/compose.yaml` 대체(Spring Boot `./gradlew bootRun` 자동 PostgreSQL·SeaweedFS 기동 용도로 유지한다).
 
 ## 컨테이너 구성
 
@@ -30,12 +30,15 @@ flowchart LR
         core["core (:8080, gRPC :9090)"]
         rt["realtime (:8081, UDP/TCP :50000)"]
         pg["postgres (:5432)"]
+        s3["seaweedfs (:8333, S3)"]
     end
 
     client -- "HTTP :8080" --> core
     client -- "WebSocket :8081" --> rt
     client -- "WebRTC UDP/TCP :50000" --> rt
     core -- "JDBC postgres:5432" --> pg
+    core -- "S3 seaweedfs:8333 (HeadObject, 삭제)" --> s3
+    client -- "HTTP :8333 (포트폴리오 PDF 직접 업로드·열람)" --> s3
     rt -- "JWKS http://core:8080" --> core
     rt -- "gRPC core:9090" --> core
 ```
@@ -43,12 +46,13 @@ flowchart LR
 | 서비스 | 이미지·빌드 | 역할 | 준비 확인 |
 | --- | --- | --- | --- |
 | `postgres` | `postgres:17-alpine` | `core` 데이터베이스 (`postgres-data` 볼륨 유지) | `pg_isready -U core -d core` |
+| `seaweedfs` | `chrislusf/seaweedfs:4.57` | 포트폴리오 PDF를 두는 로컬 S3. 서명 검증이 켜져 있다 (`seaweedfs-data` 볼륨 유지, [ADR-0045](../adr/0045-infra-use-seaweedfs-for-local-s3.md)) | `GET http://localhost:9333/cluster/status` (컨테이너 안) |
 | `core` | `services/core/Dockerfile` (`eclipse-temurin:21-jdk` → `21-jre-alpine`, 비루트 `app`) | 핵심 REST API, JWKS, gRPC 서버(`:9090`, `GetInterview`). Docker 빌드 컨텍스트는 저장소 루트다(`proto/`를 읽는다) | `GET http://localhost:8080/actuator/health` |
 | `realtime` | `services/realtime/Dockerfile` (`golang:1.27` → `gcr.io/distroless/static-debian12:nonroot`) | 면접방 WebSocket, 공간·진행, Pion WebRTC SFU | `core` healthy 후 기동, 외부에서는 `GET /ws`의 HTTP `401` 응답으로 준비 확인 |
 
 ### 기동 순서와 `core` 재시작 제약
 
-- 기동 순서: `postgres` (`service_healthy`) → `core` (`service_healthy`) → `realtime` (기동 직후 `http://core:8080/.well-known/jwks.json` 조회).
+- 기동 순서: `postgres`, `seaweedfs` (`service_healthy`) → `core` (`service_healthy`) → `realtime` (기동 직후 `http://core:8080/.well-known/jwks.json` 조회).
 - `core`의 `local` 프로필은 기동할 때마다 고정 `kid`(`local-key1`)로 새 임시 RSA 서명 키를 생성한다. `core`만 재시작되면 `realtime`의 JWKS 캐시(최대 5분)와 서명 키가 어긋나 티켓 검증이 `401`로 거절된다.
 - 이를 막기 위해 `compose.yaml`의 `realtime.depends_on.core`에 `restart: true`를 설정해 `core`가 재시작되면 `realtime`도 함께 재시작한다.
 
@@ -59,6 +63,7 @@ flowchart LR
 | 서비스 | 호스트 바인딩 | 컨테이너 포트 | 용도 |
 | --- | --- | --- | --- |
 | `postgres` | `127.0.0.1:5432` | `5432/tcp` | 로컬 DB 접속 전용(외부 노출 금지) |
+| `seaweedfs` | `${BIND_HOST:-127.0.0.1}:8333` | `8333/tcp` | 로컬 S3. 브라우저가 presigned URL로 PDF를 직접 올리고 연다 |
 | `core` | `${BIND_HOST:-127.0.0.1}:8080` | `8080/tcp` | 핵심 REST API 및 JWKS |
 | `realtime` | `${BIND_HOST:-127.0.0.1}:8081` | `8081/tcp` | WebSocket 시그널링 (`/ws`) |
 | `realtime` | `${BIND_HOST:-127.0.0.1}:50000` | `50000/udp`, `50000/tcp` | WebRTC 음성 미디어 (UDP mux, ICE-TCP mux) |
@@ -66,6 +71,7 @@ flowchart LR
 ### 컨테이너 내부 주소와 외부 주소 분리
 
 - `realtime`이 `core`를 호출하는 주소(`-jwks_url http://core:8080/.well-known/jwks.json`, `-core_grpc_addr core:9090`)는 Compose 내부 DNS를 쓴다.
+- 포트폴리오 업로드·열람 URL은 브라우저가 연다. 그래서 `core`가 URL을 서명하는 공개 주소(`PORTFOLIO_STORAGE_PUBLIC_ENDPOINT`, 기본 `http://localhost:8333`)와 `core`가 S3를 직접 부르는 내부 주소(`PORTFOLIO_STORAGE_ENDPOINT`, `http://seaweedfs:8333`)를 나눈다. 서명에 호스트가 들어가므로 둘을 섞으면 403이다 ([ADR-0044](../adr/0044-resume-upload-portfolio-with-presigned-put.md)).
 - JWT의 `iss`(`AUTH_JWT_ISSUER`, `-ticket_issuer`)와 `aud`(`AUTH_JWT_WS_TICKET_AUDIENCE`, `-ticket_audience`)는 클라이언트가 인식하는 외부 주소로 맞춘다.
 - 컨테이너 내부의 `realtime`은 자신의 사설 브리지 IP(예: `172.18.x.x`)만 보므로, `-voice_public_ip`로 외부 도달 가능 IPv4를 주입한다. `internal/voice/media/pion`은 Pion의 `SetICEAddressRewriteRules`(`ICECandidateTypeHost`, `ICEAddressRewriteReplace`)로 UDP·TCP host 후보 IP를 지정한 IPv4로 치환해 사설 IP가 SDP에 남지 않게 한다.
 
@@ -78,6 +84,7 @@ flowchart LR
 | `CORE_ISSUER` | `http://localhost:8080` | `core`, `realtime` | JWT `iss` 및 액세스 토큰 `aud` |
 | `REALTIME_AUDIENCE` | `ws://localhost:8081` | `core`, `realtime` | WebSocket 티켓 `aud` |
 | `REALTIME_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | `realtime` (`-origins`) | 허용 WebSocket Origin 패턴 목록 |
+| `S3_PUBLIC_ENDPOINT` | `http://localhost:8333` | `core` (`PORTFOLIO_STORAGE_PUBLIC_ENDPOINT`) | 브라우저가 열 포트폴리오 URL의 주소. LAN 시연이면 `http://<백엔드IP>:8333` |
 | `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다 |
 | `DEV_SEED_PASSWORD` | `1234` | `core` (`dev.seed.password`) | [시험 계정](dev-seed.md) 비밀번호 |
 | `REALTIME_DEMO_INTERVIEW_IDS` | (비어 있음) | `realtime` (`-demo_interview_ids`) | 시연방으로 쓸 면접방 ID 목록(쉼표로 구분). 절차는 [`DEPLOY.md`](../../DEPLOY.md) "시연방" |
@@ -88,15 +95,15 @@ flowchart LR
 
 한 서비스만 IDE나 호스트에서 직접 실행하고 나머지를 Compose로 띄울 수 있다.
 
-- **`core` 개발 (`./gradlew bootRun`)**: 기존 `services/core/compose.yaml`을 그대로 쓰거나, 루트 `compose.yaml`에서 `postgres`만 띄워 연결한다.
+- **`core` 개발 (`./gradlew bootRun`)**: 기존 `services/core/compose.yaml`을 그대로 쓰거나(`postgres`와 `seaweedfs`를 함께 띄운다. 포트는 `127.0.0.1:8333`으로 고정이라 루트 compose의 `seaweedfs`와 동시에 띄우면 충돌한다), 루트 `compose.yaml`에서 `postgres`와 `seaweedfs`만 띄워 연결한다.
 - **`realtime` 개발 (`go run ./cmd/realtime`)**: 루트 `compose.yaml`에서 `postgres`와 `core`만 띄우고, 호스트에서 `cmd/realtime`을 실행한다.
 
 ### 다중 노트북 시연 (같은 와이파이 LAN 또는 임시 VM)
 
 1. 각 테스트 노트북에서 프론트엔드를 자기 `http://localhost:3000`으로 실행한다(브라우저 마이크 권한의 Secure Context를 확보하고, `https://` 배포본의 Mixed Content 차단을 피한다).
 2. 프론트엔드 dev 서버에서 `/api` 경로를 `http://<백엔드IP>:8080`으로 프록시한다. `core`의 리프레시 쿠키(`HttpOnly; Secure; SameSite=Strict`)는 `localhost`가 아닌 평문 HTTP나 교차 출처 요청에서 저장·전송되지 않으므로, 동일 출처 프록시를 거쳐야 재발급과 로그아웃이 동작한다.
-3. 백엔드 호스트(맥북 또는 임시 VM)에서 `BIND_HOST=0.0.0.0`, `REALTIME_PUBLIC_IP=<백엔드IP>`, `CORE_ISSUER=http://<백엔드IP>:8080`, `REALTIME_AUDIENCE=ws://<백엔드IP>:8081`을 지정해 `docker compose up -d --build --wait`로 띄운다.
-4. 호스트 방화벽·보안 그룹에서 `8080/tcp`, `8081/tcp`, `50000/udp`, `50000/tcp` 인바운드를 허용한다(`5432`는 `127.0.0.1` 고정). 와이파이 AP 격리(Client Isolation)로 기기 간 통신이 막히면 임시 VM으로 전환한다.
+3. 백엔드 호스트(맥북 또는 임시 VM)에서 `BIND_HOST=0.0.0.0`, `REALTIME_PUBLIC_IP=<백엔드IP>`, `CORE_ISSUER=http://<백엔드IP>:8080`, `REALTIME_AUDIENCE=ws://<백엔드IP>:8081`, `S3_PUBLIC_ENDPOINT=http://<백엔드IP>:8333`을 지정해 `docker compose up -d --build --wait`로 띄운다.
+4. 호스트 방화벽·보안 그룹에서 `8080/tcp`, `8081/tcp`, `8333/tcp`, `50000/udp`, `50000/tcp` 인바운드를 허용한다(`5432`는 `127.0.0.1` 고정). 와이파이 AP 격리(Client Isolation)로 기기 간 통신이 막히면 임시 VM으로 전환한다.
 
 ## 백엔드 전체 스택 E2E 구조
 
