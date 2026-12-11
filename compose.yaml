@@ -35,6 +35,8 @@ services:
       AUTH_JWT_WS_TICKET_AUDIENCE: ${REALTIME_AUDIENCE:-ws://localhost:8081}
       # realtime이 gRPC 호출에 실어 보내는 공유 토큰. realtime의 REALTIME_CORE_TOKEN과 같은 값이어야 한다
       AUTH_GRPC_TOKENS: ${REALTIME_CORE_TOKEN:-local-dev-token}
+      # 시험 계정 비밀번호(dev.seed.password). 비우면 시험 데이터를 넣지 않으므로 기본값을 둔다
+      DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-1234}
     ports:
       - "${BIND_HOST:-127.0.0.1}:8080:8080"
     healthcheck:
