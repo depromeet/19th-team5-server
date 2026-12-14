@@ -77,6 +77,12 @@ COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 
 
 `COMPOSE_FILE`은 [`compose.server.yaml`](compose.server.yaml)을 겹쳐 SeaweedFS를 꺼 두고 core가 그것을 기다리지 않게 한다. 이 줄이 없으면 쓰지 않는 SeaweedFS 컨테이너가 서버 메모리를 차지하고, `BIND_HOST=0.0.0.0`이라 8333 포트도 열린다. `required: false`가 Compose 2.20 이상을 요구하므로 서버에서 `docker compose version`으로 확인한다. 이후 모든 `docker compose` 명령은 이 줄을 `.env`에서 읽어 같은 구성으로 동작한다.
 
+이미 SeaweedFS 컨테이너를 띄운 적이 있는 환경이라면 `.env`를 바꾼 뒤 `up` 전에 한 번 멈춘다. 프로필이 꺼진 서비스의 기존 컨테이너는 `up`이 멈추지 않아 메모리와 8333 포트가 그대로 남는다. 처음 배포하는 서버에는 필요 없다.
+
+```bash
+docker compose --profile local-s3 stop seaweedfs
+```
+
 `.env`는 서버에서 직접 편집하고 `chmod 600 .env`로 권한을 줄인다. 키는 레포, Notion, 채팅에 적지 않는다.
 
 키를 교체할 때는 IAM 사용자가 액세스 키를 두 개까지 가질 수 있는 점을 쓴다. 새 키를 만들어 `.env`에 넣고 `docker compose up -d --wait`로 core를 다시 만든 뒤, 업로드가 되는 것을 확인하고 옛 키를 비활성화한다. 문제가 없으면 옛 키를 삭제한다. 유출이 의심되면 확인보다 비활성화를 먼저 한다.
