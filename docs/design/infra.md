@@ -120,6 +120,7 @@ flowchart LR
 | --- | --- | --- |
 | `services/realtime/test/e2e/protocol/` | Go 클라이언트(HTTP, `coder/websocket`, Pion)가 프로토콜을 직접 주고받는다 | `go test -tags=e2e ./test/e2e/protocol` |
 | `services/realtime/test/e2e/browser/stack/` | Chrome(Playwright)이 가짜 마이크로 FE처럼 주고받는다 | `test/e2e/browser`에서 `npm run test:stack` |
+| `services/core/src/test/kotlin/com/depromeet/core/e2e/` | JDK `HttpClient`가 core와 S3를 직접 부른다(포트폴리오 업로드) | `services/core`에서 `E2E_CORE_URL=... ./gradlew cleanTest test --tests '*PortfolioE2eTest'`. 변수가 없으면 건너뛴다 |
 
 `test/e2e/browser/tests/`의 기존 Playwright 시나리오는 이 구조가 아니라 `cmd/realtime-dev`(가짜 core)를 상대로 음성 세부 동작을 검증한다.
 
@@ -131,7 +132,8 @@ flowchart LR
 | `E2E_REALTIME_URL` | `ws://localhost:8081` | realtime 주소 |
 | `E2E_DEMO_INTERVIEW_ID` | (비어 있음) | realtime의 `-demo_interview_ids`에 든 시연방 ID 하나. 비어 있으면 면접 시나리오를 건너뛴다 |
 | `E2E_SEED_PASSWORD` | `1234` | 시험 계정 비밀번호. `DEV_SEED_PASSWORD`와 같은 값이어야 한다 |
-| `E2E_APP_ORIGIN` | `http://localhost:3000` | 브라우저 테스트의 페이지 출처. realtime의 `REALTIME_ORIGINS`에 들어 있어야 한다 |
+| `E2E_APP_ORIGIN` | `http://localhost:3000` | 브라우저 테스트의 페이지 출처. realtime의 `REALTIME_ORIGINS`에 들어 있어야 한다. 포트폴리오 E2E에서는 설정했을 때만 S3 응답의 CORS 헤더를 확인한다(기본값 없음) |
+| `E2E_EXPECT_UPLOAD_HOST` | (확인 안 함) | 포트폴리오 E2E 전용. 업로드 URL의 호스트가 이 값과 같은지 확인해 서버가 실제 S3를 쓰는지 본다 |
 
 **시나리오**
 
