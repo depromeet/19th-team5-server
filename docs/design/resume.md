@@ -207,7 +207,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
    이미 COMPLETE면 그대로 200 (다시 눌러도 같은 결과)
 2. 트랜잭션 밖: portfolio-uploads/ 키의 HeadObject(ETag 포함), 앞 5바이트 읽기
    - 객체 없음: 409 PORTFOLIO_UPLOAD_INCOMPLETE (PENDING 그대로 둔다. 같은 URL로 다시 올릴 수 있다)
-   - 크기가 선언과 다름 또는 %PDF- 아님: 객체와 행을 지우고 400 INVALID_FILE_TYPE
+   - 크기가 선언과 다름 또는 %PDF- 아님: 행이 아직 `PENDING`이면 객체와 행을 지우고 400 INVALID_FILE_TYPE. 그 사이 다른 요청이 이미 완료했다면 완료된 행과 객체는 그대로 두고 완료 결과를 돌려준다(행은 `PENDING`일 때만 조건부로 지운다)
    - 통과하면 검증한 ETag와 같을 때만 portfolios/ 키로 복사한다. 그 사이 바뀌었으면 복사하지 않고 409 PORTFOLIO_UPLOAD_INCOMPLETE(다시 완료를 부르면 다시 검사한다)
 3. 트랜잭션: 회원 행 FOR SHARE → UPDATE portfolio SET status = 'COMPLETE', completed_at = now()
    WHERE id = :id AND member_id = 7 AND status = 'PENDING'

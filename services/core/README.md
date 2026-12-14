@@ -26,6 +26,7 @@
 ```
 
 - `compose.yaml`의 PostgreSQL과 SeaweedFS(로컬 S3, `127.0.0.1:8333`)를 Spring Boot가 자동으로 띄우고 연결한다. `local`이면 `portfolio` 버킷과 CORS도 만든다
+- `bootRun`을 끄면 컨테이너를 멈추기만 하고 지우지 않는다. 다시 켜면 올려 둔 PDF가 그대로 남는다. 처음부터 다시 하려면 `docker compose -f services/core/compose.yaml down`으로 컨테이너를 지운다(SeaweedFS는 볼륨이 없어 PDF도 함께 사라진다)
 - 8333 포트는 고정이라 루트 `compose.yaml`의 `seaweedfs`와 동시에 띄우면 충돌한다. 자세한 구성은 `docs/design/infra.md`
 - 운영은 `PORTFOLIO_STORAGE_*` 설정과 버킷·권한·CORS가 따로 필요하다 (`docs/design/resume.md` 「S3 설정」)
 - 헬스 체크: `GET /actuator/health`
