@@ -61,6 +61,32 @@ DEV_SEED_PASSWORD=<시험 계정 비밀번호>   # 공개된 기본값 1234 대�
 REALTIME_DEMO_INTERVIEW_IDS=<시연방 ID>,<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 쉼표로 이어 넣는다
 ```
 
+포트폴리오 PDF를 실제 S3에 두려면 아래 항목을 더한다. 설정하지 않으면 컨테이너 안의 SeaweedFS(로컬 S3)를 쓴다.
+
+```bash
+S3_ENDPOINT=                 # 빈 값으로 정의한다. 지우면 SeaweedFS 주소가 기본값으로 쓰인다
+S3_PUBLIC_ENDPOINT=          # 위와 같다
+S3_BUCKET=moing-portfolio-dev
+S3_REGION=ap-southeast-2
+S3_PATH_STYLE=false
+S3_ACCESS_KEY=<IAM 사용자 moing-dev-portfolio-s3의 액세스 키 ID>
+S3_SECRET_KEY=<위 키의 시크릿>
+S3_INIT_BUCKET=false         # true면 core가 시작할 때 버킷 CORS를 local 설정값으로 덮어쓴다
+COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 S3(SeaweedFS) 컨테이너를 띄우지 않는다
+```
+
+`COMPOSE_FILE`은 [`compose.server.yaml`](compose.server.yaml)을 겹쳐 SeaweedFS를 꺼 두고 core가 그것을 기다리지 않게 한다. 이 줄이 없으면 쓰지 않는 SeaweedFS 컨테이너가 서버 메모리를 차지하고, `BIND_HOST=0.0.0.0`이라 8333 포트도 열린다. `required: false`가 Compose 2.20 이상을 요구하므로 서버에서 `docker compose version`으로 확인한다. 이후 모든 `docker compose` 명령은 이 줄을 `.env`에서 읽어 같은 구성으로 동작한다.
+
+이미 SeaweedFS 컨테이너를 띄운 적이 있는 환경이라면 `.env`를 바꾼 뒤 `up` 전에 한 번 멈춘다. 프로필이 꺼진 서비스의 기존 컨테이너는 `up`이 멈추지 않아 메모리와 8333 포트가 그대로 남는다. 처음 배포하는 서버에는 필요 없다.
+
+```bash
+docker compose --profile local-s3 stop seaweedfs
+```
+
+`.env`는 서버에서 직접 편집하고 `chmod 600 .env`로 권한을 줄인다. 키는 레포, Notion, 채팅에 적지 않는다.
+
+키를 교체할 때는 IAM 사용자가 액세스 키를 두 개까지 가질 수 있는 점을 쓴다. 새 키를 만들어 `.env`에 넣고 `docker compose up -d --wait`로 core를 다시 만든 뒤, 업로드가 되는 것을 확인하고 옛 키를 비활성화한다. 문제가 없으면 옛 키를 삭제한다. 유출이 의심되면 확인보다 비활성화를 먼저 한다.
+
 ## 5. 띄우기
 
 ```bash

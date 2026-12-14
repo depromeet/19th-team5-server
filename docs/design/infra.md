@@ -84,7 +84,14 @@ flowchart LR
 | `CORE_ISSUER` | `http://localhost:8080` | `core`, `realtime` | JWT `iss` 및 액세스 토큰 `aud` |
 | `REALTIME_AUDIENCE` | `ws://localhost:8081` | `core`, `realtime` | WebSocket 티켓 `aud` |
 | `REALTIME_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | `realtime` (`-origins`) | 허용 WebSocket Origin 패턴 목록 |
-| `S3_PUBLIC_ENDPOINT` | `http://localhost:8333` | `core` (`PORTFOLIO_STORAGE_PUBLIC_ENDPOINT`) | 브라우저가 열 포트폴리오 URL의 주소. LAN 시연이면 `http://<백엔드IP>:8333` |
+| `S3_PUBLIC_ENDPOINT` | `http://localhost:8333` | `core` (`PORTFOLIO_STORAGE_PUBLIC_ENDPOINT`) | 브라우저가 열 포트폴리오 URL의 주소. LAN 시연이면 `http://<백엔드IP>:8333`. 실제 S3면 **빈 값**으로 정의한다(정의하지 않으면 기본값이 쓰인다) |
+| `S3_ENDPOINT` | `http://seaweedfs:8333` | `core` (`PORTFOLIO_STORAGE_ENDPOINT`) | `core`가 S3를 직접 부르는 주소. 실제 S3면 **빈 값**으로 정의한다 |
+| `S3_BUCKET` | `portfolio` | `core` (`PORTFOLIO_STORAGE_BUCKET`) | 버킷 이름 |
+| `S3_REGION` | `us-east-1` | `core` (`PORTFOLIO_STORAGE_REGION`) | 버킷 리전. 서명에 들어가므로 실제 버킷과 같아야 한다 |
+| `S3_PATH_STYLE` | `true` | `core` (`PORTFOLIO_STORAGE_PATH_STYLE`) | `host/bucket` 형태 접근. SeaweedFS는 `true`, 실제 S3는 `false` |
+| `S3_ACCESS_KEY` | 로컬 더미 키 | `core` (`PORTFOLIO_STORAGE_ACCESS_KEY`) | S3 액세스 키 ID. 실제 키는 서버 `.env`에만 둔다 |
+| `S3_SECRET_KEY` | 로컬 더미 키 | `core` (`PORTFOLIO_STORAGE_SECRET_KEY`) | S3 시크릿 키. 레포, 문서, 채팅에 적지 않는다 |
+| `S3_INIT_BUCKET` | `true` | `core` (`PORTFOLIO_STORAGE_INIT_BUCKET`) | 시작할 때 버킷과 CORS를 만든다(local 프로필). 실제 S3는 `false` |
 | `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다 |
 | `DEV_SEED_PASSWORD` | `1234` | `core` (`dev.seed.password`) | [시험 계정](dev-seed.md) 비밀번호 |
 | `REALTIME_DEMO_INTERVIEW_IDS` | (비어 있음) | `realtime` (`-demo_interview_ids`) | 시연방으로 쓸 면접방 ID 목록(쉼표로 구분). 절차는 [`DEPLOY.md`](../../DEPLOY.md) "시연방" |
