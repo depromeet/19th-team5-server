@@ -85,13 +85,13 @@ class PortfolioE2eTest {
             // 읽기 링크로 내려받아 올린 내용과 같은지 본다
             val file = api("GET", "/api/v1/members/me/portfolios/$portfolioId/file", token)
             assertEquals(200, file.statusCode(), "읽기 링크: ${file.body().take(300)}")
-            val download =
+            val readRequest =
                 HttpRequest
                     .newBuilder(URI.create(json.readTree(file.body()).path("url").asString()))
                     .timeout(Duration.ofSeconds(30))
                     .GET()
                     .build()
-                    .let { http.send(it, BodyHandlers.ofByteArray()) }
+            val download = http.send(readRequest, BodyHandlers.ofByteArray())
             assertEquals(200, download.statusCode(), "내려받기")
             assertContentEquals(pdf, download.body(), "내려받은 내용이 올린 것과 다르다")
 
@@ -99,6 +99,12 @@ class PortfolioE2eTest {
             val delete = api("DELETE", "/api/v1/members/me/portfolios/$portfolioId", token)
             assertEquals(204, delete.statusCode(), "삭제")
             portfolioId = null
+
+            // 서버는 DB 행을 먼저 지우고 S3 삭제 오류는 경고로만 남겨 204를 준다.
+            // IAM 키에 DeleteObject가 없어도 204이므로, 방금 쓴 읽기 링크가 더는 열리지 않는지 직접 본다.
+            // 없는 객체는 ListBucket이 있어야 404이고, 없으면 403이다 (DEPLOY.md의 서버용 IAM 키 점검)
+            val afterDelete = http.send(readRequest, BodyHandlers.ofString())
+            assertEquals(404, afterDelete.statusCode(), "삭제 뒤에도 S3에 객체가 남아 있다. 서버용 IAM 키의 DeleteObject 권한을 확인한다")
         } finally {
             // 중간에 실패해도 시험 파일을 남기지 않는다
             portfolioId?.let { runCatching { api("DELETE", "/api/v1/members/me/portfolios/$it", token) } }

@@ -140,7 +140,7 @@ cd test/e2e/browser && E2E_APP_ORIGIN=https://<FE 도메인> npm run test:stack
 **포트폴리오 업로드**(core의 Kotlin E2E)는 서버의 `.env`, 실제 S3의 서명, 버킷 CORS, IAM 키 권한을 한 번에 확인한다. 시험 PDF를 올리고 내려받은 뒤 지운다. `E2E_EXPECT_UPLOAD_HOST`는 업로드 URL이 실제 S3를 가리키는지, `E2E_APP_ORIGIN`은 버킷 CORS가 이 FE 도메인을 허용하는지 본다.
 
 ```bash
-cd services/core
+cd "$(git rev-parse --show-toplevel)/services/core"
 E2E_CORE_URL=https://<도메인> E2E_SEED_PASSWORD=<시험 계정 비밀번호> \
 E2E_EXPECT_UPLOAD_HOST=<버킷>.s3.<리전>.amazonaws.com E2E_APP_ORIGIN=https://<FE 도메인> \
   ./gradlew cleanTest test --tests 'com.depromeet.core.e2e.PortfolioE2eTest'
