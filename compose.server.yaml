@@ -1,0 +1,14 @@
+# 공용 개발 서버용 덮어쓰기 파일. 서버는 실제 S3를 쓰므로 로컬 S3(SeaweedFS)를 띄우지 않는다.
+# 서버 .env에 COMPOSE_FILE=compose.yaml:compose.server.yaml 을 두면 적용된다 (DEPLOY.md "S3").
+# 로컬 개발에는 쓰지 않는다. COMPOSE_FILE이 없으면 이 파일은 읽히지 않는다.
+# required: false는 Compose 2.20 이상이 필요하다.
+services:
+  seaweedfs:
+    # 프로필을 켜지 않으면 뜨지 않는다. 필요하면 docker compose --profile local-s3 up
+    profiles: ["local-s3"]
+  core:
+    depends_on:
+      seaweedfs:
+        # 각 파일이 따로 검증되어 condition도 적어야 한다. seaweedfs가 없어도 core는 기다리지 않는다
+        condition: service_healthy
+        required: false

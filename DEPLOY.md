@@ -72,7 +72,10 @@ S3_PATH_STYLE=false
 S3_ACCESS_KEY=<IAM 사용자 moing-dev-portfolio-s3의 액세스 키 ID>
 S3_SECRET_KEY=<위 키의 시크릿>
 S3_INIT_BUCKET=false         # true면 core가 시작할 때 버킷 CORS를 local 설정값으로 덮어쓴다
+COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 S3(SeaweedFS) 컨테이너를 띄우지 않는다
 ```
+
+`COMPOSE_FILE`은 [`compose.server.yaml`](compose.server.yaml)을 겹쳐 SeaweedFS를 꺼 두고 core가 그것을 기다리지 않게 한다. 이 줄이 없으면 쓰지 않는 SeaweedFS 컨테이너가 서버 메모리를 차지하고, `BIND_HOST=0.0.0.0`이라 8333 포트도 열린다. `required: false`가 Compose 2.20 이상을 요구하므로 서버에서 `docker compose version`으로 확인한다. 이후 모든 `docker compose` 명령은 이 줄을 `.env`에서 읽어 같은 구성으로 동작한다.
 
 `.env`는 서버에서 직접 편집하고 `chmod 600 .env`로 권한을 줄인다. 키는 레포, Notion, 채팅에 적지 않는다.
 
