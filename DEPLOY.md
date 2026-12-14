@@ -137,6 +137,23 @@ go test -tags=e2e -count=1 -v ./test/e2e/protocol
 cd test/e2e/browser && E2E_APP_ORIGIN=https://<FE 도메인> npm run test:stack
 ```
 
+**포트폴리오 업로드**(core의 Kotlin E2E)는 서버의 `.env`, 실제 S3의 서명, 버킷 CORS, IAM 키 권한을 한 번에 확인한다. 시험 PDF를 올리고 내려받은 뒤 지운다. `E2E_EXPECT_UPLOAD_HOST`는 업로드 URL이 실제 S3를 가리키는지, `E2E_APP_ORIGIN`은 버킷 CORS가 이 FE 도메인을 허용하는지 본다.
+
+```bash
+cd "$(git rev-parse --show-toplevel)/services/core"
+E2E_CORE_URL=https://<도메인> E2E_SEED_PASSWORD=<시험 계정 비밀번호> \
+E2E_EXPECT_UPLOAD_HOST=<버킷>.s3.<리전>.amazonaws.com E2E_APP_ORIGIN=https://<FE 도메인> \
+  ./gradlew cleanTest test --tests 'com.depromeet.core.e2e.PortfolioE2eTest'
+```
+
+비밀번호를 명령줄에 쓰면 셸 기록에 남으니, `read -s`로 변수에 받아 `export`하는 편이 낫다. `E2E_CORE_URL`이 없으면 이 테스트는 건너뛴다. 환경 변수는 Gradle의 입력이 아니라서 `cleanTest` 없이 같은 코드를 다시 돌리면 이전 결과(건너뜀 포함)를 재사용한다.
+
+버킷을 만들거나 바꾼 뒤에는 위 테스트에 더해 아래를 확인한다. 로그인 없이 되는 확인이다.
+
+- CORS: 허용할 origin으로 `curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS <버킷 주소>/portfolio-uploads/x.pdf -H 'Origin: <origin>' -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: content-type'`가 `200`, 허용하지 않는 origin은 `403`
+- Lifecycle: `portfolio-uploads/` 아래 객체를 HEAD했을 때 `Expiration` 헤더에 규칙 ID가 있고, `portfolios/` 아래에는 없다
+- 서버용 IAM 키: 객체 올리기·읽기·삭제와 없는 키의 HEAD(404, 403이면 `ListBucket` 누락)는 되고, 버킷 생성·CORS 변경·IAM 조회는 `AccessDenied`
+
 인증 시나리오는 `e2e-*@example.com` 회원을 가입시킨다. 서버에서 지운다.
 
 ```bash
