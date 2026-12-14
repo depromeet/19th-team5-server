@@ -57,7 +57,9 @@ CORE_ISSUER=https://<도메인>
 REALTIME_AUDIENCE=wss://<도메인>
 REALTIME_ORIGINS=http://localhost:*,http://127.0.0.1:*,https://<FE 도메인>
 REALTIME_CORE_TOKEN=<openssl rand -hex 32로 만든 값>
+SPRING_PROFILES_ACTIVE=dev   # core가 dev 프로필로 뜬다. Swagger UI, 시험 계정, 임시 서명 키가 켜지고 로컬 S3 버킷 초기화는 꺼진다
 DEV_SEED_PASSWORD=<시험 계정 비밀번호>   # 공개된 기본값 1234 대신 쓴다
+DB_PASSWORD=<openssl rand -hex 24로 만든 값>   # 공개된 기본값 core 대신 쓴다. 이미 떠 있는 서버는 아래 "DB 비밀번호 바꾸기"의 순서를 지킨다
 REALTIME_DEMO_INTERVIEW_IDS=<시연방 ID>,<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 쉼표로 이어 넣는다
 ```
 
@@ -71,7 +73,6 @@ S3_REGION=ap-southeast-2
 S3_PATH_STYLE=false
 S3_ACCESS_KEY=<IAM 사용자 moing-dev-portfolio-s3의 액세스 키 ID>
 S3_SECRET_KEY=<위 키의 시크릿>
-S3_INIT_BUCKET=false         # true면 core가 시작할 때 버킷 CORS를 local 설정값으로 덮어쓴다
 COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 S3(SeaweedFS) 컨테이너를 띄우지 않는다
 ```
 
@@ -83,9 +84,29 @@ COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 
 docker compose --profile local-s3 stop seaweedfs
 ```
 
+`dev` 프로필에서는 core가 버킷이나 CORS를 만들거나 덮어쓰지 않으므로 `S3_INIT_BUCKET`은 적지 않는다(`local` 프로필 전용 값이다). `DEV_SEED_PASSWORD`는 반드시 적는다. 없으면 공개된 기본값 `1234`가 쓰인다.
+
 `.env`는 서버에서 직접 편집하고 `chmod 600 .env`로 권한을 줄인다. 키는 레포, Notion, 채팅에 적지 않는다.
 
 키를 교체할 때는 IAM 사용자가 액세스 키를 두 개까지 가질 수 있는 점을 쓴다. 새 키를 만들어 `.env`에 넣고 `docker compose up -d --wait`로 core를 다시 만든 뒤, 업로드가 되는 것을 확인하고 옛 키를 비활성화한다. 문제가 없으면 옛 키를 삭제한다. 유출이 의심되면 확인보다 비활성화를 먼저 한다.
+
+### DB 비밀번호 바꾸기
+
+Postgres는 `POSTGRES_PASSWORD`를 데이터 볼륨을 **처음 만들 때만** 적용한다. 이미 떠 있는 서버에서 `.env`만 바꿔 다시 띄우면 DB 안의 비밀번호는 그대로인데 core는 새 값으로 접속해 기동에 실패한다. 그래서 DB의 비밀번호를 먼저 바꾸고 `.env`를 바꾼다. 서버에서 실행한다. 값은 화면에 출력하지 않는다.
+
+```bash
+cd ~/19th-team5-server
+cp .env .env.bak && chmod 600 .env.bak
+NEW=$(openssl rand -hex 24)
+docker compose exec -T postgres psql -U core -d core -c "ALTER ROLE core PASSWORD '$NEW'"
+printf 'DB_PASSWORD=%s\n' "$NEW" >> .env
+unset NEW
+docker compose up -d --wait
+```
+
+`.env`의 `DB_PASSWORD` 줄이 이미 있으면 새로 덧붙이지 말고 그 줄을 바꾼다. `postgres` 컨테이너의 환경이 바뀌므로 `up`이 postgres와 core를 다시 만든다(데이터 볼륨은 그대로). 끝나면 `/actuator/health`가 `UP`이고 로그인이 되는지 본다.
+
+되돌리려면 `ALTER ROLE core PASSWORD 'core'`를 실행하고 `.env.bak`을 `.env`로 복사한 뒤 `docker compose up -d --wait`를 한다. 값을 나중에 알아야 하면(DB에 직접 접속할 때) 서버의 `.env`에서 읽는다. 키처럼 레포, Notion, 채팅에 적지 않는다.
 
 ## 5. 띄우기
 
@@ -126,6 +147,7 @@ Caddy가 설정을 다시 읽으면 열린 WebSocket이 모두 끊긴다. 시연
 ```bash
 curl -s https://<도메인>/actuator/health                        # {"status":"UP",...}
 curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/ws     # 401 (티켓 없음)
+curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/swagger-ui/index.html   # 200 (API 문서, dev 프로필)
 ```
 
 전체 스택 E2E(인증, 시연방 면접, 음성)를 서버에 대고 돌린다. 음성이 붙은 경로(`udp <서버IP>:50000` 등)가 로그에 남는다.
