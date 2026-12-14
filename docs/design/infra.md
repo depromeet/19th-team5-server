@@ -53,7 +53,7 @@ flowchart LR
 ### 기동 순서와 `core` 재시작 제약
 
 - 기동 순서: `postgres`, `seaweedfs` (`service_healthy`) → `core` (`service_healthy`) → `realtime` (기동 직후 `http://core:8080/.well-known/jwks.json` 조회).
-- `core`의 `local` 프로필은 기동할 때마다 고정 `kid`(`local-key1`)로 새 임시 RSA 서명 키를 생성한다. `core`만 재시작되면 `realtime`의 JWKS 캐시(최대 5분)와 서명 키가 어긋나 티켓 검증이 `401`로 거절된다.
+- `core`의 `local`·`dev` 프로필은 기동할 때마다 고정 `kid`(`local-key1`)로 새 임시 RSA 서명 키를 생성한다. `core`만 재시작되면 `realtime`의 JWKS 캐시(최대 5분)와 서명 키가 어긋나 티켓 검증이 `401`로 거절된다.
 - 이를 막기 위해 `compose.yaml`의 `realtime.depends_on.core`에 `restart: true`를 설정해 `core`가 재시작되면 `realtime`도 함께 재시작한다.
 
 ## 네트워크와 포트
@@ -91,7 +91,7 @@ flowchart LR
 | `S3_PATH_STYLE` | `true` | `core` (`PORTFOLIO_STORAGE_PATH_STYLE`) | `host/bucket` 형태 접근. SeaweedFS는 `true`, 실제 S3는 `false` |
 | `S3_ACCESS_KEY` | 로컬 더미 키 | `core` (`PORTFOLIO_STORAGE_ACCESS_KEY`) | S3 액세스 키 ID. 실제 키는 서버 `.env`에만 둔다 |
 | `S3_SECRET_KEY` | 로컬 더미 키 | `core` (`PORTFOLIO_STORAGE_SECRET_KEY`) | S3 시크릿 키. 레포, 문서, 채팅에 적지 않는다 |
-| `S3_INIT_BUCKET` | `true` | `core` (`PORTFOLIO_STORAGE_INIT_BUCKET`) | 시작할 때 버킷과 CORS를 만든다(local 프로필). 실제 S3는 `false` |
+| `S3_INIT_BUCKET` | `true` | `core` (`PORTFOLIO_STORAGE_INIT_BUCKET`) | 시작할 때 버킷과 CORS를 만든다(local 프로필만 해당, dev에서는 만들지 않는다). 실제 S3는 `false` |
 | `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다 |
 | `DEV_SEED_PASSWORD` | `1234` | `core` (`dev.seed.password`) | [시험 계정](dev-seed.md) 비밀번호 |
 | `REALTIME_DEMO_INTERVIEW_IDS` | (비어 있음) | `realtime` (`-demo_interview_ids`) | 시연방으로 쓸 면접방 ID 목록(쉼표로 구분). 절차는 [`DEPLOY.md`](../../DEPLOY.md) "시연방" |
@@ -138,7 +138,7 @@ flowchart LR
 - 인증(`protocol`만): 회원가입 → `ws-ticket` → WebSocket `101`, 같은 티켓 재사용과 액세스 토큰 전달은 `401`. 시작할 때 `GET /ws`가 `401`을 줄 때까지 기다려 realtime의 JWKS 로딩을 확인한다(Docker 포트 프록시의 선-accept로 인한 `iat < startTime` 경합 방지).
 - 면접(둘 다): 시험 계정 `user2`(면접관)와 `user1`(면접자)이 시연방을 예약 → 입장(`WAITING`) → 면접관 `interview.advanceStage`(`SEATING`) → 면접자 `interview.sit`(`INTERVIEWING`) → 둘 다 `voice.join`하고 서로의 오디오 수신 → 면접관 조기 종료(`FINISHED`) → `room.leave`.
   - realtime은 첫 입장 때 참가자 목록을 한 번만 받으므로 두 계정 모두 예약한 뒤에 입장한다.
-  - 미리 있던 예약은 그대로 쓰고, 테스트가 만든 예약만 끝날 때 취소한다. 시험 계정이 필요하므로 core가 `local` 프로필이어야 한다.
+  - 미리 있던 예약은 그대로 쓰고, 테스트가 만든 예약만 끝날 때 취소한다. 시험 계정이 필요하므로 core가 `local` 또는 `dev` 프로필이어야 한다.
   - 서로의 음성을 받으면 고른 ICE 경로(UDP 또는 ICE-TCP와 서버 주소)를 로그(Go)와 annotation(Playwright)으로 남긴다. 서버에서 음성이 어느 경로로 붙는지 확인하는 데 쓴다.
   - 브라우저 테스트는 페이지를 `E2E_APP_ORIGIN`에 띄우고 `/api`를 core로 넘긴다(FE 배포의 rewrite와 같은 동일 출처 호출). WebSocket과 WebRTC는 realtime에 직접 붙는다.
 - 공용 개발 서버에는 시연방을 상시로 두고, 그 ID를 realtime의 `REALTIME_DEMO_INTERVIEW_IDS`에 넣는다. E2E는 그중 한 방(`E2E_DEMO_INTERVIEW_ID`)을 쓰고, FE 시연은 목록의 방을 모두 쓸 수 있다. 서버 주소와 비밀번호는 공개 레포에 적지 않는다.
@@ -184,7 +184,7 @@ flowchart LR
 
 ### 알려진 한계
 
-- **core `local` 프로필**: Swagger UI가 열려 있고, 비밀번호가 알려진 시험 계정이 있으며, 서명 키가 재시작마다 바뀌어 로그인이 모두 풀린다. 실사용자 데이터를 넣기 전에 운영 프로필과 서명 키 저장소([ADR-0010](../adr/0010-auth-signing-key-in-secrets-manager.md))로 바꾼다.
+- **core `dev` 프로필**(`SPRING_PROFILES_ACTIVE=dev`): Swagger UI가 열려 있고, 비밀번호가 알려진 시험 계정이 있으며, 서명 키가 재시작마다 바뀌어 로그인이 모두 풀린다. 실사용자 데이터를 넣기 전에 운영 프로필과 서명 키 저장소([ADR-0010](../adr/0010-auth-signing-key-in-secrets-manager.md))로 바꾼다.
 - **재부팅**: `compose.yaml`에 `restart` 정책이 없어 VM이 재부팅되면 컨테이너가 다시 뜨지 않는다. Caddy는 systemd로 뜬다.
 - **단일 VM, 백업 없음**: VM이나 `postgres-data` 볼륨을 잃으면 데이터가 사라진다.
 - **배포 중 끊김**: 새 버전을 띄우면 core와 함께 realtime이 재시작해 진행 중인 방과 음성이 모두 끊긴다. Caddy가 설정을 다시 읽어도(`reload`, 패키지 업그레이드) 열린 WebSocket이 모두 끊긴다(Caddy `reverse_proxy` "Streaming").

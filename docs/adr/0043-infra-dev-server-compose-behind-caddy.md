@@ -43,5 +43,5 @@ FE가 Vercel(`https://`)에 배포되면서, 팀원과 FE가 함께 붙을 공�
   - `BIND_HOST=0.0.0.0`이라 8080·8081이 모든 인터페이스에 바인딩된다. Lightsail 방화벽은 공인 IP로 들어오는 트래픽만 거르고, 같은 계정·리전의 Lightsail 리소스나 피어링된 VPC에서 사설 IP로 오는 트래픽은 거르지 않는다([Lightsail 방화벽](https://lightsail.aws.amazon.com/ls/docs/en_us/articles/understanding-firewall-and-port-mappings-in-amazon-lightsail)). 같은 리전에 다른 리소스를 두지 않는 동안만 막혀 있다.
   - nip.io와 sslip.io는 Public Suffix List에 없어, Let's Encrypt 발급 한도(등록 도메인당 7일 50장)를 그 서비스를 쓰는 모든 사용자와 함께 쓴다.
   - core가 보는 remote address가 모든 요청에서 프록시 주소가 된다. ADR-0011의 IP별 요청 제한을 구현하면 이 서버에서는 모든 사용자가 IP 하나로 묶인다.
-  - core가 `local` 프로필이라 Swagger와 시험 계정이 열려 있고 서명 키가 재시작마다 바뀐다. 운영 서버로 쓰기 전에 바꾼다.
+  - core가 `dev` 프로필이라 Swagger와 시험 계정이 열려 있고 서명 키가 재시작마다 바뀐다. 운영 서버로 쓰기 전에 바꾼다.
   - 서버 주소가 nip.io 도메인에 그대로 드러난다.

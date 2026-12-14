@@ -2,7 +2,7 @@ spring:
   application:
     name: core
   profiles:
-    # 프로필을 정하지 않으면 local. 운영은 SPRING_PROFILES_ACTIVE로 따로 켠다
+    # 프로필을 정하지 않으면 local. 공용 개발 서버는 SPRING_PROFILES_ACTIVE=dev, 운영은 따로 켠다
     default: local
   jpa:
     open-in-view: false
@@ -26,7 +26,7 @@ management:
       exposure:
         include: health
 
-# API 문서(Swagger UI)는 기본으로 끄고 local 프로필에서만 연다
+# API 문서(Swagger UI)는 기본으로 끄고 local과 dev 프로필에서만 연다
 springdoc:
   default-produces-media-type: application/json
   api-docs:
@@ -73,6 +73,20 @@ portfolio:
     secret-key: testtesttest
     cors-allowed-origins: http://localhost:3000
 
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+# 공용 개발 서버. 포트폴리오 S3, 토큰, 시험 계정 비밀번호는 compose가 환경 변수로 넘긴다.
+# local의 값(localhost, 더미 키)이 dev로 새지 않도록 여기에 두지 않는다
 springdoc:
   api-docs:
     enabled: true

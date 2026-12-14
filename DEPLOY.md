@@ -57,6 +57,7 @@ CORE_ISSUER=https://<도메인>
 REALTIME_AUDIENCE=wss://<도메인>
 REALTIME_ORIGINS=http://localhost:*,http://127.0.0.1:*,https://<FE 도메인>
 REALTIME_CORE_TOKEN=<openssl rand -hex 32로 만든 값>
+SPRING_PROFILES_ACTIVE=dev   # core가 dev 프로필로 뜬다. Swagger UI, 시험 계정, 임시 서명 키가 켜지고 로컬 S3 버킷 초기화는 꺼진다
 DEV_SEED_PASSWORD=<시험 계정 비밀번호>   # 공개된 기본값 1234 대신 쓴다
 REALTIME_DEMO_INTERVIEW_IDS=<시연방 ID>,<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 쉼표로 이어 넣는다
 ```
@@ -71,7 +72,6 @@ S3_REGION=ap-southeast-2
 S3_PATH_STYLE=false
 S3_ACCESS_KEY=<IAM 사용자 moing-dev-portfolio-s3의 액세스 키 ID>
 S3_SECRET_KEY=<위 키의 시크릿>
-S3_INIT_BUCKET=false         # true면 core가 시작할 때 버킷 CORS를 local 설정값으로 덮어쓴다
 COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 S3(SeaweedFS) 컨테이너를 띄우지 않는다
 ```
 
@@ -82,6 +82,8 @@ COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 
 ```bash
 docker compose --profile local-s3 stop seaweedfs
 ```
+
+`dev` 프로필에서는 core가 버킷이나 CORS를 만들거나 덮어쓰지 않으므로 `S3_INIT_BUCKET`은 적지 않는다(`local` 프로필 전용 값이다). `DEV_SEED_PASSWORD`는 반드시 적는다. 없으면 공개된 기본값 `1234`가 쓰인다.
 
 `.env`는 서버에서 직접 편집하고 `chmod 600 .env`로 권한을 줄인다. 키는 레포, Notion, 채팅에 적지 않는다.
 
@@ -126,6 +128,7 @@ Caddy가 설정을 다시 읽으면 열린 WebSocket이 모두 끊긴다. 시연
 ```bash
 curl -s https://<도메인>/actuator/health                        # {"status":"UP",...}
 curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/ws     # 401 (티켓 없음)
+curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/swagger-ui/index.html   # 200 (API 문서, dev 프로필)
 ```
 
 전체 스택 E2E(인증, 시연방 면접, 음성)를 서버에 대고 돌린다. 음성이 붙은 경로(`udp <서버IP>:50000` 등)가 로그에 남는다.
