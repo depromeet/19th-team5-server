@@ -7,7 +7,8 @@ services:
     environment:
       POSTGRES_DB: core
       POSTGRES_USER: core
-      POSTGRES_PASSWORD: core
+      # postgres와 core가 같은 변수를 읽어 어긋나지 않는다. 서버는 .env에 새 값을 둔다 (DEPLOY.md)
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-core}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -48,7 +49,7 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/core
       SPRING_DATASOURCE_USERNAME: core
-      SPRING_DATASOURCE_PASSWORD: core
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-core}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
       AUTH_JWT_ISSUER: ${CORE_ISSUER:-http://localhost:8080}
       AUTH_JWT_AUDIENCE: ${CORE_ISSUER:-http://localhost:8080}

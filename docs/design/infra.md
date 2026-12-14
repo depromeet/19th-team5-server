@@ -93,6 +93,7 @@ flowchart LR
 | `S3_SECRET_KEY` | 로컬 더미 키 | `core` (`PORTFOLIO_STORAGE_SECRET_KEY`) | S3 시크릿 키. 레포, 문서, 채팅에 적지 않는다 |
 | `S3_INIT_BUCKET` | `true` | `core` (`PORTFOLIO_STORAGE_INIT_BUCKET`) | 시작할 때 버킷과 CORS를 만든다(local 프로필만 해당, dev에서는 만들지 않는다). 실제 S3는 `false` |
 | `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다 |
+| `DB_PASSWORD` | `core` | `postgres`(`POSTGRES_PASSWORD`), `core`(`SPRING_DATASOURCE_PASSWORD`) | DB 비밀번호. Postgres는 데이터 볼륨을 처음 만들 때만 적용하므로 기존 DB에서 바꾸려면 먼저 `ALTER ROLE core PASSWORD ...`를 실행한다([DEPLOY.md](../../DEPLOY.md)). 공개 레포의 기본값 `core`는 로컬 전용이다 |
 | `DEV_SEED_PASSWORD` | `1234` | `core` (`dev.seed.password`) | [시험 계정](dev-seed.md) 비밀번호 |
 | `REALTIME_DEMO_INTERVIEW_IDS` | (비어 있음) | `realtime` (`-demo_interview_ids`) | 시연방으로 쓸 면접방 ID 목록(쉼표로 구분). 절차는 [`DEPLOY.md`](../../DEPLOY.md) "시연방" |
 
