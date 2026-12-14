@@ -55,9 +55,20 @@ services:
       # realtime이 gRPC 호출에 실어 보내는 공유 토큰. realtime의 REALTIME_CORE_TOKEN과 같은 값이어야 한다
       AUTH_GRPC_TOKENS: ${REALTIME_CORE_TOKEN:-local-dev-token}
       # 포트폴리오 S3 (ADR-0044). core는 내부 주소로 부르고, 브라우저가 열 URL은 공개 주소로 서명한다.
-      # LAN 시연이면 S3_PUBLIC_ENDPOINT를 http://<백엔드IP>:8333으로 준다. 나머지 값(버킷, 더미 키)은 application.yml의 local 블록이다
-      PORTFOLIO_STORAGE_ENDPOINT: http://seaweedfs:8333
-      PORTFOLIO_STORAGE_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:8333}
+      # 기본값은 로컬 SeaweedFS다. LAN 시연이면 S3_PUBLIC_ENDPOINT를 http://<백엔드IP>:8333으로 준다.
+      # 실제 S3를 쓰는 공용 개발 서버는 .env에서 S3_ENDPOINT=, S3_PUBLIC_ENDPOINT=를 "빈 값으로" 두고
+      # 버킷, 리전, 키 등을 채운다 (DEPLOY.md "S3"). 엔드포인트 두 줄만 ':-' 대신 '-'를 써서
+      # "정의 안 됨"(로컬 기본값)과 "빈 값"(실제 S3)을 구분한다. 나머지는 비어 있으면 기본값을 쓴다.
+      PORTFOLIO_STORAGE_ENDPOINT: ${S3_ENDPOINT-http://seaweedfs:8333}
+      PORTFOLIO_STORAGE_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT-http://localhost:8333}
+      PORTFOLIO_STORAGE_BUCKET: ${S3_BUCKET:-portfolio}
+      PORTFOLIO_STORAGE_REGION: ${S3_REGION:-us-east-1}
+      PORTFOLIO_STORAGE_PATH_STYLE: ${S3_PATH_STYLE:-true}
+      # 기본 키는 docker/seaweedfs/s3.json의 로컬 더미 키다. 실제 키는 서버 .env에만 둔다
+      PORTFOLIO_STORAGE_ACCESS_KEY: ${S3_ACCESS_KEY:-test}
+      PORTFOLIO_STORAGE_SECRET_KEY: ${S3_SECRET_KEY:-testtesttest}
+      # 실제 S3에서는 false. 켜 두면 core가 시작할 때 버킷 CORS를 local 설정값으로 덮어쓴다
+      PORTFOLIO_STORAGE_INIT_BUCKET: ${S3_INIT_BUCKET:-true}
       # 시험 계정 비밀번호(dev.seed.password). 비우면 시험 데이터를 넣지 않으므로 기본값을 둔다
       DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-1234}
     ports:

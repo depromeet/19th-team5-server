@@ -61,6 +61,23 @@ DEV_SEED_PASSWORD=<시험 계정 비밀번호>   # 공개된 기본값 1234 대�
 REALTIME_DEMO_INTERVIEW_IDS=<시연방 ID>,<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 쉼표로 이어 넣는다
 ```
 
+포트폴리오 PDF를 실제 S3에 두려면 아래 항목을 더한다. 설정하지 않으면 컨테이너 안의 SeaweedFS(로컬 S3)를 쓴다.
+
+```bash
+S3_ENDPOINT=                 # 빈 값으로 정의한다. 지우면 SeaweedFS 주소가 기본값으로 쓰인다
+S3_PUBLIC_ENDPOINT=          # 위와 같다
+S3_BUCKET=moing-portfolio-dev
+S3_REGION=ap-southeast-2
+S3_PATH_STYLE=false
+S3_ACCESS_KEY=<IAM 사용자 moing-dev-portfolio-s3의 액세스 키 ID>
+S3_SECRET_KEY=<위 키의 시크릿>
+S3_INIT_BUCKET=false         # true면 core가 시작할 때 버킷 CORS를 local 설정값으로 덮어쓴다
+```
+
+`.env`는 서버에서 직접 편집하고 `chmod 600 .env`로 권한을 줄인다. 키는 레포, Notion, 채팅에 적지 않는다.
+
+키를 교체할 때는 IAM 사용자가 액세스 키를 두 개까지 가질 수 있는 점을 쓴다. 새 키를 만들어 `.env`에 넣고 `docker compose up -d --wait`로 core를 다시 만든 뒤, 업로드가 되는 것을 확인하고 옛 키를 비활성화한다. 문제가 없으면 옛 키를 삭제한다. 유출이 의심되면 확인보다 비활성화를 먼저 한다.
+
 ## 5. 띄우기
 
 ```bash
