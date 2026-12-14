@@ -60,6 +60,19 @@ dev:
     # 로컬 시험 계정 비밀번호 (docs/design/dev-seed.md)
     password: "1234"
 
+# 로컬 S3(SeaweedFS). docker/seaweedfs/s3.json의 더미 키와 맞춘다 (ADR-0045)
+portfolio:
+  storage:
+    bucket: portfolio
+    region: us-east-1
+    endpoint: http://localhost:8333
+    # URL 서명에 쓰는 주소. 브라우저가 열 수 있어야 한다. compose에서는 endpoint만 컨테이너 주소(seaweedfs)로 바꾼다
+    public-endpoint: http://localhost:8333
+    path-style: true
+    access-key: test
+    secret-key: testtesttest
+    cors-allowed-origins: http://localhost:3000
+
 springdoc:
   api-docs:
     enabled: true

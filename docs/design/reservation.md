@@ -507,7 +507,7 @@ LIMIT 1;
 
 1. **새 예약 마감**: 시작 1시간 전 정각부터 새 예약·취소 모두 409다. 마감 판단은 `RoomStatus.OPEN` 하나로 모으고 서비스가 그 값을 본다. [권한 설계](authz.md)의 `reservation:create` 행(`<=`)은 이 값에 맞췄다. 정각 불가는 정책이 정하지 않은 세부라 정책 문서에 「개발 임시값」으로 표시한다
 2. **권한 규칙**: `reservation:create`·`reservation:read`·`reservation:cancel`은 라우트에서 `MEMBER` 역할만 본다. 온보딩·이용 제한·방 상태·자리·면접권·남의 예약 여부는 서비스가 명세 순서대로 판단해 각자의 에러 코드를 낸다(개설 요청과 같은 방식). `ReservationCreationFacts`와 `AuthorizationResource.Reservation*`은 쓰지 않으므로 지웠다
-3. **`PROFILE_INCOMPLETE`의 `requiredOneOf`**: 지금은 `["EXPERIENCE"]`만 준다. 자기소개서·포트폴리오 API가 생기면 명세대로 넓힌다
+3. **`PROFILE_INCOMPLETE`의 `requiredOneOf`**: 지금은 `["EXPERIENCE"]`만 준다. 자기소개서·포트폴리오 API가 생기면 명세대로 넓힌다 (2026-12-10: 구현됨. 지금은 `["EXPERIENCE", "COVER_LETTER", "PORTFOLIO"]`, 포트폴리오는 완료된 것만 센다)
 4. **탈퇴 때 예약 취소**: ADR-0038을 그대로 둔다. 바꾸려면 새 ADR이다
 5. **가입 2장은 상수다**: 지급량을 바꾸거나 예약과 무관한 면접권 변경(수동 지급, 이벤트, 만료)이 생기면 ADR-0037을 대체한다
 6. **재가입**: 탈퇴하고 같은 이메일로 다시 가입하면 새 회원이라 면접권 2장을 다시 받는다. 이용 제한 회피를 감수한 ADR-0024와 같은 선에서 감수한다

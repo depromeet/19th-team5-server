@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 
-/** V3·V8 제약을 DB에 직접 넣어 확인한다. 설계: docs/design/resume.md 「테스트 · 스키마」 */
+/** V3·V8·V11 제약을 DB에 직접 넣어 확인한다. 설계: docs/design/resume.md 「테스트 · 스키마」 */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
 class ResumeSchemaTest {
@@ -72,6 +72,59 @@ class ResumeSchemaTest {
         assertThatCode {
             repeat(4) { insertCoverLetter() }
         }.doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `포트폴리오 상태는 PENDING과 COMPLETE만 된다`() {
+        assertThatCode { insertPortfolio(status = "PENDING") }.doesNotThrowAnyException()
+        assertThatCode { insertPortfolio(status = "COMPLETE", completedAt = "now()") }.doesNotThrowAnyException()
+        assertThatThrownBy { insertPortfolio(status = "DONE") }.isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
+    fun `포트폴리오 완료 시각은 COMPLETE일 때만 있다`() {
+        assertThatThrownBy { insertPortfolio(status = "COMPLETE", completedAt = null) }
+            .isInstanceOf(DataIntegrityViolationException::class.java)
+        assertThatThrownBy { insertPortfolio(status = "PENDING", completedAt = "now()") }
+            .isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
+    fun `포트폴리오 객체 키는 겹칠 수 없다`() {
+        insertPortfolio(objectKey = "portfolios/1/same.pdf")
+        assertThatThrownBy { insertPortfolio(objectKey = "portfolios/1/same.pdf") }
+            .isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
+    fun `없는 회원의 포트폴리오는 저장되지 않는다`() {
+        assertThatThrownBy { insertPortfolio(owner = memberId + 100) }.isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
+    fun `포트폴리오 파일 이름은 255자까지 저장된다`() {
+        assertThatCode { insertPortfolio(fileName = "가".repeat(255)) }.doesNotThrowAnyException()
+        assertThatThrownBy { insertPortfolio(fileName = "가".repeat(256)) }.isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    private fun insertPortfolio(
+        owner: Long = memberId,
+        fileName: String = "이력.pdf",
+        status: String = "PENDING",
+        completedAt: String? = if (status == "COMPLETE") "now()" else null,
+        objectKey: String = "portfolios/$owner/${java.util.UUID.randomUUID()}.pdf",
+    ) {
+        // completedAt은 SQL 식(now())이나 null만 받는 테스트 전용 인자다
+        jdbc.update(
+            """
+            INSERT INTO portfolio (member_id, file_name, size_bytes, object_key, status, expires_at, created_at, completed_at)
+            VALUES (?, ?, 1024, ?, ?, now() + interval '15 minutes', now(), ${completedAt ?: "NULL"})
+            """,
+            owner,
+            fileName,
+            objectKey,
+            status,
+        )
     }
 
     private fun insertCoverLetter(

@@ -14,6 +14,7 @@ import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.service.RoomRequestService
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
+import com.depromeet.core.resume.service.PortfolioService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -37,6 +38,7 @@ class AuthService(
     private val refreshTokenService: RefreshTokenService,
     private val experienceService: ExperienceService,
     private val coverLetterService: CoverLetterService,
+    private val portfolioService: PortfolioService,
     private val roomRequestService: RoomRequestService,
     private val jwtProperties: JwtProperties,
     private val clock: Clock,
@@ -99,6 +101,7 @@ class AuthService(
             refreshTokenService.deleteAllOf(memberId)
             experienceService.deleteAllOf(memberId)
             coverLetterService.deleteAllOf(memberId)
+            portfolioService.deleteAllOf(memberId)
             roomRequestService.deleteAllOf(memberId)
         }
     }
