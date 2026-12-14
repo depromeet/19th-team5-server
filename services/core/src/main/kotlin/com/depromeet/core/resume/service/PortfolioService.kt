@@ -115,9 +115,13 @@ class PortfolioService(
             checkNotNull(
                 transaction.execute {
                     memberService.lockForDocumentWrite(memberId)
-                    portfolioRepository.markComplete(portfolioId, memberId, clock.instant())
-                    // 0건이면 이미 완료됐거나(같은 요청이 겹침) 그 사이 지워졌다. 다시 읽어 구분한다
-                    portfolioRepository.findByIdAndMemberId(portfolioId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
+                    val updated = portfolioRepository.markComplete(portfolioId, memberId, clock.instant())
+                    // 0건이면 이미 완료됐거나(같은 요청이 겹침), 그 사이 지워졌거나, 검사하는 사이 만료됐다. 다시 읽어 구분한다
+                    val current =
+                        portfolioRepository.findByIdAndMemberId(portfolioId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
+                    // 그대로 PENDING이면 만료된 것이다. 만료된 업로드는 완료를 받지 않는다. 복사한 객체는 다음 시작이나 삭제가 정리한다
+                    if (updated == 0 && !current.isComplete) throw BusinessException(ErrorCode.NOT_FOUND)
+                    current
                 },
             )
         storage.deleteQuietly(listOf(uploadKey))

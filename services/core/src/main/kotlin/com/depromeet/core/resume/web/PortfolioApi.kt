@@ -45,6 +45,7 @@ interface PortfolioApi {
             "파일을 올린 뒤 부른다. 서버가 파일 크기와 앞 5바이트(`%PDF-`)를 확인한다.\n\n" +
                 "- 아직 올라오지 않았으면 409 PORTFOLIO_UPLOAD_INCOMPLETE. 같은 URL로 다시 올리고 다시 부르면 된다\n" +
                 "- 크기가 선언과 다르거나 PDF가 아니면 파일과 기록을 지우고 400 INVALID_FILE_TYPE\n" +
+                "- 시작한 지 15분이 지나 만료된 업로드는 404 NOT_FOUND. 처음부터 다시 시작한다\n" +
                 "- 이미 완료한 것을 다시 불러도 같은 200이다",
     )
     @ApiErrorCodes(INVALID_FILE_TYPE, NOT_FOUND, PORTFOLIO_UPLOAD_INCOMPLETE)

@@ -97,8 +97,8 @@ class S3PortfolioStorage(
                             .range("bytes=0-${StoredObject.PDF_MAGIC.size - 1}")
                     }.asByteArray()
             } catch (e: S3Exception) {
-                // 크기를 본 뒤 읽기 전에 객체가 바뀌었다
-                if (e.statusCode() == 412) return null else throw e
+                // 크기를 본 뒤 읽기 전에 객체가 바뀌었거나(412) 겹친 완료·삭제 요청이 지웠다(404)
+                if (e.statusCode() == 412 || e.statusCode() == 404) return null else throw e
             }
         return StoredObject(size, head, etag)
     }
@@ -119,21 +119,27 @@ class S3PortfolioStorage(
             }
             true
         } catch (e: S3Exception) {
-            if (e.statusCode() == 412) false else throw e
+            // 412는 검증한 뒤 바뀐 것, 404는 검증한 뒤 겹친 완료·삭제 요청이 원본을 지운 것이다
+            if (e.statusCode() == 412 || e.statusCode() == 404) false else throw e
         }
 
     override fun deleteQuietly(objectKeys: Collection<String>) {
         if (objectKeys.isEmpty()) return
         objectKeys.chunked(DELETE_BATCH).forEach { keys ->
             try {
-                s3.deleteObjects {
-                    it.bucket(storage.bucket).delete(
-                        Delete
-                            .builder()
-                            .objects(keys.map { key -> ObjectIdentifier.builder().key(key).build() })
-                            .quiet(true)
-                            .build(),
-                    )
+                val response =
+                    s3.deleteObjects {
+                        it.bucket(storage.bucket).delete(
+                            Delete
+                                .builder()
+                                .objects(keys.map { key -> ObjectIdentifier.builder().key(key).build() })
+                                .quiet(true)
+                                .build(),
+                        )
+                    }
+                // 일부 키만 실패해도 HTTP 200이고 실패 목록은 응답 안에 있다. 행은 이미 지웠으니 남은 객체는 이 로그로만 찾는다
+                response.errors().forEach { error ->
+                    log.warn("포트폴리오 객체를 지우지 못했습니다: key={}, code={}, message={}", error.key(), error.code(), error.message())
                 }
             } catch (e: SdkException) {
                 // 키에는 회원 ID와 UUID뿐이라 로그에 남겨도 서명이나 파일 이름이 새지 않는다

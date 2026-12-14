@@ -28,10 +28,14 @@ interface PortfolioRepository : JpaRepository<Portfolio, Long> {
 
     fun findAllByMemberId(memberId: Long): List<Portfolio>
 
-    /** 완료 표시. `PENDING`일 때만 바꾸므로 같은 요청이 겹쳐도 처음 시각이 남는다 */
+    /**
+     * 완료 표시. 만료 전 `PENDING`일 때만 바꾸므로 같은 요청이 겹쳐도 처음 시각이 남고,
+     * 저장소를 보는 사이 만료된 업로드는 완료로 바뀌지 않는다. 0건이면 이미 완료됐거나, 만료됐거나, 지워졌다
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(
-        "update Portfolio p set p.status = 'COMPLETE', p.completedAt = :now where p.id = :id and p.memberId = :memberId and p.status = 'PENDING'",
+        "update Portfolio p set p.status = 'COMPLETE', p.completedAt = :now " +
+            "where p.id = :id and p.memberId = :memberId and p.status = 'PENDING' and p.expiresAt > :now",
     )
     fun markComplete(
         id: Long,

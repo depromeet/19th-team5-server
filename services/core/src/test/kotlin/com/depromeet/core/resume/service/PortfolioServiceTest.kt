@@ -297,6 +297,39 @@ class PortfolioServiceTest {
     }
 
     @Test
+    fun `검사하는 사이 만료되면 완료로 바꾸지 않고 404이며 PENDING으로 남는다`() {
+        val started = service.start(memberId, "a.pdf", 1000)
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), pdf(1000))
+        // 만료 검사는 이미 지났고, 저장소를 보는 사이에 만료 시각이 지난다
+        storage.onCall = {
+            storage.onCall = null
+            jdbc.update("UPDATE portfolio SET expires_at = now() - interval '1 second' WHERE id = ?", started.portfolio.id)
+        }
+
+        assertThat(code { service.complete(memberId, started.portfolio.id!!) }).isEqualTo(ErrorCode.NOT_FOUND)
+        assertThat(
+            jdbc.queryForObject("SELECT status FROM portfolio WHERE id = ?", String::class.java, started.portfolio.id),
+        ).isEqualTo("PENDING")
+        assertThat(service.hasAny(memberId)).isFalse()
+    }
+
+    @Test
+    fun `복사한 뒤 다른 요청이 먼저 완료했으면 만료 조건과 상관없이 완료된 결과를 돌려준다`() {
+        val started = service.start(memberId, "a.pdf", 1000)
+        storage.put(PortfolioPolicy.uploadKey(started.portfolio.objectKey), pdf(1000))
+        storage.beforeCopy = {
+            storage.beforeCopy = null
+            jdbc.update(
+                "UPDATE portfolio SET status = 'COMPLETE', completed_at = now(), expires_at = now() - interval '1 second' WHERE id = ?",
+                started.portfolio.id,
+            )
+        }
+
+        assertThat(service.complete(memberId, started.portfolio.id!!).status).isEqualTo(PortfolioStatus.COMPLETE)
+        assertThat(service.list(memberId)).hasSize(1)
+    }
+
+    @Test
     fun `목록은 완료된 것만 나중에 올린 것 먼저`() {
         val first = uploaded()
         service.start(memberId, "pending.pdf", 100)
