@@ -219,10 +219,10 @@ GET /api/v1/members/2/resume/files/1
 | `GET /api/v1/room-requests/quota` | `room-request:create` |
 | `GET /api/v1/admin/room-requests` | `room-request:list` |
 | `PATCH /api/v1/admin/room-requests/{requestId}` | `room-request:review` |
-| `GET /v3/api-docs` | `PUBLIC` (API 문서, local 프로필만) |
-| `GET /v3/api-docs.yaml` | `PUBLIC` (API 문서, local 프로필만) |
-| `GET /v3/api-docs/swagger-config` | `PUBLIC` (API 문서, local 프로필만) |
-| `GET /swagger-ui.html` | `PUBLIC` (API 문서, local 프로필만) |
+| `GET /v3/api-docs` | `PUBLIC` (API 문서, local·dev 프로필만) |
+| `GET /v3/api-docs.yaml` | `PUBLIC` (API 문서, local·dev 프로필만) |
+| `GET /v3/api-docs/swagger-config` | `PUBLIC` (API 문서, local·dev 프로필만) |
+| `GET /swagger-ui.html` | `PUBLIC` (API 문서, local·dev 프로필만) |
 
 `GET /actuator/health`는 Spring Actuator 경로로, MVC 컨트롤러 라우트 목록과 별도로 공개 경로 설정에서 관리한다. 비밀번호 재설정 API와 자소서·포트폴리오 API는 명세 초안만 있고 현재 컨트롤러가 없어 이 목록에는 넣지 않는다.
 

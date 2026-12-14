@@ -6,11 +6,11 @@ import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
 
 /**
- * 로컬 개발과 테스트용. 켜질 때마다 새 키를 메모리에서 만든다.
+ * 로컬 개발, 공용 개발 서버(`dev`), 테스트용. 켜질 때마다 새 키를 메모리에서 만든다.
  * 레포와 디스크에 키를 두지 않기 위해서다. 재시작하면 이전 액세스 토큰은 모두 무효가 된다.
  */
 @Component
-@Profile("local")
+@Profile("local", "dev")
 class EphemeralSigningKeySource : SigningKeySource {
     private val log = LoggerFactory.getLogger(javaClass)
 

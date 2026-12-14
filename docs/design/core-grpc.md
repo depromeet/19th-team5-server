@@ -96,7 +96,7 @@ sequenceDiagram
 
 - 설정: `auth.grpc.tokens` (쉼표로 구분한 목록, 환경 변수 `AUTH_GRPC_TOKENS`). 교체할 때 새 토큰과 옛 토큰을 둘 다 넣는다.
 - 비교는 `MessageDigest.isEqual`로 하고, 목록 전체를 항상 끝까지 비교한다(어느 토큰에서 일치했는지로 시간이 달라지지 않게).
-- 목록이 비어 있으면 모든 호출을 거절한다(기본값을 두지 않는다). `local` 프로필만 `local-dev-token`을 기본값으로 두어 compose의 `REALTIME_CORE_TOKEN` 기본값과 맞춘다.
+- 목록이 비어 있으면 모든 호출을 거절한다(기본값을 두지 않는다). `local` 프로필만 `local-dev-token`을 기본값으로 두어(`dev`는 환경 변수 `AUTH_GRPC_TOKENS`로 받는다) compose의 `REALTIME_CORE_TOKEN` 기본값과 맞춘다.
 - 토큰 값은 로그에 쓰지 않는다. 거절은 `warn` 로그 한 줄(원인만)로 남긴다.
 - 인터셉터는 서버의 모든 서비스에 적용되는 전역 인터셉터다. 나중에 서비스를 더해도 토큰 없이 열리지 않는다.
 
