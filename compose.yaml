@@ -71,6 +71,14 @@ services:
       PORTFOLIO_STORAGE_SECRET_KEY: ${S3_SECRET_KEY:-testtesttest}
       # 실제 S3에서는 false. 켜 두면 core가 시작할 때 버킷 CORS를 local 설정값으로 덮어쓴다
       PORTFOLIO_STORAGE_INIT_BUCKET: ${S3_INIT_BUCKET:-true}
+      # 서명 키 보관소 (ADR-0010). 기본값 ephemeral은 local·dev 프로필의 임시 키다.
+      # 공용 서버는 .env에서 SIGNING_KEY_SOURCE=secretsmanager와 아래 값들을 채운다 (DEPLOY.md "서명 키")
+      AUTH_JWT_SIGNING_KEY_SOURCE: ${SIGNING_KEY_SOURCE:-ephemeral}
+      AUTH_JWT_SIGNING_KEY_SECRET_ID: ${SIGNING_KEY_SECRET_ID:-}
+      AUTH_JWT_SIGNING_KEY_REGION: ${SIGNING_KEY_REGION:-}
+      # 시크릿 하나만 읽는 IAM 사용자의 키. 서명 키 자체가 아니다. 서버 .env에만 둔다
+      AUTH_JWT_SIGNING_KEY_ACCESS_KEY: ${SIGNING_KEY_AWS_ACCESS_KEY:-}
+      AUTH_JWT_SIGNING_KEY_SECRET_KEY: ${SIGNING_KEY_AWS_SECRET_KEY:-}
       # 시험 계정 비밀번호(dev.seed.password). 비우면 시험 데이터를 넣지 않으므로 기본값을 둔다
       DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-1234}
     ports:

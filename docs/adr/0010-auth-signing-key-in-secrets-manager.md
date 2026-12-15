@@ -13,6 +13,8 @@ RS256 개인키가 새면 누구든 아무 회원(관리자 포함) 토큰을 �
 - 레포, 도커 이미지, 환경 변수 값, Notion, Discord에는 키를 두지 않는다
 - Secrets Manager에는 키 목록과 지금 서명에 쓸 `kid`(`signing_kid`)를 함께 둔다. core는 켜질 때 목록의 공개키를 모두 JWKS와 자기 검증용 메모리에 올리고, 서명은 `signing_kid` 키로만 한다
 - `kid`는 `YYYY-MM-keyN` 형식이다 (예: `2026-11-key1`)
+- 시크릿은 JSON이다: `{"signing_kid":"...","keys":[{"kid":"...","pem":"<PKCS#8 PEM>"}]}`. core는 `auth.jwt.signing-key.source=secretsmanager`일 때 `secret-id`와 `region`으로 읽는다
+- 서버에서 core가 쓰는 자격은 그 시크릿 하나의 `GetSecretValue`만 허용한 IAM 사용자의 키다. 서버 `.env`에 둔다. 서명 키 자체는 `.env`에 없다
 - 6개월마다 수동으로 교체한다. 첫 운영 배포 전에 한 번 연습한다
 - 교체 절차. 단계마다 Secrets Manager 값을 바꾸고 core를 재시작한다
 
