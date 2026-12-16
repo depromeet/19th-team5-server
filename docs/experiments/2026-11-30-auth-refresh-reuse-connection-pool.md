@@ -1,6 +1,6 @@
 # 재사용 감지가 커넥션 풀을 바닥내는지
 
-2026-11-30 | 관련: [ADR-0004](../../../../docs/adr/0004-auth-opaque-refresh-token.md), [인증 설계](../../../../docs/design/auth.md)
+2026-11-30 | 관련: [ADR-0004](../adr/0004-auth-opaque-refresh-token.md), [인증 설계](../design/auth.md)
 
 ## 왜 했나
 
@@ -10,7 +10,7 @@
 
 ## 방법
 
-- 실험 코드: [`ConnectionPoolExperimentTest`](../../src/test/kotlin/com/depromeet/core/auth/ConnectionPoolExperimentTest.kt)
+- 실험 코드: [`ConnectionPoolExperimentTest`](../../services/core/src/test/kotlin/com/depromeet/core/auth/ConnectionPoolExperimentTest.kt)
 - 진짜 HTTP 서버를 띄우고(`RANDOM_PORT`), DB는 Testcontainers PostgreSQL 17
 - 설정은 기본값 그대로: Hikari 풀 10개, 연결 대기(`connectionTimeout`) 30초
 - 준비: 가입 → 재발급 한 번 → 옛 토큰의 폐기 시각을 1분 전으로 옮긴다. 10초 유예(409)를 지나 재사용으로 판정되는 "훔친 옛 토큰"이 된다

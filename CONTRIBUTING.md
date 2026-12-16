@@ -123,5 +123,6 @@ Squash merge하면 PR 제목이 `develop`의 커밋 메시지가 되므로, **PR
 | `docs/design/` | 현재 시스템 설계 (계속 갱신) |
 | `docs/rfc/` | 큰 변경의 사전 리뷰용 제안 |
 | `docs/adr/` | 결정 근거 기록 |
+| [`docs/experiments/`](docs/experiments/) | 실험 가설, 재현 방법, 측정 결과 |
 
 흐름: **설계 문서 → RFC로 변경 제안 → 승인되면 ADR 작성 + 설계 문서 갱신.** 언제 RFC를 쓰는지 등 자세한 기준은 [docs/README.md](docs/README.md).

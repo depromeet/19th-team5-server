@@ -43,9 +43,11 @@
 
 ## 실험
 
-core 코드로 잰 실험은 `docs/experiments/`에 남긴다. 실험 코드는 환경 변수를 줄 때만 돌아서 평소 테스트에는 영향이 없다.
+core 코드로 잰 실험은 저장소 루트의 [`docs/experiments/`](../../docs/experiments/)에 남긴다. 실험 코드는 환경 변수를 줄 때만 돌아서 평소 테스트에는 영향이 없다.
 
-- [재사용 감지가 커넥션 풀을 바닥내는지](docs/experiments/2026-11-30-refresh-reuse-connection-pool.md) (2026-11-30)
+- [재사용 감지가 커넥션 풀을 바닥내는지](../../docs/experiments/2026-11-30-auth-refresh-reuse-connection-pool.md) (2026-11-30)
+- [로그인 토큰 발급 시 회원 행 잠금 비용](../../docs/experiments/2026-12-01-auth-login-lock-cost.md) (2026-12-01)
+- [예약 검증 순서와 방 잠금 시점 비교](../../docs/experiments/2026-12-16-reservation-validation-performance.md) (2026-12-16)
 
 ## 코드 스타일
 
