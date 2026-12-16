@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.sql.DataSource
 
 /**
- * 실험: 재사용 감지가 커넥션 풀을 바닥내는지 잰다. 결과와 해석은 docs/experiments/2026-11-30-refresh-reuse-connection-pool.md
+ * 실험: 재사용 감지가 커넥션 풀을 바닥내는지 잰다. 결과와 해석은 docs/experiments/2026-11-30-auth-refresh-reuse-connection-pool.md
  * 통과·실패를 가리는 테스트가 아니라 숫자를 재서 build/pool-experiment/에 남긴다. 환경 변수가 없으면 건너뛴다.
  *
  * 실행: POOL_EXPERIMENT=true POOL_EXPERIMENT_LABEL=after ./gradlew test --tests '*ConnectionPoolExperimentTest' --rerun

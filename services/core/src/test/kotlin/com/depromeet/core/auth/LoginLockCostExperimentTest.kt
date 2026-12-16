@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 실험: 로그인의 토큰 발급 트랜잭션에서 회원 행을 잠그면(`SELECT ... FOR UPDATE`) 얼마나 느려지는지 잰다.
- * 결과와 해석은 docs/experiments/2026-12-01-login-lock-cost.md
+ * 결과와 해석은 docs/experiments/2026-12-01-auth-login-lock-cost.md
  * 통과·실패를 가리는 테스트가 아니라 숫자를 재서 build/lock-experiment/에 남긴다(git 밖). 환경 변수가 없으면 건너뛴다.
  *
  * 실행: LOCK_EXPERIMENT=true ./gradlew test --tests '*LoginLockCostExperimentTest' --rerun

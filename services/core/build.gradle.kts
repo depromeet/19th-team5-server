@@ -99,6 +99,8 @@ protobuf {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // 성능 실험에서만 테스트 JVM 힙을 고정한다
+    System.getenv("EXPERIMENT_TEST_XMX")?.let { maxHeapSize = it }
 }
 
 // Kotlin 공식 코딩 컨벤션(ktlint)으로 자동 정리한다

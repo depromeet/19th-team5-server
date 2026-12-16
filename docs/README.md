@@ -8,6 +8,7 @@
 | [`design/`](design/) | 현재 시스템 설계. 계속 갱신 | 지금 어떻게 돼 있지? |
 | [`rfc/`](rfc/) | 변경 제안. 큰 변경을 구현 전에 리뷰받는 용도 | 이렇게 바꿔도 될까? |
 | [`adr/`](adr/) | 결정 근거. 한 번 쓰면 고치지 않음 | 왜 이렇게 됐지? |
+| [`experiments/`](experiments/) | 가설, 재현 방법, 측정 결과 | 실제로 검증해 봤나? |
 
 ## 흐름
 
@@ -31,6 +32,7 @@
   - `proto/` 계약 변경, DB 스키마의 큰 변경
   - 새 인프라·라이브러리 도입, 되돌리기 어려운 결정
 - **ADR만 쓰기**: RFC 없이 정한 결정이라도 이유를 남길 만하면 (예: 초기 기술 스택 선택)
+- **실험 기록**은 [공통 템플릿](experiments/_template.md)에 따라 저장소 루트의 `docs/experiments/`에 남긴다. 기존 설계를 유지한 실험도 기록할 수 있다. 설계가 바뀌면 관련 RFC나 ADR에서 실험 결과를 연결한다.
 
 ## 파일 이름
 
@@ -38,6 +40,7 @@
 
 | 폴더 | 이름 규칙 | 예시 |
 | --- | --- | --- |
+| `experiments/` | `YYYY-MM-DD-도메인-실험주제.md` | `2026-12-16-reservation-validation-performance.md` |
 | `design/` | `도메인.md` | `auth.md`, `reservation.md` |
 | `rfc/` | `NNNN-도메인-바꾸려는것.md` | `0001-auth-websocket-ticket.md` |
 | `adr/` | `NNNN-도메인-정한것.md` | `0001-auth-use-jwt.md` |
@@ -50,11 +53,13 @@
 - **도메인:** `design/`의 파일 이름과 같게 쓴다(`auth.md`의 결정은 `NNNN-auth-...`). design 문서가 없는 주제를 결정할 때는 design 문서를 함께 만든다. 두 서버에 걸치는 주제(배포, 로깅, 공통 에러 형식 등)도 마찬가지다(예: `infra.md`, `observability.md`). 한 서버에만 해당하는 기술 결정은 서버 이름을 쓴다(예: `0002-realtime-use-gorilla-websocket.md`).
 - **형식:** 영문 kebab-case로 쓴다. ADR은 정한 내용을 동사구로(`use-jwt`), RFC는 바꾸려는 것을(`websocket-ticket`) 쓴다.
 - RFC와 그 결과 ADR은 번호가 달라도 된다. 짝은 ADR 첫 줄의 "관련 RFC" 링크로 잇는다.
+- **실험 날짜**는 측정일을 기준으로 한다. 같은 주제를 다른 날 다시 측정하면 새 문서에서 이전 결과를 연결한다.
 
 ## 문서 제목
 
 | 폴더 | 제목 | 예시 |
 | --- | --- | --- |
+| `experiments/` | 비교한 대상이나 검증한 질문 | 예약 검증 순서와 방 잠금 시점 비교 |
 | `design/` | 도메인 이름 | 인증/인가 설계 |
 | `rfc/` | 무엇을 바꾸는지 | WebSocket 인증을 티켓 방식으로 변경 |
 | `adr/` | 정한 내용을 평서문으로 | 인증에 JWT를 사용한다 |
@@ -75,6 +80,7 @@
 
 | 무엇 | 어디 |
 | --- | --- |
+| 실험 방법과 측정 결과 | [`docs/experiments/`](experiments/) |
 | 서비스 정책 (비즈니스 규칙·기준값) | [`docs/policy.md`](policy.md) |
 | 기능 설계, 서버 간 흐름 | `docs/design/` |
 | 큰 변경 제안·결정 | `docs/rfc/`, `docs/adr/` |
