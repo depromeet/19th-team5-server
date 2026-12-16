@@ -36,16 +36,18 @@ description: docs/ 아래 ADR·RFC·experiment·design 문서를 새로 쓰거�
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-# ADR 다음 번호 (RFC는 adr→rfc로 바꿔서)
+# ADR 다음 번호 (RFC는 adr→rfc로 바꿔서). _template.md가 섞이지 않게 번호 형식만 고른다
 ls docs/adr | grep -E '^[0-9]{4}-' | sort | tail -1
-# 다른 브랜치·원격에 이미 쓴 번호가 있나
+# 다른 브랜치·원격에 이미 쓴 번호가 있나 (원격 develop도 번호 형식만)
 git fetch -q origin 2>/dev/null
-git ls-tree -r --name-only origin/develop docs/adr 2>/dev/null | tail -1
+git ls-tree -r --name-only origin/develop docs/adr 2>/dev/null | grep -E '/[0-9]{4}-' | sort | tail -1
 git branch -r | head -20   # 열린 작업 브랜치 확인
-gh pr list --state open --json number,title,headRefName 2>/dev/null
+# 열린 PR이 새로 추가·변경한 ADR 파일. 제목·브랜치명에 번호가 없어도 변경 파일로 확인한다 (RFC는 adr→rfc)
+gh pr list --state open --json number,headRefName,files --jq \
+  '.[] | "#\(.number) \(.headRefName): " + ([.files[].path | select(test("^docs/adr/[0-9]{4}-"))] | join(", "))' 2>/dev/null
 ```
 
-번호가 겹칠 것 같으면 사용자에게 알린다. (규칙: 나중에 머지하는 쪽이 번호를 바꾼다. 결번·거절·대체된 번호는 재사용하지 않는다.)
+열린 PR의 변경 파일에 같은 번호가 있거나, 로컬과 `origin/develop`의 마지막 번호가 다르면 번호가 겹칠 것 같다는 뜻이다. 이때는 사용자에게 알린다. (규칙: 나중에 머지하는 쪽이 번호를 바꾼다. 결번·거절·대체된 번호는 재사용하지 않는다.)
 
 ## 2. 쓰는 방법
 
