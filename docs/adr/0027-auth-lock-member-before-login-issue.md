@@ -56,7 +56,7 @@
 
 ### 잠금 비용
 
-추정 대신 쟀다 ([실험](../experiments/2026-12-01-login-lock-cost.md), 로컬 Testcontainers PostgreSQL 17).
+추정 대신 쟀다 ([실험](../experiments/2026-12-01-auth-login-lock-cost.md), 로컬 Testcontainers PostgreSQL 17).
 
 | 측정 | 잠금 없음 | 잠금 있음 |
 | --- | --- | --- |
