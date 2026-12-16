@@ -174,6 +174,7 @@ sequenceDiagram
 - **스펙** — 앱 컨테이너 4코어·4GB(JVM 힙 2GB), DB 컨테이너 2코어·2GB. 리눅스 aarch64 컨테이너에서 실행했고, 회차마다 `env.txt`로 설정을 기록했다.
 - **반복** — 연습 1회를 제외하고 본측정 5회를 한 번의 실행으로 묶어, 이 실행을 10번 반복했다. 실행마다 p95를 구한 뒤 10개 값의 중앙값을 보고한다. 한 번의 실행에서 p95는 본측정 5회 표본을 합쳐 오름차순 ⌈0.95×N⌉번째 값이다.
 - **범위** — 처음 측정과 같은 아홉 가지 상황과 세 가지 방식이다. 측정 코드와 시나리오는 바꾸지 않았다.
+- **원본** — 요청별 원본(`samples.csv`, 실행당 약 2MB)은 저장소에 두지 않고, 실행·상황·방식별 요약을 [summary.csv](data/2026-12-16-reservation-validation-performance-summary.csv)에 남겼다. 아래 표의 중앙값은 이 파일의 `p95_ms`에서 계산한 값이다. 실행 환경은 [env.txt](data/2026-12-16-reservation-validation-performance-env.txt)에 있다.
 
 p95(ms), 중앙값 [최소–최대]
 
@@ -319,4 +320,12 @@ RESERVATION_EXPERIMENT=true ./gradlew test --tests '*ReservationPerformanceTest'
 scripts/run-reservation-experiment.sh fixed-1
 ```
 
-결과는 `services/core/build/reservation-experiment-runs/<이름>/`에 `samples.csv`와 `env.txt`로 저장되고, 이름을 바꿔 여러 번 실행하면 덮어쓰지 않는다. 직접 실행할 때는 `build/reservation-experiment/samples.csv`에 덮어쓴다. round=0은 워밍업이다. 시간 열은 ns이며 batchNs는 같은 배치의 각 행에 반복되므로 배치별 한 번만 합산한다. overlap, full, docs, balance가 0이면 해당 검증을 건너뛴 것이다. 성능 수치에 대한 고정 통과 기준은 두지 않았다.
+결과는 `services/core/build/reservation-experiment-runs/<이름>/`에 `samples.csv`와 `env.txt`로 저장되고, 이름을 바꿔 여러 번 실행하면 덮어쓰지 않는다.
+
+요약 CSV는 실행 폴더 이름을 `fixed-1`, `fixed-2`처럼 지어 10번 실행한 뒤 다음 명령으로 만든다. 같은 입력이면 같은 요약이 나온다.
+
+```sh
+scripts/summarize-reservation-experiment.py services/core/build/reservation-experiment-runs docs/experiments/data/2026-12-16-reservation-validation-performance-summary.csv
+```
+
+원본 요청별 표본은 저장소에 올리지 않았으므로, 요약 이외의 지표(다른 백분위수 등)가 필요하면 위 스크립트로 다시 측정해야 한다. `env.txt`의 `gitCommit`은 실험 코드를 커밋하기 전의 HEAD(`5eedabb`)이고, 재측정에 쓴 실험 코드는 커밋 `6ebb38f`에 들어 있다. 직접 실행할 때는 `build/reservation-experiment/samples.csv`에 덮어쓴다. round=0은 워밍업이다. 시간 열은 ns이며 batchNs는 같은 배치의 각 행에 반복되므로 배치별 한 번만 합산한다. overlap, full, docs, balance가 0이면 해당 검증을 건너뛴 것이다. 성능 수치에 대한 고정 통과 기준은 두지 않았다.
