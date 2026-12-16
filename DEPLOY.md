@@ -106,7 +106,9 @@ docker compose up -d --wait
 
 `.env`의 `DB_PASSWORD` 줄이 이미 있으면 새로 덧붙이지 말고 그 줄을 바꾼다. `postgres` 컨테이너의 환경이 바뀌므로 `up`이 postgres와 core를 다시 만든다(데이터 볼륨은 그대로). 끝나면 `/actuator/health`가 `UP`이고 로그인이 되는지 본다.
 
-되돌리려면 `ALTER ROLE core PASSWORD 'core'`를 실행하고 `.env.bak`을 `.env`로 복사한 뒤 `docker compose up -d --wait`를 한다. 값을 나중에 알아야 하면(DB에 직접 접속할 때) 서버의 `.env`에서 읽는다. 키처럼 레포, Notion, 채팅에 적지 않는다.
+실패하면 `.env`의 `DB_PASSWORD`를 DB에 적용된 값에 맞춰 다시 `docker compose up -d --wait`를 한다. `core`로는 되돌리지 않는다. 비밀번호가 `core`이면 core가 기동을 거부한다. 가드가 없는 이전 버전으로 돌아가야 하면 이전 커밋을 `git checkout`한 뒤 `docker compose up -d --build --wait`를 한다.
+
+값을 나중에 알아야 하면(DB에 직접 접속할 때) 서버의 `.env`에서 읽는다. 키처럼 레포, Notion, 채팅에 적지 않는다.
 
 `.env.bak`에는 옛 비밀번호가 평문으로 남는다. 로그인과 `/actuator/health`를 확인해 되돌릴 일이 없다고 판단하면 바로 지운다.
 
