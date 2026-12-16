@@ -284,8 +284,25 @@ class ReservationPerformanceTest
                     Case("last500", 500, 1),
                     Case("missing", 100, 1, missing = true),
                 )
-            val file = File("build/reservation-experiment/samples.csv")
-            file.parentFile.mkdirs()
+            // 실행마다 덮어쓰지 않도록 RESERVATION_EXPERIMENT_OUT으로 출력 폴더를 바꿀 수 있다. 환경은 env.txt로 같이 남긴다.
+            val outDir = File(System.getenv("RESERVATION_EXPERIMENT_OUT") ?: "build/reservation-experiment")
+            outDir.mkdirs()
+            val runtime = Runtime.getRuntime()
+            File(outDir, "env.txt").writeText(
+                listOf(
+                    "availableProcessors=${runtime.availableProcessors()}",
+                    "maxHeapMb=${runtime.maxMemory() / 1024 / 1024}",
+                    "jvm=${System.getProperty("java.vm.name")} ${System.getProperty("java.version")}",
+                    "os=${System.getProperty("os.name")} ${System.getProperty("os.arch")}",
+                    "appCpus=${System.getenv("EXPERIMENT_APP_CPUS") ?: "unset"}",
+                    "appMemory=${System.getenv("EXPERIMENT_APP_MEMORY") ?: "unset"}",
+                    "dbCpus=${System.getenv("EXPERIMENT_DB_CPUS") ?: "unset"}",
+                    "dbMemoryMb=${System.getenv("EXPERIMENT_DB_MEMORY_MB") ?: "unset"}",
+                    "gitCommit=${System.getenv("EXPERIMENT_GIT_COMMIT") ?: "unset"}",
+                    "startedAt=${java.time.Instant.now()}",
+                ).joinToString("\n", postfix = "\n"),
+            )
+            val file = File(outDir, "samples.csv")
             file.bufferedWriter().use { out ->
                 out.appendLine("scenario,round,mode,batchNs,result,sql,elapsed,begin,member,room,hold,overlap,full,docs,balance")
                 Executors.newVirtualThreadPerTaskExecutor().use { executor ->
