@@ -4,7 +4,6 @@
 
 - [실험 코드](../../services/core/src/test/kotlin/com/depromeet/core/reservation/ReservationPerformanceTest.kt)
 - [현재 서비스](https://github.com/depromeet/19th-team5-server/blob/6756f1d49d51d8ba53f3bc671469a566e05b2d1b/services/core/src/main/kotlin/com/depromeet/core/reservation/service/ReservationService.kt#L58-L99) · [오류 순서 명세](https://github.com/depromeet/19th-team5-server/blob/6756f1d49d51d8ba53f3bc671469a566e05b2d1b/docs/design/reservation.md#L421-L429)
-- 측정 요약: [summary](data/2026-12-16-reservation-validation-performance-summary.csv) · [checks](data/2026-12-16-reservation-validation-performance-checks.csv) · [batches](data/2026-12-16-reservation-validation-performance-batches.csv) · [env](data/2026-12-16-reservation-validation-performance-env.txt)
 
 ## 1. 실험 배경
 
@@ -312,11 +311,11 @@ cd ../..
 # 성능 측정 10회 (회당 약 2~3분)
 for n in $(seq 1 10); do scripts/run-reservation-experiment.sh fixed-$n; done
 
-# 요약 CSV 생성
-scripts/summarize-reservation-experiment.py services/core/build/reservation-experiment-runs docs/experiments/data/2026-12-16-reservation-validation-performance
+# 요약 CSV 생성 (저장소에는 올리지 않는다)
+scripts/summarize-reservation-experiment.py services/core/build/reservation-experiment-runs build/reservation-experiment-runs/summary
 ```
 
-실행 결과는 `services/core/build/reservation-experiment-runs/fixed-N/`에 요청별 원본 `samples.csv`와 `env.txt`로 저장되고, 이름을 바꿔 여러 번 실행하면 덮어쓰지 않는다. 요청별 원본(실행당 약 2MB)은 저장소에 올리지 않고, 위 명령으로 만든 요약 CSV 세 개(summary, checks, batches)와 환경 기록 하나를 `docs/experiments/data/`에 남겼다. 이 문서의 모든 표는 이 파일들에서 계산한 값이다. 요약에 없는 지표(다른 백분위수 등)가 필요하면 다시 측정해야 한다.
+실행 결과는 `services/core/build/reservation-experiment-runs/fixed-N/`에 요청별 원본 `samples.csv`와 `env.txt`로 저장되고, 이름을 바꿔 여러 번 실행하면 덮어쓰지 않는다. 요청별 원본(실행당 약 2MB)과 요약 CSV는 저장소에 올리지 않았다. 이 문서의 표는 10회 실행에서 계산한 값이며, 다른 지표(다른 백분위수 등)가 필요하면 다시 측정해야 한다.
 
 `env.txt`의 `gitCommit`은 실험 코드를 커밋하기 전의 HEAD(`5eedabb`)다. 측정에 쓴 실험 코드는 커밋 `6ebb38f`에 들어 있다.
 
