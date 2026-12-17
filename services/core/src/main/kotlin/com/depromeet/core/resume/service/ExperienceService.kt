@@ -62,11 +62,11 @@ class ExperienceService(
 
     fun list(memberId: Long): List<Experience> {
         memberService.findActive(memberId) ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
-        return experienceRepository.findAllByMemberIdOrderByStartMonthDescIdDesc(memberId)
+        return experienceRepository.findAllByMemberIdOrderByIdAsc(memberId)
     }
 
     /** 면접관이 면접자 서류를 볼 때. 권한은 부르는 쪽이 이미 확인했다 */
-    fun findAllOf(memberId: Long): List<Experience> = experienceRepository.findAllByMemberIdOrderByStartMonthDescIdDesc(memberId)
+    fun findAllOf(memberId: Long): List<Experience> = experienceRepository.findAllByMemberIdOrderByIdAsc(memberId)
 
     fun create(
         memberId: Long,
