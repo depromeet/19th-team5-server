@@ -15,8 +15,8 @@ interface ResultApi {
         summary = "내 결과 봉투",
         description =
             "예약한 면접자 본인만 부를 수 있다. 남의 예약, 없는 예약, 면접관 예약, 취소된 예약은 모두 같은 404다. " +
-                "평가 마감(면접 종료 5분 뒤) 정각까지는 409 `RESULT_NOT_READY`이고, 그 뒤부터 열린다(개발 임시값). " +
-                "평가가 하나도 없으면 200에 빈 `keywords`·`comments`다. `questions`는 항상 빈 배열이다(개발 임시값). `activityLevel`은 면접 횟수로 계산해 내려준다",
+                "면접관이 평가표를 낸 즉시 그 평가부터 보인다(정책 EVL-03). 평가표가 하나도 없고 평가 마감(면접 당일 23:59:59 KST) 전이면 409 `RESULT_NOT_READY`다. " +
+                "마감이 지나도 평가가 하나도 없으면 200에 빈 `keywords`·`comments`다. `questions`는 항상 빈 배열이다(개발 임시값). `activityLevel`은 면접 횟수로 계산해 내려준다",
     )
     @ApiErrorCodes(FORBIDDEN, NOT_FOUND, RESULT_NOT_READY)
     fun result(

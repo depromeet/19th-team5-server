@@ -169,7 +169,7 @@ class ResultApiTest {
     }
 
     @Test
-    fun `평가 마감 전에는 409 RESULT_NOT_READY`() {
+    fun `평가표가 없고 평가 마감 전이면 409 RESULT_NOT_READY`() {
         jdbc.update("UPDATE interview_room SET starts_at = ? WHERE id = ?", Timestamp.from(minutesAgo(30)), room)
 
         mockMvc
@@ -177,6 +177,31 @@ class ResultApiTest {
             .andExpect {
                 status { isConflict() }
                 jsonPath("$.code") { value("RESULT_NOT_READY") }
+            }
+    }
+
+    @Test
+    fun `평가 마감 전이어도 면접관이 평가표를 내면 그 평가부터 바로 보인다`() {
+        jdbc.update("UPDATE interview_room SET starts_at = ? WHERE id = ?", Timestamp.from(minutesAgo(30)), room)
+        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "첫 평가")
+
+        mockMvc
+            .get(result(interviewee)) { bearer(intervieweeToken) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.keywords.length()") { value(2) }
+                jsonPath("$.comments.length()") { value(1) }
+                jsonPath("$.comments[0].interviewerLabel") { value("면접관 1") }
+            }
+
+        evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("TOO_FAST"), "둘째 평가")
+
+        mockMvc
+            .get(result(interviewee)) { bearer(intervieweeToken) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.keywords[0].count") { value(2) }
+                jsonPath("$.comments.length()") { value(2) }
             }
     }
 

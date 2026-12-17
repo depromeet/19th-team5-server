@@ -31,13 +31,14 @@ object EvaluationPolicy {
             .toInstant()
 
     /**
-     * 결과 봉투는 평가 마감이 지난 뒤에 한꺼번에 연다 (정책 EVL-03). 마감 정각까지는 평가표를 낼 수 있어서
-     * 그 정각은 아직 닫혀 있고, 마감을 넘긴 순간부터 열린다. 열린 뒤에는 평가가 더 늘지 않으므로 결과가 바뀌지 않는다.
+     * 결과 봉투는 면접관이 평가표를 낸 즉시 그 평가부터 열린다 (정책 EVL-03). 평가표가 하나라도 있으면 열려 있고,
+     * 하나도 없으면 평가 마감을 넘긴 순간부터 연다(마감 정각까지는 아직 낼 수 있어 닫혀 있다). 마감 뒤에는 평가가 없었다는 것도 알려 준다.
      */
     fun isResultOpenAt(
         startsAt: Instant,
         now: Instant,
-    ): Boolean = now > deadline(startsAt)
+        hasEvaluation: Boolean,
+    ): Boolean = hasEvaluation || now > deadline(startsAt)
 
     /** 면접관이 면접자 서류를 보는 시간: 시작 1시간 전부터 평가 마감 정각까지. 권한 규칙 `RESUME_READ`와 같은 구간이다 */
     fun isDocumentsOpenAt(
