@@ -6,7 +6,7 @@
 
 core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)과 계정 상태를 관리한다. 비밀번호 변경과 탈퇴는 `auth`에 그 회원의 리프레시 토큰 폐기를 맡긴다. 회원가입과 로그인은 [인증/인가 설계](auth.md)가 다룬다.
 
-입력으로 삼은 정책 (노션 「멤버 API 명세」, 피그마 온보딩·마이페이지): 가입 직후 온보딩에서 닉네임·아바타·경력 구분을 한 번에 받고, 그 뒤에는 아바타와 경력 구분을 바꿀 수 있다(ONB-06, ONB-09). 닉네임은 바꿀 수 없다. 이 규칙을 API 모양으로 드러내는 방법은 [ADR-0022](../adr/0022-member-set-profile-once-in-onboarding.md)와 [ADR-0034](../adr/0034-member-change-career-level-after-onboarding.md)가 정했다.
+입력으로 삼은 정책 (노션 「멤버 API 명세」, 피그마 온보딩·마이페이지): 가입 직후 온보딩에서 닉네임·아바타를 받고 경력 구분은 선택으로 받으며(MEM-01, MEM-06), 그 뒤에는 아바타와 경력 구분을 바꿀 수 있다(ONB-06, ONB-09). 닉네임은 바꿀 수 없다. 이 규칙을 API 모양으로 드러내는 방법은 [ADR-0022](../adr/0022-member-set-profile-once-in-onboarding.md), [ADR-0034](../adr/0034-member-change-career-level-after-onboarding.md), [ADR-0047](../adr/0047-member-career-level-optional-in-onboarding.md)가 정했다.
 
 ## 목표와 비목표
 
@@ -15,7 +15,7 @@ core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)
 - 동시에 온 요청이 서로의 변경을 덮어쓰지 않는다. 프로필 변경이 그 사이 커밋된 비밀번호 변경·탈퇴를 되돌리지 않는다 ([ADR-0026](../adr/0026-member-change-avatar-by-conditional-update.md))
 - 비밀번호 변경이나 탈퇴가 커밋된 뒤에는 옛 비밀번호로 새 토큰이 발급되지 않는다 ([ADR-0027](../adr/0027-auth-lock-member-before-login-issue.md))
 - 탈퇴하면 같은 트랜잭션에서 개인정보가 지워지고, 다른 경로로 되살아나지 않는다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
-- 프로필 세 값(닉네임, 아바타, 경력)이 모두 있거나 모두 없다는 것을 애플리케이션이 아니라 DB 제약이 지킨다. 반쯤 온보딩한 회원이 생기지 않는다
+- 닉네임과 아바타가 함께 있거나 함께 없다는 것을 애플리케이션이 아니라 DB 제약이 지킨다. 반쯤 온보딩한 회원이 생기지 않는다. 경력 구분은 선택이라 이 짝에서 빠진다 ([ADR-0047](../adr/0047-member-career-level-optional-in-onboarding.md))
 - 경력 구분의 기준(몇 년부터 어느 칸인지)이 바뀌어도 이미 저장된 값의 뜻이 바뀌지 않는다 ([ADR-0023](../adr/0023-member-name-career-level-by-range.md))
 - 닉네임에 보이지 않는 문자(U+200B, U+3164)나 방향 제어 문자(U+202E)를 숨길 수 없다. 길이는 보이는 글자로 센다 ([ADR-0025](../adr/0025-member-nickname-allowlist-count-graphemes.md))
 - 상대 참가자에게 보이는 회원 정보는 닉네임과 아바타뿐이다. 이메일, 회원 ID는 노출하지 않는다 (인증/인가 설계 목표)
@@ -45,7 +45,7 @@ core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)
 | --- | --- | --- |
 | `nickname` | `VARCHAR(60)` NULL | 온보딩 전이면 NULL. 6자는 서버가 보이는 글자로 센다. 컬럼은 코드 포인트 상한(6자 × 글자당 10) |
 | `avatar_id` | `SMALLINT` NULL | 온보딩 전이면 NULL. 1, 2 |
-| `career_level` | `VARCHAR(20)` NULL | 온보딩 전이면 NULL. 아래 값 목록 |
+| `career_level` | `VARCHAR(20)` NULL | 선택 입력이라 온보딩 뒤에도 NULL일 수 있다. 아래 값 목록 |
 | `warning_count` | `INT` NOT NULL DEFAULT 0 | 노쇼 경고 횟수. 이 문서에서는 읽기만 한다 |
 
 V1 컬럼도 하나 바꾼다.
@@ -59,7 +59,7 @@ V1 컬럼도 하나 바꾼다.
 - `ck_member_credentials`: `status = 'WITHDRAWN'`이거나, `email`과 `password_hash`가 둘 다 NOT NULL
 - `uk_member_email`은 그대로 둔다. PostgreSQL 유니크 제약은 NULL끼리 겹쳐도 통과하므로 탈퇴 회원이 여럿이어도 된다
 
-- `ck_member_profile`: 세 프로필 컬럼이 모두 NULL이거나 모두 NOT NULL
+- `ck_member_profile`: `nickname`과 `avatar_id`가 모두 NULL이거나 모두 NOT NULL (`V14`가 경력을 뺐다)
 - `ck_member_career_level`: `career_level IN ('UNDER_1Y', 'Y1_TO_3', 'OVER_3Y')`
 - `ck_member_avatar_id`: `avatar_id IN (1, 2)`
 - `ck_member_warning_count`: `warning_count >= 0`
@@ -117,10 +117,11 @@ stateDiagram-v2
 1. 회원가입 → 로그인 상태 (auth)
 2. 브라우저: GET /api/v1/members/me → nickname이 null이면 온보딩 화면
 3. 브라우저 → core: POST /api/v1/members/me/onboarding { nickname, avatarId, careerLevel }
-4. core: 세 값 검증 → 프로필이 비어 있을 때만 한 번에 저장 → 200 + 내 정보
+4. core: 값 검증 → 프로필이 비어 있을 때만 한 번에 저장 → 200 + 내 정보
 ```
 
-- 세 값 모두 필수다. 하나라도 빠지면 400 `INVALID_REQUEST`
+- `nickname`과 `avatarId`는 필수다. 하나라도 빠지면 400 `INVALID_REQUEST`
+- `careerLevel`은 선택이다. 빼거나 `null`로 보내면 경력 구분 없이 온보딩을 마치고(`careerLevel`이 `null`), 나중에 `PATCH /api/v1/members/me`로 정한다. 모르는 값은 400이다 (정책 `MEM-01`, `MEM-06`)
 - 닉네임: 허용 목록에 있는 문자만, 보이는 글자로 1~6자 ([ADR-0025](../adr/0025-member-nickname-allowlist-count-graphemes.md))
   - 허용: 한글 완성형, 한글 자모(ㄱ~ㅣ), ASCII 영문·숫자·특수문자, 이모지(`Character.isExtendedPictographic` 또는 `isEmojiComponent`), 글자 사이 공백 1칸
   - 「차분한 수달」, 「ㅋㅋ」, 「노을!」, 「수달🦦」, 「👨‍👩‍👧」 통과. 앞뒤 공백, 연속 공백, 전각 공백, 탭, 빈 글자(U+3164), U+200B, U+202E, 한자는 400 `INVALID_REQUEST`. 앞뒤 공백은 지워 주지 않고 거절한다
@@ -135,14 +136,14 @@ stateDiagram-v2
 ### 내 정보
 
 - 탈퇴하지 않은 회원의 이메일, 프로필, 역할, 상태, 경고 횟수, 가입 시각을 준다
-- 온보딩 전이면 프로필 세 값이 null이다. 프론트는 이걸로 온보딩 화면을 띄운다
+- 온보딩 전이면 프로필 세 값이 null이다. 프론트는 `nickname`이 null인 것으로 온보딩 화면을 띄운다. 온보딩 뒤에도 `careerLevel`은 null일 수 있다(경력 구분 미입력)
 - 탈퇴 회원의 액세스 토큰(최대 31분 유효)으로 부르면 401 `INVALID_TOKEN`. 블랙리스트를 두지 않으므로 토큰 검증은 통과하지만 회원 조회에서 막는다 ([ADR-0005](../adr/0005-auth-logout-without-blacklist.md))
 
 ### 프로필 변경 (아바타·경력)
 
 - `PATCH /api/v1/members/me`는 `avatarId`와 `careerLevel` 중 하나 이상을 받는다. 보낸 필드만 바뀐다 ([ADR-0034](../adr/0034-member-change-career-level-after-onboarding.md))
 - `nickname`, 모르는 키, 빈 본문 `{}`, 값이 `null`인 필드가 오면 400 `INVALID_REQUEST`. 닉네임은 바꿀 수 없고, 온보딩 뒤 프로필 값은 지울 수 없다
-- 온보딩 전이면 409 `NOT_ONBOARDED`. 프로필 세 값이 함께 있다는 제약을 지키기 위해서다
+- 온보딩 전이면 409 `NOT_ONBOARDED`. 닉네임과 아바타가 함께 있다는 제약을 지키기 위해서다. 경력 구분을 비워 온보딩한 회원은 이 API로 처음 정할 수 있다 ([ADR-0047](../adr/0047-member-career-level-optional-in-onboarding.md))
 - 저장은 아래 한 문장으로 보낸 컬럼만 쓴다. 바뀐 행이 0이면 다시 읽어 탈퇴면 401, 아니면 409
 
   ```sql
@@ -271,7 +272,8 @@ stateDiagram-v2
 
 | 넣는 행 | 결과 |
 | --- | --- |
-| 프로필 세 값 중 하나만 NULL | `ck_member_profile` 위반 |
+| 닉네임과 아바타 중 하나만 NULL | `ck_member_profile` 위반 |
+| 닉네임·아바타만 있고 경력 NULL | 통과 (경력 구분은 선택) |
 | `avatar_id = 3`, `career_level = 'NEW'`, `warning_count = -1` | 각 CHECK 위반 |
 | `status = 'ACTIVE'`인데 `email` NULL | `ck_member_credentials` 위반 |
 | `status = 'WITHDRAWN'`, `email` NULL인 행 두 개 | 통과 (`uk_member_email`은 NULL끼리 겹쳐도 된다) |
@@ -284,10 +286,12 @@ stateDiagram-v2
 | 5개 API | 액세스 토큰 없음 | 401 `INVALID_TOKEN` |
 | 내 정보 | 온보딩 전 / 후 | 200, 프로필 null / 값 있음 |
 | 온보딩 | 정상 | 200, DB에 세 값 저장 |
+| 온보딩 | `careerLevel`을 빼거나 `null` | 200, `careerLevel`이 `null` |
 | 온보딩 | 「ㅋㅋ」, 이모지 닉네임 | 200, 보낸 문자열 그대로 저장 |
-| 온보딩 | 필드 하나 빠짐, 닉네임 거절 입력, `avatarId: 3`, `careerLevel: "NEW"` | 400 `INVALID_REQUEST` |
+| 온보딩 | 닉네임·아바타 빠짐, 닉네임 거절 입력, `avatarId: 3`, `careerLevel: "NEW"` | 400 `INVALID_REQUEST` |
 | 온보딩 | 두 번째 요청 | 409 `ALREADY_ONBOARDED`, 첫 값 그대로 |
 | 프로필 변경 | 아바타만 / 경력만 / 둘 다 | 200, 보낸 값만 바뀌고 나머지는 그대로 |
+| 프로필 변경 | 경력 없이 온보딩한 회원이 경력을 보냄 | 200, 경력이 정해진다 |
 | 프로필 변경 | 온보딩 전 | 409 `NOT_ONBOARDED` |
 | 프로필 변경 | `Content-Type: application/merge-patch+json` | 200 (`application/json`과 같다) |
 | 프로필 변경 | `nickname`이나 모르는 키가 같이 옴 | 400, DB 그대로 |
