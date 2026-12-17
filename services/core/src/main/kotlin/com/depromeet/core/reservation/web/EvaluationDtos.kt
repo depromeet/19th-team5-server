@@ -18,12 +18,12 @@ data class SubmitEvaluationRequest(
     val intervieweeId: Long?,
     @field:NotNull
     @field:Schema(
-        description = "좋았던 점 키워드 1~3개, 중복 불가",
-        example = "[\"QUESTION_UNDERSTANDING\", \"SPECIFIC_EXAMPLE\"]",
+        description = "좋았던 점 키워드 1개 이상(개수 제한 없음), 중복 불가",
+        example = "[\"CONFIDENT_ATTITUDE\", \"SPECIFIC_EXAMPLE\"]",
     )
     val goodKeywords: List<EvaluationKeyword>?,
     @field:NotNull
-    @field:Schema(description = "개선점 키워드 1~3개, 중복 불가", example = "[\"ANSWER_STRUCTURE\"]")
+    @field:Schema(description = "아쉬운 점 키워드 1개 이상(개수 제한 없음), 중복 불가. `NONE`(없어요)은 다른 키워드와 함께 보낼 수 없다", example = "[\"LACKS_EVIDENCE\"]")
     val improvementKeywords: List<EvaluationKeyword>?,
     @field:Schema(description = "한 줄 평(선택). 100글자 이내, 줄바꿈 불가. 비어 있으면 없는 것으로 본다", example = "사례를 구체적으로 설명했어요.", nullable = true)
     val comment: String? = null,

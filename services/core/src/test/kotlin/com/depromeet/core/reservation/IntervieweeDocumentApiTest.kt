@@ -73,10 +73,11 @@ class IntervieweeDocumentApiTest {
                 jsonPath("$.items[0].nickname") { value("차분한 수달") }
                 jsonPath("$.items[0].careerLevel") { value("UNDER_1Y") }
                 jsonPath("$.items[0].experiences.length()") { value(2) }
-                jsonPath("$.items[0].experiences[0].title") { value("최근 프로젝트") }
-                jsonPath("$.items[0].experiences[0].endMonth") { value(null) }
-                jsonPath("$.items[0].experiences[1].startMonth") { value("2025-03") }
-                jsonPath("$.items[0].experiences[1].endMonth") { value("2025-08") }
+                jsonPath("$.items[0].experiences[0].title") { value("좌석 예약 리디자인") }
+                jsonPath("$.items[0].experiences[0].startMonth") { value("2025-03") }
+                jsonPath("$.items[0].experiences[0].endMonth") { value("2025-08") }
+                jsonPath("$.items[0].experiences[1].title") { value("최근 프로젝트") }
+                jsonPath("$.items[0].experiences[1].endMonth") { value(null) }
                 jsonPath("$.items[0].coverLetters[0].title") { doesNotExist() }
                 jsonPath("$.items[0].coverLetters[0].content") { value("자유 형식 내용") }
                 jsonPath("$.items[0].portfolios.length()") { value(0) }
@@ -173,8 +174,9 @@ class IntervieweeDocumentApiTest {
     @Test
     fun `평가 마감이 지나면 409 DOCUMENTS_NOT_OPEN`() {
         jdbc.update(
-            "UPDATE interview_room SET starts_at = ? WHERE id = ?",
-            Timestamp.from(Instant.now().minus(Duration.ofMinutes(40))),
+            "UPDATE interview_room SET starts_at = ?, opens_at = ? WHERE id = ?",
+            Timestamp.from(Instant.now().minus(Duration.ofDays(2))),
+            Timestamp.from(Instant.now().minus(Duration.ofDays(3))),
             room,
         )
 

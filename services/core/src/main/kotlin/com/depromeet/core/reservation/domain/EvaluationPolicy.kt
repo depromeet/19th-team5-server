@@ -3,25 +3,32 @@ package com.depromeet.core.reservation.domain
 import com.depromeet.core.global.text.VisibleText
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
 
 /** 평가표 입력 규칙과 제출 시간 (docs/design/evaluation.md). 받은 값을 고치지 않고 그대로 검사한다 */
 object EvaluationPolicy {
     /** 한 줄 평 최대 글자 수 (EVL-03) */
     const val COMMENT_MAX = 100
 
-    /** 그룹마다 고르는 키워드 수 (EVL-07) */
+    /** 그룹마다 최소 1개를 고른다. 상한은 없다 (EVL-02) */
     const val KEYWORDS_MIN = 1
-    const val KEYWORDS_MAX = 3
 
-    /** 면접이 끝나고 평가표를 낼 수 있는 시간 (EVL-06) */
-    val GRACE: Duration = Duration.ofMinutes(5)
+    /** 평가 마감은 면접 당일 23:59(한국 시각)다 (EVL-01). 그 분이 끝나는 23:59:59까지 낼 수 있다 */
+    val DEADLINE_TIME: LocalTime = LocalTime.of(23, 59, 59)
 
     /** 서류는 면접 시작 이 시간 전부터 열린다 */
     val DOCUMENTS_LEAD: Duration = Duration.ofHours(1)
 
     fun interviewEndsAt(startsAt: Instant): Instant = startsAt + RoomStatus.INTERVIEW_LENGTH
 
-    fun deadline(startsAt: Instant): Instant = interviewEndsAt(startsAt) + GRACE
+    /** 면접이 끝난 날(한국 시각)의 23:59:59. 자정을 걸친 면접도 끝난 날에 마감해 마감이 면접 종료보다 앞서지 않는다 */
+    fun deadline(startsAt: Instant): Instant =
+        interviewEndsAt(startsAt)
+            .atZone(InterviewRoomPolicy.ZONE)
+            .toLocalDate()
+            .atTime(DEADLINE_TIME)
+            .atZone(InterviewRoomPolicy.ZONE)
+            .toInstant()
 
     /**
      * 결과 봉투는 평가 마감이 지난 뒤에 한꺼번에 연다 (EVL-14 개발 임시값). 마감 정각까지는 평가표를 낼 수 있어서
@@ -47,9 +54,16 @@ object EvaluationPolicy {
     /** 한 줄 평은 한 줄이라 줄바꿈도 막는다. 비어 있거나 공백뿐이면 없는 것으로 본다(호출하는 쪽이 null로 바꾼다) */
     fun isValidComment(raw: String): Boolean = !VisibleText.hasControlChar(raw) && VisibleText.fits(raw, COMMENT_MAX)
 
-    /** [keywords]가 [group]에 속하는 서로 다른 코드 1~3개인지 */
+    /**
+     * [keywords]가 [group]에 속하는 서로 다른 코드 1개 이상인지. 개수 상한은 없다.
+     * `없어요`([EvaluationKeyword.NONE])는 다른 아쉬운 점과 함께 고를 수 없다 (EVL-02)
+     */
     fun isValidKeywords(
         keywords: List<EvaluationKeyword>,
         group: EvaluationKeywordGroup,
-    ): Boolean = keywords.size in KEYWORDS_MIN..KEYWORDS_MAX && keywords.toSet().size == keywords.size && keywords.all { it.group == group }
+    ): Boolean =
+        keywords.size >= KEYWORDS_MIN &&
+            keywords.toSet().size == keywords.size &&
+            keywords.all { it.group == group } &&
+            (EvaluationKeyword.NONE !in keywords || keywords.size == 1)
 }

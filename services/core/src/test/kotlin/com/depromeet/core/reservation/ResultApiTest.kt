@@ -48,7 +48,7 @@ class ResultApiTest {
         )
         intervieweeToken = signup("me@example.com")
         jdbc.update("UPDATE member SET nickname = '차분한 수달', avatar_id = 1, career_level = 'UNDER_1Y' WHERE email = 'me@example.com'")
-        room = insertRoom(startsAt = minutesAgo(40))
+        room = insertRoom(startsAt = Instant.now().minus(Duration.ofDays(2))) // 평가 마감(면접 당일 23:59 KST)이 지난 방
         interviewee = insertReservation(room, memberId("me@example.com"), "INTERVIEWEE")
         otherInterviewee = insertReservation(room, insertMember("other@example.com", "조용한 고래"), "INTERVIEWEE")
         interviewer1 = insertReservation(room, insertMember("i1@example.com", "첫째 면접관"), "INTERVIEWER")
@@ -62,8 +62,8 @@ class ResultApiTest {
 
     @Test
     fun `키워드는 합쳐서 좋았던 점 먼저, 많이 고른 순으로 준다`() {
-        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE", "JOB_KNOWLEDGE"), listOf("ANSWER_STRUCTURE"), "사례가 구체적이었어요.")
-        evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("SPEAKING_PACE", "ANSWER_STRUCTURE"), null)
+        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE", "JOB_UNDERSTANDING"), listOf("LACKS_EVIDENCE"), "사례가 구체적이었어요.")
+        evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("TOO_FAST", "LACKS_EVIDENCE"), null)
 
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
@@ -72,23 +72,23 @@ class ResultApiTest {
                 jsonPath("$.room.title") { value("인성면접 A룸") }
                 jsonPath("$.keywords.length()") { value(4) }
                 jsonPath("$.keywords[0].code") { value("SPECIFIC_EXAMPLE") }
-                jsonPath("$.keywords[0].label") { value("구체적 사례") }
+                jsonPath("$.keywords[0].label") { value("구체적인 사례") }
                 jsonPath("$.keywords[0].type") { value("GOOD") }
                 jsonPath("$.keywords[0].count") { value(2) }
-                jsonPath("$.keywords[1].code") { value("JOB_KNOWLEDGE") }
+                jsonPath("$.keywords[1].code") { value("JOB_UNDERSTANDING") }
                 jsonPath("$.keywords[1].count") { value(1) }
-                jsonPath("$.keywords[2].code") { value("ANSWER_STRUCTURE") }
+                jsonPath("$.keywords[2].code") { value("LACKS_EVIDENCE") }
                 jsonPath("$.keywords[2].type") { value("IMPROVEMENT") }
                 jsonPath("$.keywords[2].count") { value(2) }
-                jsonPath("$.keywords[3].code") { value("SPEAKING_PACE") }
+                jsonPath("$.keywords[3].code") { value("TOO_FAST") }
                 jsonPath("$.keywords[3].count") { value(1) }
             }
     }
 
     @Test
     fun `한 줄 평은 면접관 번호로만 보이고 한 줄 평이 없는 면접관도 번호를 센다`() {
-        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("ANSWER_STRUCTURE"), null)
-        evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("ANSWER_STRUCTURE"), "구조만 다듬으면 좋겠어요.")
+        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), null)
+        evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "구조만 다듬으면 좋겠어요.")
 
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
@@ -101,7 +101,7 @@ class ResultApiTest {
 
     @Test
     fun `응답에 면접관의 닉네임이나 ID나 예약 ID가 없다`() {
-        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("ANSWER_STRUCTURE"), "좋아요")
+        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "좋아요")
 
         val body =
             mockMvc
@@ -158,7 +158,7 @@ class ResultApiTest {
 
     @Test
     fun `다른 면접자가 받은 평가는 섞이지 않는다`() {
-        evaluate(interviewer1, otherInterviewee, listOf("JOB_KNOWLEDGE"), listOf("KEY_SUMMARY"), "남의 한 줄 평")
+        evaluate(interviewer1, otherInterviewee, listOf("JOB_UNDERSTANDING"), listOf("LATE_CONCLUSION"), "남의 한 줄 평")
 
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }

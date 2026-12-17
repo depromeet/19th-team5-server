@@ -130,7 +130,9 @@ class ResultBoundaryTest {
         val MEMBER = setOf(MemberRole.MEMBER)
         val START: Instant = Instant.parse("2026-12-10T11:00:00Z")
         val ENDS: Instant = START.plus(Duration.ofMinutes(30))
-        val DEADLINE: Instant = ENDS.plus(Duration.ofMinutes(5))
+
+        // 면접 당일 23:59:59 KST (START는 20:00 KST)
+        val DEADLINE: Instant = Instant.parse("2026-12-10T14:59:59Z")
         val MICRO: Duration = Duration.ofNanos(1000)
     }
 }

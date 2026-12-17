@@ -103,7 +103,7 @@ class EvaluationConcurrencyTest {
         }
 
     private fun input(target: Long) =
-        EvaluationInput(target, listOf(EvaluationKeyword.SPECIFIC_EXAMPLE), listOf(EvaluationKeyword.ANSWER_STRUCTURE), null)
+        EvaluationInput(target, listOf(EvaluationKeyword.SPECIFIC_EXAMPLE), listOf(EvaluationKeyword.LACKS_EVIDENCE), null)
 
     /** 모든 작업을 같은 시점에 풀어 동시에 실행하고 결과를 모은다 */
     private fun race(tasks: List<() -> Result>): List<Result> {

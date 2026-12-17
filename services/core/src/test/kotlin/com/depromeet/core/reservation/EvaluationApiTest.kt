@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.reservation.domain.EvaluationPolicy
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -78,7 +79,7 @@ class EvaluationApiTest {
             .get(evaluations(room)) { bearer(interviewer) }
             .andExpect {
                 status { isOk() }
-                jsonPath("$.deadline") { value(startsAt.plus(Duration.ofMinutes(35)).toString()) }
+                jsonPath("$.deadline") { value(EvaluationPolicy.deadline(startsAt).toString()) }
                 jsonPath("$.interviewees.length()") { value(2) }
                 jsonPath("$.interviewees[0].intervieweeId") { value(intervieweeA.toInt()) }
                 jsonPath("$.interviewees[0].nickname") { value("차분한 수달") }
@@ -167,7 +168,7 @@ class EvaluationApiTest {
                 String::class.java,
                 intervieweeA,
             ),
-        ).containsExactly("ANSWER_STRUCTURE", "QUESTION_UNDERSTANDING", "SPECIFIC_EXAMPLE")
+        ).containsExactly("CONFIDENT_ATTITUDE", "LACKS_EVIDENCE", "SPECIFIC_EXAMPLE")
         assertThat(commentOf(intervieweeA)).isEqualTo("사례를 구체적으로 설명했어요.")
     }
 
@@ -268,9 +269,38 @@ class EvaluationApiTest {
     }
 
     @Test
+    fun `키워드는 그룹마다 개수 제한 없이 고를 수 있다`() {
+        val allGood = """["SPECIFIC_EXAMPLE","LOGICAL_ANSWER","CLEAR_DELIVERY","CONFIDENT_ATTITUDE","JOB_UNDERSTANDING"]"""
+        val allImprove = """["TOO_LONG","LACKS_EVIDENCE","TOO_FAST","LATE_CONCLUSION"]"""
+
+        mockMvc
+            .post(evaluations(room)) {
+                bearer(interviewer)
+                json("""{"intervieweeId":$intervieweeA,"goodKeywords":$allGood,"improvementKeywords":$allImprove}""")
+            }.andExpect { status { isCreated() } }
+
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM evaluation_keyword k JOIN evaluation e ON e.id = k.evaluation_id WHERE e.interviewee_reservation_id = ?",
+                Int::class.java,
+                intervieweeA,
+            ),
+        ).isEqualTo(9)
+    }
+
+    @Test
+    fun `없어요는 혼자 고르면 제출된다`() {
+        mockMvc
+            .post(evaluations(room)) {
+                bearer(interviewer)
+                json("""{"intervieweeId":$intervieweeA,"goodKeywords":["SPECIFIC_EXAMPLE"],"improvementKeywords":["NONE"]}""")
+            }.andExpect { status { isCreated() } }
+    }
+
+    @Test
     fun `잘못된 요청은 400 INVALID_REQUEST`() {
         val good = """["SPECIFIC_EXAMPLE"]"""
-        val improve = """["ANSWER_STRUCTURE"]"""
+        val improve = """["LACKS_EVIDENCE"]"""
         val bodies =
             listOf(
                 "필드 없음" to """{"goodKeywords":$good,"improvementKeywords":$improve}""",
@@ -278,12 +308,11 @@ class EvaluationApiTest {
                 "개선점 없음" to """{"intervieweeId":$intervieweeA,"goodKeywords":$good}""",
                 "좋은 점 빈 목록" to """{"intervieweeId":$intervieweeA,"goodKeywords":[],"improvementKeywords":$improve}""",
                 "개선점 빈 목록" to """{"intervieweeId":$intervieweeA,"goodKeywords":$good,"improvementKeywords":[]}""",
-                "좋은 점 4개" to
-                    """{"intervieweeId":$intervieweeA,"goodKeywords":["QUESTION_UNDERSTANDING","LOGICAL_STRUCTURE",""" +
-                    """"SPECIFIC_EXAMPLE","JOB_KNOWLEDGE"],"improvementKeywords":$improve}""",
+                "없어요와 다른 아쉬운 점을 함께" to
+                    """{"intervieweeId":$intervieweeA,"goodKeywords":$good,"improvementKeywords":["NONE","TOO_FAST"]}""",
                 "중복" to
                     """{"intervieweeId":$intervieweeA,"goodKeywords":["SPECIFIC_EXAMPLE","SPECIFIC_EXAMPLE"],"improvementKeywords":$improve}""",
-                "그룹이 다름" to """{"intervieweeId":$intervieweeA,"goodKeywords":["ANSWER_STRUCTURE"],"improvementKeywords":$improve}""",
+                "그룹이 다름" to """{"intervieweeId":$intervieweeA,"goodKeywords":["LACKS_EVIDENCE"],"improvementKeywords":$improve}""",
                 "그룹이 다름 2" to """{"intervieweeId":$intervieweeA,"goodKeywords":$good,"improvementKeywords":["SPECIFIC_EXAMPLE"]}""",
                 "모르는 코드" to """{"intervieweeId":$intervieweeA,"goodKeywords":["NOPE"],"improvementKeywords":$improve}""",
                 "줄바꿈" to """{"intervieweeId":$intervieweeA,"goodKeywords":$good,"improvementKeywords":$improve,"comment":"a\nb"}""",
@@ -317,7 +346,7 @@ class EvaluationApiTest {
     @Test
     fun `검증 순서 - 없는 방 404, 면접관 아님 403, 대상 아님 404, 시간 밖 409, 이미 냄 409`() {
         val interviewee = intervieweeAToken
-        val ended = insertRoom(startsAt = minutesAgo(60))
+        val ended = insertRoom(startsAt = daysAgo(2))
         val endedInterviewer = insertReservation(ended, interviewerMemberId, "INTERVIEWER")
         val endedInterviewee = insertReservation(ended, insertMember("e@example.com", "끝난 방"), "INTERVIEWEE")
 
@@ -360,7 +389,7 @@ class EvaluationApiTest {
         val ongoing = insertRoom(startsAt = minutesAgo(10))
         insertReservation(ongoing, interviewerMemberId, "INTERVIEWER")
         val ongoingTarget = insertReservation(ongoing, insertMember("o@example.com", "진행 중"), "INTERVIEWEE")
-        val late = insertRoom(startsAt = minutesAgo(41))
+        val late = insertRoom(startsAt = daysAgo(2))
         insertReservation(late, interviewerMemberId, "INTERVIEWER")
         val lateTarget = insertReservation(late, insertMember("l@example.com", "마감 뒤"), "INTERVIEWEE")
 
@@ -399,8 +428,8 @@ class EvaluationApiTest {
         intervieweeId: Long,
         comment: String? = null,
     ): String =
-        """{"intervieweeId":$intervieweeId,"goodKeywords":["QUESTION_UNDERSTANDING","SPECIFIC_EXAMPLE"],""" +
-            """"improvementKeywords":["ANSWER_STRUCTURE"]""" +
+        """{"intervieweeId":$intervieweeId,"goodKeywords":["CONFIDENT_ATTITUDE","SPECIFIC_EXAMPLE"],""" +
+            """"improvementKeywords":["LACKS_EVIDENCE"]""" +
             (comment?.let { ""","comment":"$it"""" } ?: "") + "}"
 
     private fun intervieweeIds(
@@ -491,6 +520,9 @@ class EvaluationApiTest {
         )!!
 
     private fun minutesAgo(minutes: Long): Instant = Instant.now().minus(Duration.ofMinutes(minutes))
+
+    /** 면접 당일 23:59(KST)가 이미 지난 방 */
+    private fun daysAgo(days: Long): Instant = Instant.now().minus(Duration.ofDays(days))
 
     private fun MockHttpServletRequestDsl.bearer(token: String) {
         header(HttpHeaders.AUTHORIZATION, "Bearer $token")

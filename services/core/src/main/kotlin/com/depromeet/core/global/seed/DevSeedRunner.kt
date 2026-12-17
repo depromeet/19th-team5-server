@@ -162,8 +162,8 @@ class DevSeedRunner(
         evaluation(
             p1Interviewer,
             p1Interviewee,
-            listOf("QUESTION_UNDERSTANDING", "SPECIFIC_EXAMPLE"),
-            listOf("ANSWER_STRUCTURE"),
+            listOf("CONFIDENT_ATTITUDE", "SPECIFIC_EXAMPLE"),
+            listOf("LACKS_EVIDENCE"),
             "경험을 구체적으로 말해서 이해가 잘 됐어요. 결론부터 말하면 더 좋겠습니다.",
             now,
         )
@@ -175,8 +175,8 @@ class DevSeedRunner(
         evaluation(
             p1Interviewer2,
             p1Interviewee,
-            listOf("LOGICAL_STRUCTURE", "KEY_DELIVERY"),
-            listOf("EXAMPLE_SPECIFICITY", "KEY_SUMMARY"),
+            listOf("LOGICAL_ANSWER", "CLEAR_DELIVERY"),
+            listOf("TOO_LONG", "LATE_CONCLUSION"),
             "차분하게 답변해서 믿음이 갔어요.",
             now,
         )
@@ -186,8 +186,8 @@ class DevSeedRunner(
         evaluation(
             p2Interviewer,
             p2Interviewee,
-            listOf("LOGICAL_STRUCTURE", "JOB_KNOWLEDGE", "KEY_DELIVERY"),
-            listOf("SPEAKING_PACE"),
+            listOf("LOGICAL_ANSWER", "JOB_UNDERSTANDING", "CLEAR_DELIVERY"),
+            listOf("TOO_FAST"),
             null,
             now,
         )
