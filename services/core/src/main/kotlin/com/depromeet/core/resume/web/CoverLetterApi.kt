@@ -22,7 +22,7 @@ private const val INPUT_RULES =
 /** [CoverLetterController]의 API 문서. 명세: 노션 멤버 API 명세, 설계: docs/design/resume.md */
 @Tag(name = "자기소개서", description = "내 자기소개서만 다룬다. 탈퇴한 회원의 토큰은 401 INVALID_TOKEN")
 interface CoverLetterApi {
-    @Operation(summary = "자기소개서 목록", description = "나중에 등록한 것 먼저. 없으면 `items: []`")
+    @Operation(summary = "자기소개서 목록", description = "등록한 순서대로. 없으면 `items: []`")
     fun list(jwt: Jwt): CoverLetterListResponse
 
     @Operation(summary = "자기소개서 등록", description = INPUT_RULES)

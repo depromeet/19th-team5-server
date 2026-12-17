@@ -80,7 +80,7 @@ class CoverLetterApiTest {
     }
 
     @Test
-    fun `나중에 등록한 것이 먼저 나온다`() {
+    fun `등록한 순서대로 나온다`() {
         create(token, body(content = "A"))
         create(token, body(content = "B"))
         create(token, body(content = "C"))
@@ -91,7 +91,7 @@ class CoverLetterApiTest {
                 .andReturn()
                 .response.contentAsString
         assertThat(Regex("\"content\":\"([^\"]+)\"").findAll(response).map { it.groupValues[1] }.toList())
-            .containsExactly("C", "B", "A")
+            .containsExactly("A", "B", "C")
     }
 
     @Test

@@ -22,7 +22,7 @@ private const val INPUT_RULES =
 /** [ExperienceController]의 API 문서. 명세: 노션 멤버 API 명세, 설계: docs/design/resume.md */
 @Tag(name = "경험·경력", description = "내 경험·경력만 다룬다. 탈퇴한 회원의 토큰은 401 INVALID_TOKEN")
 interface ExperienceApi {
-    @Operation(summary = "경험·경력 목록", description = "시작 월이 최근인 것 먼저, 같으면 나중에 등록한 것 먼저. 없으면 `items: []`")
+    @Operation(summary = "경험·경력 목록", description = "등록한 순서대로. 없으면 `items: []`")
     fun list(jwt: Jwt): ExperienceListResponse
 
     @Operation(summary = "경험·경력 등록", description = INPUT_RULES)
