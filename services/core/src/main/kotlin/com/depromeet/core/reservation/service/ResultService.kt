@@ -46,7 +46,7 @@ data class FeedbackResult(
  * 결과 봉투 (docs/design/evaluation.md 「결과 봉투」).
  *
  * - 예약한 면접자 본인만 본다. 남의 예약, 없는 예약, 면접관 예약, 취소된 예약은 구분하지 않고 404다
- * - 평가 마감이 지나기 전에는 409 `RESULT_NOT_READY` (EVL-14 개발 임시값)
+ * - 평가 마감이 지나기 전에는 409 `RESULT_NOT_READY` (정책 EVL-03)
  * - 예약과 방은 한 쿼리로 읽는다. 따로 읽으면 그 사이 방 취소가 끼어들 수 있다
  */
 @Service
