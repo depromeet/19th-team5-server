@@ -748,3 +748,161 @@ func TestNoShowSkippedWhenShortWaiting(t *testing.T) {
 		}
 	})
 }
+
+func TestOnFinish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		f := &fakeSender{}
+		var got []time.Time
+		start := time.Now()
+		r := NewRoom(f.send, Options{
+			Schedule: Schedule{
+				StartTime: start,
+				Duration:  360 * time.Second,
+			},
+			ExpectedInterviewees: 1,
+			OnFinish: func(_ context.Context, finishTime time.Time) {
+				got = append(got, finishTime)
+			},
+		})
+		defer r.Close()
+
+		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p2", roleInterviewee)
+		r.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
+		time.Sleep(30 * time.Second)
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"INTERVIEWING"}}`))
+		synctest.Wait()
+
+		want := []time.Time{start.Add(30 * time.Second)}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("OnFinish calls diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestDropout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		f := &fakeSender{}
+		type cancelCall struct {
+			Reason string
+			At     time.Time
+		}
+		var (
+			stages      []string
+			cancelCalls []cancelCall
+		)
+		start := time.Now()
+		r := NewRoom(f.send, Options{
+			Schedule: Schedule{
+				StartTime: start,
+				Duration:  10 * time.Minute,
+			},
+			ExpectedInterviewees: 2,
+			OnStageChange: func(_ context.Context, stage string) {
+				stages = append(stages, stage)
+			},
+			OnCancel: func(_ context.Context, reason string, cancelTime time.Time) {
+				cancelCalls = append(cancelCalls, cancelCall{Reason: reason, At: cancelTime})
+			},
+		})
+		defer r.Close()
+
+		// 2 interviewers + 2 interviewees in SEATING.
+		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p2", roleInterviewer)
+		r.Join(ctx, "p3", roleInterviewee)
+		r.Join(ctx, "p4", roleInterviewee)
+		synctest.Wait()
+		f.take()
+
+		// Dropping one seated interviewer during SEATING updates seatedParticipantIds
+		// without canceling because p2 remains.
+		r.Dropout(ctx, "p1")
+		synctest.Wait()
+		seating := wantState(t, statePayload{
+			Stage:                stageSeating,
+			ServerTime:           at("00:00:00"),
+			StageStartTime:       at("00:00:00"),
+			StageEndTime:         at("00:01:00"),
+			SeatedParticipantIDs: []string{"p2"},
+		})
+		if diff := cmp.Diff(to(seating, "p2", "p3", "p4"), f.take(), sentCmp); diff != "" {
+			t.Errorf("Dropout(p1) in SEATING: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// Both interviewees sit -> enter INTERVIEWING.
+		r.Receive(ctx, "p3", []byte(`{"type":"interview.sit"}`))
+		r.Receive(ctx, "p4", []byte(`{"type":"interview.sit"}`))
+		synctest.Wait()
+		f.take()
+
+		// One interviewee drops out during INTERVIEWING: 1:1 remains -> no cancel,
+		// and seatedParticipantIds is immutable after SEATING (no broadcast).
+		time.Sleep(time.Minute)
+		r.Dropout(ctx, "p3")
+		synctest.Wait()
+		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
+			t.Errorf("Dropout(p3) with p4 remaining: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// Last interviewee drops out -> interviewee count is 0 -> CANCELED (ROLE_EMPTY).
+		time.Sleep(time.Minute)
+		r.Dropout(ctx, "p4")
+		synctest.Wait()
+		canceled := wantState(t, statePayload{
+			Stage:                stageCanceled,
+			ServerTime:           at("00:02:00"),
+			StageStartTime:       at("00:02:00"),
+			SeatedParticipantIDs: []string{"p2", "p3", "p4"},
+			CancelReason:         cancelReasonRoleEmpty,
+		})
+		if diff := cmp.Diff(to(canceled, "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("Dropout(p4) emptying interviewees: sent messages diff (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]string{stageSeating, stageInterviewing, stageCanceled}, stages); diff != "" {
+			t.Errorf("OnStageChange stages diff (-want +got):\n%s", diff)
+		}
+		wantCancels := []cancelCall{{Reason: cancelReasonRoleEmpty, At: start.Add(2 * time.Minute)}}
+		if diff := cmp.Diff(wantCancels, cancelCalls); diff != "" {
+			t.Errorf("OnCancel calls diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestDropoutManualStartDoesNotCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		f := &fakeSender{}
+		var canceled bool
+		r := NewRoom(f.send, Options{
+			Schedule: Schedule{
+				StartTime: time.Now(),
+				Duration:  10 * time.Minute,
+			},
+			ExpectedInterviewees: 1,
+			ManualStart:          true,
+			OnCancel: func(_ context.Context, _ string, _ time.Time) {
+				canceled = true
+			},
+		})
+		defer r.Close()
+
+		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p2", roleInterviewee)
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`))
+		r.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
+		synctest.Wait()
+		f.take()
+
+		r.Dropout(ctx, "p2")
+		synctest.Wait()
+		if canceled {
+			t.Fatal("OnCancel called in ManualStart room, want no cancel")
+		}
+		if diff := cmp.Diff([]sentMessage(nil), f.take(), sentCmp); diff != "" {
+			t.Errorf("Dropout(p2) in ManualStart room: sent messages diff (-want +got):\n%s", diff)
+		}
+	})
+}

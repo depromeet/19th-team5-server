@@ -117,7 +117,7 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | `recording:choose` | 그 방 참가자 본인 | 본인 녹음 동의를 선택한다 | 미정 (녹음 설계에서 결정) |
 | `interview.sit` | 그 방 면접자 | 착석 단계에서 본인 착석을 알린다 | realtime |
 | `interview.askQuestion` | 그 방 면접관 | 질문 대상은 그 방 면접자다. 질문은 방 참가자 모두에게 3초간 보인다 | realtime |
-| `room.leave` | 그 방 참가자 | 즉시 퇴장한다. 이미 입장한 참가자는 면접 종료 전 다시 들어올 수 있고 별도 재입장 제한 시간은 없다. 연결 단절 시 30초 유예는 이 규칙과 별개다 | realtime |
+| `room.leave` | 그 방 참가자 | 즉시 퇴장한다. 대기실에서 나간 참가자는 면접 시작 전까지 제한 없이 다시 들어올 수 있다. 면접이 시작된 뒤(`SEATING`·`INTERVIEWING`)에는 연결이 끊긴 경우와 똑같이 5분 안에 다시 들어와야 하고, 대기실에서 나가 돌아오지 않은 참가자는 `SEATING` 시작부터 5분을 센다. 5분이 지나면 중도 이탈로 확정되어 `4010 NO_SHOW`로 막힌다(`INT-11`). 시연방에는 재입장 제한이 없다 | realtime |
 
 `interview.speak`에 대응하는 서버 메시지는 없다. 발화 여부는 받는 클라이언트가 판정하며, 서버는 이를 판정하거나 다른 참가자에게 알리지 않는다 ([ADR-0019](../adr/0019-voice-detect-speaking-on-client.md)).
 

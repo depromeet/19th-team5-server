@@ -159,12 +159,13 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	driver := pion.NewDriver(udpConn, tcpListener, pion.Options{PublicIP: cfg.voicePublicIP})
 	voiceSrv := signaling.NewServer(driver, logger)
 	core := coreClient{core: interviewpb.NewInterviewServiceClient(coreConn)}
-	var cancelTracker asyncTracker
+	var coreTracker asyncTracker
 
 	roomSrv := room.NewServer(verifier, core, room.Options{
 		Logger:             logger,
 		OriginPatterns:     cfg.originPatterns,
 		AttendanceRecorder: core,
+		DropoutReporter:    core,
 		DemoInterviewIDs:   cfg.demoInterviewIDs,
 		NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
 			return voiceSrv.NewRoom(send)
@@ -172,15 +173,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
 			return space.NewRoom(send)
 		},
-		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewIDs, func(callCtx context.Context, interviewID, reason string, cancelTime time.Time) {
-			cancelTracker.goRun(func() {
-				rpcCtx, cancel := context.WithTimeout(context.WithoutCancel(callCtx), coreCallTimeout)
-				defer cancel()
-				if err := core.CancelInterview(rpcCtx, interviewID, reason, cancelTime); err != nil {
-					logger.WarnContext(callCtx, "cancel interview RPC failed", "interviewId", interviewID, "reason", reason, "err", err)
-				}
-			})
-		}),
+		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewIDs, core, &coreTracker, logger),
 	})
 
 	mux := http.NewServeMux()
@@ -216,7 +209,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	if err := roomSrv.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("room server shutdown failed", "err", err)
 	}
-	cancelTracker.closeAndWait()
+	coreTracker.closeAndWait()
 	if err := driver.Close(); err != nil {
 		logger.Warn("voice driver close failed", "err", err)
 	}
@@ -265,11 +258,28 @@ func (t *asyncTracker) closeAndWait() {
 	t.wg.Wait()
 }
 
+// outcomeReporter reports how an interview ended. Rooms report concurrently, so
+// implementations must be safe for simultaneous use by multiple goroutines.
+type outcomeReporter interface {
+	FinishInterview(ctx context.Context, interviewID string, finishTime time.Time) error
+	CancelInterview(ctx context.Context, interviewID, reason string, cancelTime time.Time) error
+}
+
 // interviewRoomFactory returns a factory that starts each room's interview
-// with its reserved timetable and counts the reserved interviewees. Rooms
-// listed in demoInterviewIDs ignore their start time and wait for an
-// interviewer to start them.
-func interviewRoomFactory(demoInterviewIDs []string, onCancel func(ctx context.Context, interviewID, reason string, cancelTime time.Time)) room.InterviewRoomFactory {
+// with its reserved timetable and counts the reserved interviewees. When an
+// interview finishes or is canceled, the room reports it to reporter on a
+// goroutine tracked by tracker. Rooms listed in demoInterviewIDs ignore their
+// start time, wait for an interviewer to start them, and report nothing.
+func interviewRoomFactory(demoInterviewIDs []string, reporter outcomeReporter, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
+	report := func(ctx context.Context, interviewID, outcome string, call func(ctx context.Context) error) {
+		tracker.goRun(func() {
+			callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), coreCallTimeout)
+			defer cancel()
+			if err := call(callCtx); err != nil {
+				logger.WarnContext(ctx, "report interview outcome failed", "interviewId", interviewID, "outcome", outcome, "err", err)
+			}
+		})
+	}
 	return func(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), interviewID string, res room.Reservation) room.InterviewRoom {
 		var interviewees int
 		for _, m := range res.Members {
@@ -284,9 +294,16 @@ func interviewRoomFactory(demoInterviewIDs []string, onCancel func(ctx context.C
 			ManualStart:          demo,
 			OnStageChange:        onStageChange,
 		}
-		if !demo && onCancel != nil {
+		if !demo {
+			opts.OnFinish = func(ctx context.Context, finishTime time.Time) {
+				report(ctx, interviewID, "FINISHED", func(ctx context.Context) error {
+					return reporter.FinishInterview(ctx, interviewID, finishTime)
+				})
+			}
 			opts.OnCancel = func(ctx context.Context, reason string, cancelTime time.Time) {
-				onCancel(ctx, interviewID, reason, cancelTime)
+				report(ctx, interviewID, reason, func(ctx context.Context) error {
+					return reporter.CancelInterview(ctx, interviewID, reason, cancelTime)
+				})
 			}
 		}
 		return interview.NewRoom(send, opts)
@@ -367,11 +384,35 @@ func (c coreClient) RecordAttendance(ctx context.Context, interviewID, memberID 
 	return nil
 }
 
+// ReportDropout reports that a participant's grace period expired during
+// SEATING or INTERVIEWING.
+func (c coreClient) ReportDropout(ctx context.Context, interviewID, memberID string, dropoutTime time.Time) error {
+	_, err := c.core.ReportDropout(ctx, &interviewpb.ReportDropoutRequest{
+		Name:        "interviews/" + interviewID,
+		MemberId:    memberID,
+		DropoutTime: timestamppb.New(dropoutTime),
+	})
+	return err
+}
+
+// FinishInterview reports that an interview finished and records the actual
+// finish time.
+func (c coreClient) FinishInterview(ctx context.Context, interviewID string, finishTime time.Time) error {
+	_, err := c.core.FinishInterview(ctx, &interviewpb.FinishInterviewRequest{
+		Name:       "interviews/" + interviewID,
+		FinishTime: timestamppb.New(finishTime),
+	})
+	return err
+}
+
 // CancelInterview reports that an interview was canceled by the realtime server.
 func (c coreClient) CancelInterview(ctx context.Context, interviewID, reason string, cancelTime time.Time) error {
 	var pbReason interviewpb.CancelInterviewRequest_Reason
-	if reason == "INSUFFICIENT_PARTICIPANTS" {
+	switch reason {
+	case "INSUFFICIENT_PARTICIPANTS":
 		pbReason = interviewpb.CancelInterviewRequest_INSUFFICIENT_PARTICIPANTS
+	case "ROLE_EMPTY":
+		pbReason = interviewpb.CancelInterviewRequest_ROLE_EMPTY
 	}
 	_, err := c.core.CancelInterview(ctx, &interviewpb.CancelInterviewRequest{
 		Name:       "interviews/" + interviewID,

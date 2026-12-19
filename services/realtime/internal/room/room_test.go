@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -957,6 +959,10 @@ func (f *fakeInterviewRoom) Leave(_ context.Context, pid string) {
 	f.record("leave:" + pid)
 }
 
+func (f *fakeInterviewRoom) Dropout(_ context.Context, pid string) {
+	f.record("dropout:" + pid)
+}
+
 func (f *fakeInterviewRoom) Close() {
 	f.record("close")
 }
@@ -1073,6 +1079,7 @@ func TestInterviewClosedOnlyWhenRoomRemoved(t *testing.T) {
 			ctx := t.Context()
 			var ir *fakeInterviewRoom
 			h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+			h.demoInterviewIDs = []string{"i1"}
 			c1 := &fakeConn{}
 			s1 := h.newSession("m1", c1)
 			s1.handleMessage(ctx, joinMsg)
@@ -1416,6 +1423,34 @@ func TestRoomRecordAttendance(t *testing.T) {
 		}
 	})
 
+	t.Run("disconnect_during_attendance_still_starts_interview", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			release := make(chan struct{})
+			var ir *fakeInterviewRoom
+			h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+			h.attendanceRecorder = &fakeAttendanceRecorder{
+				fn: func(context.Context, string, string, time.Time) error {
+					<-release
+					return nil
+				},
+			}
+			s := h.newSession("m1", &fakeConn{})
+			s.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+			synctest.Wait()
+			s.disconnect(ctx)
+			close(release)
+			synctest.Wait()
+
+			// The first Join starts the interview timers, which end the interview
+			// and let the room go.
+			if diff := cmp.Diff([]string{"join:p1:INTERVIEWER", "leave:p1"}, ir.snapshot()); diff != "" {
+				t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
+			}
+			h.shutdown(ctx)
+		})
+	})
+
 	t.Run("disconnect_and_cancel_and_shutdown_during_attendance", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
@@ -1495,5 +1530,343 @@ func TestRoomRecordAttendance(t *testing.T) {
 				t.Errorf("InterviewRoom calls after shutdown during RecordAttendance diff (-want +got):\n%s", diff)
 			}
 		})
+	})
+}
+
+type dropoutCall struct {
+	InterviewID string
+	MemberID    string
+	DropoutTime time.Time
+}
+
+type fakeDropoutReporter struct {
+	mu    sync.Mutex
+	calls []dropoutCall
+	fn    func(ctx context.Context) error
+}
+
+func (f *fakeDropoutReporter) ReportDropout(ctx context.Context, interviewID, memberID string, dropoutTime time.Time) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, dropoutCall{InterviewID: interviewID, MemberID: memberID, DropoutTime: dropoutTime})
+	f.mu.Unlock()
+	if f.fn != nil {
+		return f.fn(ctx)
+	}
+	return nil
+}
+
+// snapshot returns the reported dropouts sorted by member ID, because timers
+// that expire together fire in no fixed order.
+func (f *fakeDropoutReporter) snapshot() []dropoutCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.SortedFunc(slices.Values(f.calls), func(a, b dropoutCall) int {
+		return strings.Compare(a.MemberID, b.MemberID)
+	})
+}
+
+func TestRoomWaitingGraceAndSeatingDropout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		var (
+			ir *fakeInterviewRoom
+			vr *fakeVoiceRoom
+			sr *fakeSpaceRoom
+		)
+		rep := &fakeDropoutReporter{}
+		store := &fakeStore{members: []Member{
+			{MemberID: "m1", Nickname: "I1", Role: RoleInterviewer, Avatar: "1"},
+			{MemberID: "m2", Nickname: "I2", Role: RoleInterviewer, Avatar: "2"},
+			{MemberID: "m3", Nickname: "E1", Role: RoleInterviewee, Avatar: "1"},
+		}}
+		h := newInterviewHub(store, &ir)
+		h.dropoutReporter = rep
+		h.newVoiceRoom = func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom {
+			vr = &fakeVoiceRoom{send: send}
+			return vr
+		}
+		h.newSpaceRoom = func(_ func(ctx context.Context, participantID string, msg []byte)) SpaceRoom {
+			sr = &fakeSpaceRoom{}
+			return sr
+		}
+		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+
+		c1, c2, c3 := &fakeConn{}, &fakeConn{}, &fakeConn{}
+		s1, s2, s3 := h.newSession("m1", c1), h.newSession("m2", c2), h.newSession("m3", c3)
+		s1.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		ir.onStageChange(ctx, stageWaiting)
+		synctest.Wait()
+		s2.handleMessage(ctx, joinMsg)
+		s3.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+
+		// m1 disconnects early in WAITING; 5m expiry cleans up resources without dropout.
+		s1.disconnect(ctx)
+		synctest.Wait()
+		time.Sleep(defaultGracePeriod)
+		synctest.Wait()
+		if got := rep.snapshot(); len(got) != 0 {
+			t.Fatalf("WAITING grace expiry reported dropouts %v, want none", got)
+		}
+
+		// m2 disconnects 2m before SEATING; still RECONNECTING when SEATING begins.
+		s2.disconnect(ctx)
+		synctest.Wait()
+		time.Sleep(2 * time.Minute)
+		seatingStart := time.Now()
+		ir.onStageChange(ctx, stageSeating)
+		synctest.Wait()
+
+		// 3m into SEATING (5m since m2 disconnected): m2's timer was reset at SEATING
+		// start, so neither m1 nor m2 has dropped out yet.
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+		if got := rep.snapshot(); len(got) != 0 {
+			t.Fatalf("3m into SEATING reported dropouts %v, want none", got)
+		}
+
+		// At SEATING + 5m: both m1 (awayTimer) and m2 (reset graceTimer) drop out.
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+
+		wantDropouts := []dropoutCall{
+			{InterviewID: "i1", MemberID: "m1", DropoutTime: seatingStart.Add(defaultGracePeriod)},
+			{InterviewID: "i1", MemberID: "m2", DropoutTime: seatingStart.Add(defaultGracePeriod)},
+		}
+		if diff := cmp.Diff(wantDropouts, rep.snapshot()); diff != "" {
+			t.Errorf("SEATING + 5m ReportDropout calls diff (-want +got):\n%s", diff)
+		}
+		// Both dropouts happen at the same time, so compare events in sorted order.
+		// m1 left the interview in WAITING and dropped out later; m2 only dropped out.
+		wantInterview := []string{
+			"dropout:p1", "dropout:p2",
+			"join:p1:INTERVIEWER", "join:p2:INTERVIEWER", "join:p3:INTERVIEWEE",
+			"leave:p1",
+		}
+		if diff := cmp.Diff(wantInterview, slices.Sorted(slices.Values(ir.snapshot()))); diff != "" {
+			t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
+		}
+		wantVoice := []string{"disconnect:p1", "disconnect:p2", "leave:p1", "leave:p2"}
+		if diff := cmp.Diff(wantVoice, slices.Sorted(slices.Values(vr.snapshot()))); diff != "" {
+			t.Errorf("VoiceRoom calls diff (-want +got):\n%s", diff)
+		}
+		wantSpace := []string{"join:p1", "join:p2", "join:p3", "leave:p1", "leave:p2"}
+		if diff := cmp.Diff(wantSpace, slices.Sorted(slices.Values(sr.snapshot()))); diff != "" {
+			t.Errorf("SpaceRoom calls diff (-want +got):\n%s", diff)
+		}
+		// Dropped-out m1 is blocked with 4010 NO_SHOW.
+		c1Retry := &fakeConn{}
+		h.newSession("m1", c1Retry).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, code, reason := c1Retry.closeState(); !closed || code != closeNoShow || reason != "NO_SHOW" {
+			t.Errorf("dropped-out m1 rejoin: closed=(%v,%d,%q), want (true,%d,NO_SHOW)", closed, code, reason, closeNoShow)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestRoomLeaveAwayTimerRejoinAndExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		var ir *fakeInterviewRoom
+		rep := &fakeDropoutReporter{
+			fn: func(context.Context) error {
+				return errors.New("core unavailable")
+			},
+		}
+		h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+		h.dropoutReporter = rep
+		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+
+		c1, c2 := &fakeConn{}, &fakeConn{}
+		s1, s2 := h.newSession("m1", c1), h.newSession("m2", c2)
+		s1.handleMessage(ctx, joinMsg)
+		s2.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		ir.onStageChange(ctx, stageInterviewing)
+		synctest.Wait()
+
+		// m1 leaves during INTERVIEWING -> 1000 close, removed from list, 5m away timer starts.
+		s1.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+		synctest.Wait()
+		if closed, code, _ := c1.closeState(); !closed || code != closeNormal {
+			t.Fatalf("m1 room.leave close = (%v,%d), want (true,%d)", closed, code, closeNormal)
+		}
+
+		// Rejoin within 4m -> keeps p1 and cancels away timer.
+		time.Sleep(4 * time.Minute)
+		c1Back := &fakeConn{}
+		s1Back := h.newSession("m1", c1Back)
+		s1Back.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if got := c1Back.messages()[0]; got != wireMessage(typeJoined, joinedPayload{ParticipantID: "p1"}) {
+			t.Errorf("m1 rejoin room.joined = %s, want p1", got)
+		}
+
+		// Past 5m and a stale away-expired callback: no dropout.
+		time.Sleep(2 * time.Minute)
+		h.mu.Lock()
+		r := h.rooms["i1"]
+		h.mu.Unlock()
+		r.post(func() { r.handleAwayExpired(ctx, "m1", 1) })
+		synctest.Wait()
+		if got := rep.snapshot(); len(got) != 0 {
+			t.Fatalf("rejoined m1 triggered dropouts %v, want none", got)
+		}
+
+		// m1 leaves again and lets 5m expire -> ReportDropout (logs error) + interview.Dropout + 4010 block.
+		leftAt := time.Now()
+		s1Back.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+		synctest.Wait()
+		time.Sleep(defaultGracePeriod)
+		synctest.Wait()
+		wantDropouts := []dropoutCall{{InterviewID: "i1", MemberID: "m1", DropoutTime: leftAt.Add(defaultGracePeriod)}}
+		if diff := cmp.Diff(wantDropouts, rep.snapshot()); diff != "" {
+			t.Errorf("ReportDropout calls diff (-want +got):\n%s", diff)
+		}
+
+		c1Blocked := &fakeConn{}
+		h.newSession("m1", c1Blocked).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, code, reason := c1Blocked.closeState(); !closed || code != closeNoShow || reason != "NO_SHOW" {
+			t.Errorf("dropped-out m1 rejoin: closed=(%v,%d,%q), want (true,%d,NO_SHOW)", closed, code, reason, closeNoShow)
+		}
+
+		// CANCELED takes priority (4012) over NO_SHOW (4010).
+		ir.onStageChange(ctx, stageCanceled)
+		synctest.Wait()
+		c1Canceled := &fakeConn{}
+		h.newSession("m1", c1Canceled).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, code, reason := c1Canceled.closeState(); !closed || code != closeRoomNotOpen || reason != "ROOM_NOT_OPEN" {
+			t.Errorf("dropped-out m1 join on CANCELED room: closed=(%v,%d,%q), want (true,%d,ROOM_NOT_OPEN)", closed, code, reason, closeRoomNotOpen)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestRoomLifetimeAndTerminalDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		var (
+			ir *fakeInterviewRoom
+			sr *fakeSpaceRoom
+		)
+		rep := &fakeDropoutReporter{}
+		store := &fakeStore{members: []Member{
+			{MemberID: "m1", Nickname: "I1", Role: RoleInterviewer, Avatar: "1"},
+			{MemberID: "m2", Nickname: "I2", Role: RoleInterviewer, Avatar: "2"},
+			{MemberID: "m3", Nickname: "E1", Role: RoleInterviewee, Avatar: "1"},
+		}}
+		h := newInterviewHub(store, &ir)
+		h.dropoutReporter = rep
+		h.newSpaceRoom = func(_ func(ctx context.Context, participantID string, msg []byte)) SpaceRoom {
+			sr = &fakeSpaceRoom{}
+			return sr
+		}
+		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+
+		// 1. Sole attended participant leaves during WAITING -> room stays alive in hub.
+		c1 := &fakeConn{}
+		s1 := h.newSession("m1", c1)
+		s1.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		ir.onStageChange(ctx, stageWaiting)
+		synctest.Wait()
+		s1.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+		synctest.Wait()
+		h.mu.Lock()
+		_, exists := h.rooms["i1"]
+		h.mu.Unlock()
+		if !exists {
+			t.Fatal("non-demo room with attended participant was removed while empty in WAITING")
+		}
+
+		// 2. Rejoin m1 and join m2, m3; enter INTERVIEWING.
+		s1 = h.newSession("m1", &fakeConn{})
+		s2 := h.newSession("m2", &fakeConn{})
+		s3 := h.newSession("m3", &fakeConn{})
+		s1.handleMessage(ctx, joinMsg)
+		s2.handleMessage(ctx, joinMsg)
+		s3.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		ir.onStageChange(ctx, stageInterviewing)
+		synctest.Wait()
+
+		// Start both a graceTimer (m1 disconnect) and an awayTimer (m2 leave).
+		s1.disconnect(ctx)
+		s2.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+		synctest.Wait()
+
+		// Enter FINISHED: stops and invalidates all grace/away timers.
+		h.mu.Lock()
+		r := h.rooms["i1"]
+		h.mu.Unlock()
+		ir.onStageChange(ctx, stageFinished)
+		synctest.Wait()
+		// Even stale callbacks after FINISHED are ignored.
+		r.post(func() { r.handleGraceExpired(ctx, "m1", 1) })
+		r.post(func() { r.handleAwayExpired(ctx, "m2", 1) })
+		time.Sleep(defaultGracePeriod + time.Minute)
+		synctest.Wait()
+		if got := rep.snapshot(); len(got) != 0 {
+			t.Fatalf("timers fired after FINISHED, reported dropouts %v, want none", got)
+		}
+
+		// m3 disconnects in FINISHED -> immediate removal without 5m grace.
+		// Because m1 (RECONNECTING) was already cleaned up on FINISHED, the room is removed immediately.
+		s3.disconnect(ctx)
+		synctest.Wait()
+		h.mu.Lock()
+		_, stillExists := h.rooms["i1"]
+		h.mu.Unlock()
+		if stillExists {
+			t.Error("room still registered after last participant disconnected in FINISHED")
+		}
+		// p1 left once in WAITING and once when FINISHED removed it from RECONNECTING.
+		wantSpace := []string{"join:p1", "leave:p1", "join:p1", "join:p2", "join:p3", "leave:p2", "leave:p1", "leave:p3"}
+		if diff := cmp.Diff(wantSpace, sr.snapshot()); diff != "" {
+			t.Errorf("SpaceRoom calls diff (-want +got):\n%s", diff)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestRoomShutdownCancelsDropoutReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		var (
+			ir          *fakeInterviewRoom
+			ctxCanceled bool
+		)
+		started := make(chan struct{})
+		rep := &fakeDropoutReporter{
+			fn: func(callCtx context.Context) error {
+				close(started)
+				<-callCtx.Done()
+				ctxCanceled = true
+				return callCtx.Err()
+			},
+		}
+		h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+		h.dropoutReporter = rep
+		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+
+		s1 := h.newSession("m1", &fakeConn{})
+		s1.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		ir.onStageChange(ctx, stageInterviewing)
+		synctest.Wait()
+
+		s1.disconnect(ctx)
+		synctest.Wait()
+		time.Sleep(defaultGracePeriod)
+		<-started
+
+		h.shutdown(ctx)
+		if !ctxCanceled {
+			t.Error("shutdown did not cancel in-flight ReportDropout context")
+		}
 	})
 }

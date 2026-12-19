@@ -66,7 +66,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 					sent = append(sent, msg)
 					mu.Unlock()
 				}
-				ir := interviewRoomFactory(demoIDs, nil)(send, nil, tt.interviewID, room.Reservation{
+				ir := interviewRoomFactory(demoIDs, &fakeOutcomeReporter{}, &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
 						{MemberID: "m2", Role: room.RoleInterviewee},
@@ -318,11 +318,13 @@ type fakeInterviewServer struct {
 	attendErr error
 	cancelErr error
 
-	mu            sync.Mutex
-	gotName       string
-	gotAuths      []string
-	gotAttendReqs []*interviewpb.RecordAttendanceRequest
-	gotCancelReqs []*interviewpb.CancelInterviewRequest
+	mu             sync.Mutex
+	gotName        string
+	gotAuths       []string
+	gotAttendReqs  []*interviewpb.RecordAttendanceRequest
+	gotDropoutReqs []*interviewpb.ReportDropoutRequest
+	gotFinishReqs  []*interviewpb.FinishInterviewRequest
+	gotCancelReqs  []*interviewpb.CancelInterviewRequest
 }
 
 func (s *fakeInterviewServer) GetInterview(ctx context.Context, req *interviewpb.GetInterviewRequest) (*interviewpb.Interview, error) {
@@ -342,6 +344,20 @@ func (s *fakeInterviewServer) RecordAttendance(_ context.Context, req *interview
 		return nil, s.attendErr
 	}
 	return &interviewpb.RecordAttendanceResponse{}, nil
+}
+
+func (s *fakeInterviewServer) ReportDropout(_ context.Context, req *interviewpb.ReportDropoutRequest) (*interviewpb.ReportDropoutResponse, error) {
+	s.mu.Lock()
+	s.gotDropoutReqs = append(s.gotDropoutReqs, req)
+	s.mu.Unlock()
+	return &interviewpb.ReportDropoutResponse{}, nil
+}
+
+func (s *fakeInterviewServer) FinishInterview(_ context.Context, req *interviewpb.FinishInterviewRequest) (*interviewpb.FinishInterviewResponse, error) {
+	s.mu.Lock()
+	s.gotFinishReqs = append(s.gotFinishReqs, req)
+	s.mu.Unlock()
+	return &interviewpb.FinishInterviewResponse{}, nil
 }
 
 func (s *fakeInterviewServer) CancelInterview(_ context.Context, req *interviewpb.CancelInterviewRequest) (*interviewpb.CancelInterviewResponse, error) {
@@ -537,16 +553,27 @@ func TestParsePublicIP(t *testing.T) {
 	}
 }
 
-func TestCoreClientRecordAttendanceAndCancelInterview(t *testing.T) {
+func TestCoreClientLifecycleRPCs(t *testing.T) {
 	srv := &fakeInterviewServer{resp: validResponse()}
 	client := newTestStore(t.Context(), t, srv)
 
 	cancelAt := testOpen.Add(10 * time.Minute)
+	dropoutAt := testStart.Add(6 * time.Minute)
+	finishAt := testStart.Add(30 * time.Minute)
 	if err := client.RecordAttendance(t.Context(), "31", "m1", testOpen); err != nil {
 		t.Fatalf("RecordAttendance() error = %v", err)
 	}
+	if err := client.ReportDropout(t.Context(), "31", "m2", dropoutAt); err != nil {
+		t.Fatalf("ReportDropout() error = %v", err)
+	}
+	if err := client.FinishInterview(t.Context(), "31", finishAt); err != nil {
+		t.Fatalf("FinishInterview() error = %v", err)
+	}
 	if err := client.CancelInterview(t.Context(), "31", "INSUFFICIENT_PARTICIPANTS", cancelAt); err != nil {
 		t.Fatalf("CancelInterview(INSUFFICIENT_PARTICIPANTS) error = %v", err)
+	}
+	if err := client.CancelInterview(t.Context(), "31", "ROLE_EMPTY", dropoutAt); err != nil {
+		t.Fatalf("CancelInterview(ROLE_EMPTY) error = %v", err)
 	}
 
 	wantAttend := []*interviewpb.RecordAttendanceRequest{{
@@ -554,14 +581,36 @@ func TestCoreClientRecordAttendanceAndCancelInterview(t *testing.T) {
 		MemberId:   "m1",
 		AttendTime: timestamppb.New(testOpen),
 	}}
-	wantCancel := []*interviewpb.CancelInterviewRequest{{
-		Name:       "interviews/31",
-		Reason:     interviewpb.CancelInterviewRequest_INSUFFICIENT_PARTICIPANTS,
-		CancelTime: timestamppb.New(cancelAt),
+	wantDropout := []*interviewpb.ReportDropoutRequest{{
+		Name:        "interviews/31",
+		MemberId:    "m2",
+		DropoutTime: timestamppb.New(dropoutAt),
 	}}
+	wantFinish := []*interviewpb.FinishInterviewRequest{{
+		Name:       "interviews/31",
+		FinishTime: timestamppb.New(finishAt),
+	}}
+	wantCancel := []*interviewpb.CancelInterviewRequest{
+		{
+			Name:       "interviews/31",
+			Reason:     interviewpb.CancelInterviewRequest_INSUFFICIENT_PARTICIPANTS,
+			CancelTime: timestamppb.New(cancelAt),
+		},
+		{
+			Name:       "interviews/31",
+			Reason:     interviewpb.CancelInterviewRequest_ROLE_EMPTY,
+			CancelTime: timestamppb.New(dropoutAt),
+		},
+	}
 	srv.mu.Lock()
 	if diff := cmp.Diff(wantAttend, srv.gotAttendReqs, protocmp.Transform()); diff != "" {
 		t.Errorf("RecordAttendance requests mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantDropout, srv.gotDropoutReqs, protocmp.Transform()); diff != "" {
+		t.Errorf("ReportDropout requests mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantFinish, srv.gotFinishReqs, protocmp.Transform()); diff != "" {
+		t.Errorf("FinishInterview requests mismatch (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff(wantCancel, srv.gotCancelReqs, protocmp.Transform()); diff != "" {
 		t.Errorf("CancelInterview requests mismatch (-want +got):\n%s", diff)
@@ -575,14 +624,43 @@ func TestCoreClientRecordAttendanceAndCancelInterview(t *testing.T) {
 	}
 }
 
-func TestInterviewRoomFactoryOnCancelAndAsyncTracker(t *testing.T) {
+type outcomeCall struct {
+	InterviewID string
+	Reason      string
+	At          time.Time
+}
+
+// fakeOutcomeReporter records outcome reports and fails every one.
+type fakeOutcomeReporter struct {
+	mu       sync.Mutex
+	finished []outcomeCall
+	canceled []outcomeCall
+}
+
+func (f *fakeOutcomeReporter) FinishInterview(_ context.Context, interviewID string, finishTime time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.finished = append(f.finished, outcomeCall{InterviewID: interviewID, At: finishTime})
+	return errors.New("core unavailable")
+}
+
+func (f *fakeOutcomeReporter) CancelInterview(_ context.Context, interviewID, reason string, cancelTime time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.canceled = append(f.canceled, outcomeCall{InterviewID: interviewID, Reason: reason, At: cancelTime})
+	return errors.New("core unavailable")
+}
+
+func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var canceled []string
-		factory := interviewRoomFactory([]string{"7"}, func(_ context.Context, interviewID, reason string, _ time.Time) {
-			canceled = append(canceled, interviewID+":"+reason)
-		})
+		var (
+			tr   asyncTracker
+			logs strings.Builder
+		)
+		rep := &fakeOutcomeReporter{}
+		factory := interviewRoomFactory([]string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
 		open := time.Now()
-		res := room.Reservation{
+		resCancel := room.Reservation{
 			Members: []room.Member{{MemberID: "m1", Role: room.RoleInterviewer}},
 			Schedule: room.Schedule{
 				WaitingRoomOpenTime: open,
@@ -591,8 +669,8 @@ func TestInterviewRoomFactoryOnCancelAndAsyncTracker(t *testing.T) {
 			},
 		}
 		noop := func(context.Context, string, []byte) {}
-		irReal := factory(noop, nil, "31", res)
-		irDemo := factory(noop, nil, "7", res)
+		irReal := factory(noop, nil, "31", resCancel)
+		irDemo := factory(noop, nil, "7", resCancel)
 		defer irReal.Close()
 		defer irDemo.Close()
 
@@ -602,19 +680,50 @@ func TestInterviewRoomFactoryOnCancelAndAsyncTracker(t *testing.T) {
 		time.Sleep(10 * time.Minute)
 		synctest.Wait()
 
-		if diff := cmp.Diff([]string{"31:INSUFFICIENT_PARTICIPANTS"}, canceled); diff != "" {
-			t.Errorf("onCancel calls diff (-want +got):\n%s", diff)
+		wantCanceled := []outcomeCall{{InterviewID: "31", Reason: "INSUFFICIENT_PARTICIPANTS", At: open.Add(10 * time.Minute)}}
+		if diff := cmp.Diff(wantCanceled, rep.canceled); diff != "" {
+			t.Errorf("CancelInterview calls diff (-want +got):\n%s", diff)
 		}
 
-		var (
-			tr   asyncTracker
-			runs int
-		)
-		tr.goRun(func() { runs++ })
+		// A finished interview is reported for a regular room but not for a demo room.
+		start := time.Now()
+		resFinish := room.Reservation{
+			Members: []room.Member{
+				{MemberID: "m1", Role: room.RoleInterviewer},
+				{MemberID: "m2", Role: room.RoleInterviewee},
+			},
+			Schedule: room.Schedule{
+				StartTime: start,
+				Duration:  5 * time.Minute,
+			},
+		}
+		irRealFinish := factory(noop, nil, "32", resFinish)
+		irDemoFinish := factory(noop, nil, "7", resFinish)
+		defer irRealFinish.Close()
+		defer irDemoFinish.Close()
+
+		irRealFinish.Join(ctx, "p1", string(room.RoleInterviewer))
+		irRealFinish.Join(ctx, "p2", string(room.RoleInterviewee))
+		irDemoFinish.Join(ctx, "p1", string(room.RoleInterviewer))
+		irDemoFinish.Join(ctx, "p2", string(room.RoleInterviewee))
+		irDemoFinish.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`))
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+
+		wantFinished := []outcomeCall{{InterviewID: "32", At: start.Add(5 * time.Minute)}}
+		if diff := cmp.Diff(wantFinished, rep.finished); diff != "" {
+			t.Errorf("FinishInterview calls diff (-want +got):\n%s", diff)
+		}
+		if got := strings.Count(logs.String(), "report interview outcome failed"); got != 2 {
+			t.Errorf("failed reports logged = %d, want 2; logs:\n%s", got, logs.String())
+		}
+
+		// After closeAndWait the tracker drops new work.
 		tr.closeAndWait()
+		var runs int
 		tr.goRun(func() { runs++ })
-		if runs != 1 {
-			t.Errorf("asyncTracker runs = %d, want 1", runs)
+		if runs != 0 {
+			t.Errorf("asyncTracker runs after closeAndWait = %d, want 0", runs)
 		}
 	})
 }
