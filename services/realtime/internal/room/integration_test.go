@@ -48,7 +48,6 @@ type wsParticipant struct {
 	Role          room.Role  `json:"role"`
 	Avatar        string     `json:"avatar"`
 	State         room.State `json:"state"`
-	Ready         bool       `json:"ready"`
 }
 
 type wsVoiceClient struct {
@@ -426,12 +425,9 @@ func TestRoomAndVoiceOverWebSocket(t *testing.T) {
 		t.Fatalf("c2 join room failed: %v", err)
 	}
 
-	if err := c1.sendJSON(ctx, "room.setReady", map[string]bool{"ready": true}); err != nil {
-		t.Fatalf("c1 send room.setReady failed: %v", err)
-	}
 	wantParticipants := []wsParticipant{
-		{ParticipantID: pid1, Nickname: "Alice", Role: room.RoleInterviewer, Avatar: "boy", State: room.StateConnected, Ready: true},
-		{ParticipantID: pid2, Nickname: "Bob", Role: room.RoleInterviewee, Avatar: "girl", State: room.StateConnected, Ready: false},
+		{ParticipantID: pid1, Nickname: "Alice", Role: room.RoleInterviewer, Avatar: "boy", State: room.StateConnected},
+		{ParticipantID: pid2, Nickname: "Bob", Role: room.RoleInterviewee, Avatar: "girl", State: room.StateConnected},
 	}
 	if err := c2.waitParticipants(wantParticipants); err != nil {
 		t.Fatalf("c2 waitParticipants: %v", err)
@@ -762,13 +758,12 @@ func TestVoiceWaitingSeatingAndFinishOverWebSocket(t *testing.T) {
 	}
 
 	// WebSocket stays open after FINISHED.
-	if err := c1.sendJSON(ctx, "room.setReady", map[string]bool{"ready": true}); err != nil {
-		t.Fatalf("room.setReady after FINISHED failed: %v", err)
+	if err := c1.sendJSON(ctx, "room.leave", nil); err != nil {
+		t.Fatalf("room.leave after FINISHED failed: %v", err)
 	}
 	wantParticipants := []wsParticipant{
-		{ParticipantID: pid1, Nickname: "I1", Role: room.RoleInterviewer, Avatar: "1", State: room.StateConnected, Ready: true},
-		{ParticipantID: pid2, Nickname: "I2", Role: room.RoleInterviewer, Avatar: "2", State: room.StateConnected, Ready: false},
-		{ParticipantID: pid3, Nickname: "E1", Role: room.RoleInterviewee, Avatar: "1", State: room.StateConnected, Ready: false},
+		{ParticipantID: pid2, Nickname: "I2", Role: room.RoleInterviewer, Avatar: "2", State: room.StateConnected},
+		{ParticipantID: pid3, Nickname: "E1", Role: room.RoleInterviewee, Avatar: "1", State: room.StateConnected},
 	}
 	if err := c3.waitParticipants(wantParticipants); err != nil {
 		t.Fatalf("after FINISHED, WebSocket did not stay open: %v", err)
