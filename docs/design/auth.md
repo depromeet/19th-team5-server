@@ -266,12 +266,12 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | --- | --- | --- | --- |
 | POST | `/api/v1/auth/email-verifications` | `{ "email", "purpose" }` | 204 |
 | POST | `/api/v1/auth/email-verifications/confirm` | `{ "email", "purpose", "code" }` | 200 `{ "verificationToken", "expiresIn" }` |
-| POST | `/api/v1/auth/signup` | `{ "email", "password", "verificationToken" }` | 201 + 리프레시 쿠키 + 토큰 응답 |
+| POST | `/api/v1/auth/signup` | `{ "email", "password", "verificationToken", "privacyConsent": { "agreed", "version" } }` | 201 + 리프레시 쿠키 + 토큰 응답 |
 | POST | `/api/v1/auth/password-reset` | `{ "verificationToken", "newPassword" }` | 204 + 리프레시 쿠키 삭제 |
 
 - `purpose`: `SIGNUP` 또는 `PASSWORD_RESET`. 같은 이메일이라도 용도가 다르면 코드, 쿨타임, 일일 한도를 따로 센다
 - `email`: 가입(`AUTH-03`)과 같은 규칙(최대 254자, ASCII, 소문자로 저장). `code`는 숫자 6자리
-- `signup`의 `email`은 검증 토큰에 묶인 이메일과 같아야 한다. 약관 동의 필드는 [#142](https://github.com/depromeet/19th-team5-server/issues/142)에서 같은 요청에 더한다
+- `signup`의 `email`은 검증 토큰에 묶인 이메일과 같아야 한다. 개인정보 수집·이용 동의(`privacyConsent`)는 아래 「가입 동의」를 따른다
 - `password-reset`은 이메일을 요청에 받지 않고 토큰에서 읽는다. 새 비밀번호는 `AUTH-05` 규칙이다. 성공하면 그 회원의 리프레시 토큰을 모두 폐기하고(`RevokeReason.PASSWORD_CHANGED`) 새 토큰은 발급하지 않으며, 현재 브라우저의 리프레시 쿠키를 지운다. 이미 발급된 액세스 토큰은 만료(최대 30분)까지 유효하다
 
 **규칙** (`AUTH-04`)
@@ -304,6 +304,7 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | 400 | `VERIFICATION_TOKEN_INVALID` | 토큰이 없음·만료·이미 사용됨, 이메일 또는 용도가 다름 |
 | 400 | `INVALID_PASSWORD_FORMAT` | 비밀번호 규칙 위반 (`signup`, `password-reset`) |
 | 409 | `DUPLICATE_EMAIL` | `signup`에서 이미 가입된 이메일 |
+| 409 | `TERMS_VERSION_MISMATCH` | `signup`의 `privacyConsent.version`이 지금 시행 중인 처리방침 버전이 아님 |
 | 429 | `EMAIL_CODE_COOLDOWN` | 재발송 쿨타임 60초 안 (`Retry-After`) |
 | 429 | `EMAIL_CODE_DAILY_LIMIT` | 일일 발송 5회 초과 |
 
@@ -326,6 +327,34 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 - 앞에 프록시가 없으므로 IP는 연결의 remote address를 쓰고 `X-Forwarded-For`는 믿지 않는다. IPv6는 /64 단위로 센다
 - 한도 값은 구현 때 정한다
 
+### 가입 동의 (개인정보 처리방침)
+
+가입에는 개인정보 수집·이용 동의 1종이 필수다. 선택 동의는 없다 ([`AUTH-02`](../policy.md)).
+
+- 처리방침 본문은 DB가 아니라 repo의 `terms/privacy/<버전>.md`에 둔다
+  - 버전은 시행일(`2026-12-19`)이다. 내용이 실질적으로 바뀔 때만 새 파일을 추가하고, 옛 파일은 지우지 않는다. 오타 수정은 버전을 올리지 않는다
+  - 현재 버전은 설정 `terms.privacy.current` 한 곳에서 정한다
+- 가입 화면의 `보기`는 본문을 서버에서 받아 온다. 프론트에 본문을 복사해 두지 않아 프론트와 서버의 버전이 따로 놀지 않는다
+  - `GET /api/v1/terms/privacy` (인증 없음) → `{ "version": "2026-12-19", "content": "마크다운 본문" }`
+- signup 요청에 `privacyConsent: { "agreed": true, "version": "2026-12-19" }`을 담는다
+  - `agreed`가 `true`가 아니거나 `privacyConsent`가 없으면 `400 INVALID_REQUEST`
+  - `version`이 현재 버전과 다르면 `409 TERMS_VERSION_MISMATCH`. 가입 화면을 열어 둔 사이 처리방침이 개정된 경우로, 프론트는 본문을 다시 받아 재동의를 받는다. 사용자가 본 글과 기록되는 버전이 어긋나지 않게 하려는 검사다
+- 가입 트랜잭션 안에서 동의를 저장한다. 가입이 롤백되면 동의 행도 남지 않는다
+
+`member_term_agreement`
+
+| 컬럼 | 값 | 비고 |
+| --- | --- | --- |
+| `member_id` | 회원 ID | |
+| `term_type` | `PRIVACY` | 약관이 늘어도 컬럼 변경 없이 값만 추가한다 |
+| `term_version` | `2026-12-19` | 파일명과 같은 값 |
+| `agreed_at` | 동의 시각 | 서버가 가입 처리 시각으로 기록한다 |
+
+- `(member_id, term_type, term_version)`은 유일하다. 더블 클릭이나 재시도로 같은 행이 두 번 생기지 않는다
+- 개정 후 재동의는 기존 행을 고치지 않고 새 행을 추가한다. 재동의 대상은 현재 버전 행이 없는 회원이다
+- IP와 User-Agent는 저장하지 않는다. 개인정보를 더 받게 되기 때문이다
+- 탈퇴 시 동의 기록을 삭제할지 보관할지는 미정이다 (정책 미확정 항목 `AUTH-02`)
+
 ## 권한 모델
 
 | 층 | 저장 | 값 | 누가 판단 |
@@ -347,8 +376,9 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | --- | --- | --- |
 | POST | `/api/v1/auth/email-verifications` | 이메일 인증코드 발송 |
 | POST | `/api/v1/auth/email-verifications/confirm` | 이메일 인증코드 확인 (검증 토큰 발급) |
-| POST | `/api/v1/auth/signup` | 회원가입 (검증 토큰 필요, 가입 직후 로그인 상태) |
+| POST | `/api/v1/auth/signup` | 회원가입 (검증 토큰과 개인정보 수집·이용 동의 필요, 가입 직후 로그인 상태) |
 | POST | `/api/v1/auth/password-reset` | 비밀번호 재설정 (검증 토큰 필요) |
+| GET | `/api/v1/terms/privacy` | 개인정보 처리방침 본문과 현재 버전 (인증 없음) |
 | POST | `/api/v1/auth/login` | 로그인 |
 | POST | `/api/v1/auth/reissue` | 액세스 토큰 재발급 |
 | POST | `/api/v1/auth/logout` | 로그아웃 |

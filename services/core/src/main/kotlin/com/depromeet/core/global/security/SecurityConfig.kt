@@ -77,7 +77,7 @@ class SecurityConfig(
         /** 공개키 목록. realtime이 받아 간다 */
         const val JWKS_PATH = "/.well-known/jwks.json"
 
-        /** 액세스 토큰 없이 부르는 인증 API. 재발급·로그아웃은 리프레시 쿠키만 본다 */
+        /** 액세스 토큰 없이 부르는 API. 재발급·로그아웃은 리프레시 쿠키만 본다. 처리방침 본문은 가입 화면에서 로그인 전에 읽는다 */
         val TOKENLESS_PATHS =
             listOf(
                 "/api/v1/auth/email-verifications",
@@ -87,6 +87,7 @@ class SecurityConfig(
                 "/api/v1/auth/login",
                 "/api/v1/auth/reissue",
                 "/api/v1/auth/logout",
+                "/api/v1/terms/privacy",
             )
 
         /** 액세스 토큰 없이 부르는 API 전체. API 문서에서 자물쇠와 401 응답을 빼는 데 쓴다 */

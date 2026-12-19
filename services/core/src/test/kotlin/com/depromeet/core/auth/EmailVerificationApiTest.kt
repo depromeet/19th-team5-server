@@ -1,5 +1,6 @@
 package com.depromeet.core.auth
 
+import com.depromeet.core.TEST_PRIVACY_VERSION
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.email.EmailCodeMailer
 import com.depromeet.core.auth.email.EmailVerificationPurpose
@@ -227,7 +228,7 @@ class EmailVerificationApiTest {
 
     @Test
     fun `이미 가입한 이메일로 SIGNUP을 보내도 같은 204이고 메일만 가지 않는다`() {
-        memberService.signup("user@example.com", "abcd1234!")
+        memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
 
         send("user@example.com", "SIGNUP").andExpect { status { isNoContent() } }
 
@@ -360,7 +361,7 @@ class EmailVerificationApiTest {
         mockMvc
             .post("/api/v1/auth/signup") {
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"email":"user@example.com","password":"abcd1234!"}"""
+                content = """{"email":"user@example.com","password":"abcd1234!","privacyConsent":{"agreed":true,"version":"$TEST_PRIVACY_VERSION"}}"""
             }.andExpect {
                 status { isBadRequest() }
                 jsonPath("$.code") { value("INVALID_REQUEST") }
@@ -370,7 +371,7 @@ class EmailVerificationApiTest {
 
     @Test
     fun `용도가 다른 토큰이나 만료된 토큰으로는 가입할 수 없다`() {
-        memberService.signup("user@example.com", "abcd1234!")
+        memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
         val reset = verified("user@example.com", "PASSWORD_RESET")
         signup("user@example.com", "abcd1234!", reset).andExpect {
             status { isBadRequest() }
@@ -400,7 +401,7 @@ class EmailVerificationApiTest {
     @Test
     fun `이미 가입된 이메일이면 409 DUPLICATE_EMAIL이고 토큰은 소비되지 않는다`() {
         val token = verified("user@example.com", "SIGNUP")
-        memberService.signup("user@example.com", "abcd1234!")
+        memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
 
         signup("user@example.com", "abcd1234!", token).andExpect {
             status { isConflict() }
@@ -414,7 +415,7 @@ class EmailVerificationApiTest {
 
     @Test
     fun `재설정하면 새 비밀번호로 로그인되고 모든 기기가 로그아웃되며 새 토큰은 주지 않는다`() {
-        memberService.signup("user@example.com", "abcd1234!")
+        memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
         login("user@example.com", "abcd1234!").andExpect { status { isOk() } }
         login("user@example.com", "abcd1234!").andExpect { status { isOk() } }
         val before = jdbc.queryForObject("SELECT count(*) FROM refresh_token", Int::class.java)
@@ -444,7 +445,7 @@ class EmailVerificationApiTest {
 
     @Test
     fun `재설정의 새 비밀번호가 규칙을 어기면 400이고 토큰은 소비되지 않는다`() {
-        memberService.signup("user@example.com", "abcd1234!")
+        memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
         val token = verified("user@example.com", "PASSWORD_RESET")
 
         reset(token, "short1").andExpect {
@@ -458,7 +459,7 @@ class EmailVerificationApiTest {
     @Test
     fun `가입 용도 토큰으로는 재설정할 수 없다`() {
         val token = verified("user@example.com", "SIGNUP")
-        memberService.signup("user@example.com", "abcd1234!")
+        memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
 
         reset(token, "newpass123").andExpect {
             status { isBadRequest() }
@@ -470,7 +471,7 @@ class EmailVerificationApiTest {
     @Test
     fun `인증 뒤 탈퇴한 회원의 재설정 토큰은 아무것도 바꾸지 않고 같은 204다`() {
         // 인증을 마친 뒤 재설정 전에 탈퇴한 경우다
-        memberService.signup("user@example.com", "abcd1234!")
+        memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
         val token = verified("user@example.com", "PASSWORD_RESET")
         jdbc.update("UPDATE member SET email = NULL, password_hash = NULL, status = 'WITHDRAWN'")
 
@@ -526,7 +527,7 @@ class EmailVerificationApiTest {
     ): ResultActionsDsl =
         mockMvc.post("/api/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
-            content = """{"email":"$email","password":"$password","verificationToken":"$token"}"""
+            content = """{"email":"$email","password":"$password","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"$TEST_PRIVACY_VERSION"}}"""
         }
 
     private fun reset(

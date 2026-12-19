@@ -4,6 +4,7 @@ import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.repository.MemberRepository
+import com.depromeet.core.terms.TermAgreementRepository
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
@@ -21,7 +22,12 @@ import java.util.Optional
  */
 class MemberServiceRaceTest {
     private val repository: MemberRepository = mock(MemberRepository::class.java)
-    private val service = MemberService(repository, PasswordEncoderFactories.createDelegatingPasswordEncoder(), Clock.systemUTC())
+    private val service = MemberService(
+            repository,
+            mock(TermAgreementRepository::class.java),
+            PasswordEncoderFactories.createDelegatingPasswordEncoder(),
+            Clock.systemUTC(),
+        )
 
     @Test
     fun `프로필 변경이 0행인 사이 온보딩이 커밋되면 500이 아니라 409 NOT_ONBOARDED`() {

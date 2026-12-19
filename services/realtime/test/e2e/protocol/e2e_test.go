@@ -62,6 +62,20 @@ func httpBaseURL(wsURL string) string {
 	}
 }
 
+// currentPrivacyVersion은 대상 core가 지금 시행 중인 개인정보 처리방침 버전을 읽는다.
+// 가입 요청이 이 버전을 그대로 보내야 하므로, core의 terms.privacy.current를 올려도 테스트가 깨지지 않는다.
+func currentPrivacyVersion(ctx context.Context, t *testing.T, coreURL string) string {
+	t.Helper()
+	var privacy struct {
+		Version string `json:"version"`
+	}
+	doJSON(ctx, t, http.MethodGet, coreURL+"/api/v1/terms/privacy", "", nil, &privacy)
+	if privacy.Version == "" {
+		t.Fatal("GET /api/v1/terms/privacy returned empty version")
+	}
+	return privacy.Version
+}
+
 // verifiedEmailToken verifies email the way signup requires and returns the
 // verification token. Core's local and dev profiles fix the code to 111111.
 func verifiedEmailToken(ctx context.Context, t *testing.T, coreURL, email string) string {

@@ -103,6 +103,7 @@ class RoutePermissionTest {
                 "POST /api/v1/auth/login" to PUBLIC,
                 "POST /api/v1/auth/reissue" to PUBLIC,
                 "POST /api/v1/auth/logout" to PUBLIC,
+                "GET /api/v1/terms/privacy" to PUBLIC,
                 "POST /api/v1/auth/ws-ticket" to "session:ws-ticket",
                 "GET /.well-known/jwks.json" to PUBLIC,
                 "GET /api/v1/members/me" to "member:read",

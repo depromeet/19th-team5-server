@@ -8,6 +8,7 @@ import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
+import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
@@ -49,7 +50,7 @@ class AuthController(
     override fun signup(
         @Valid @RequestBody request: SignupRequest,
     ): ResponseEntity<TokenResponse> =
-        respond(HttpStatus.CREATED, authService.signup(request.email!!, request.password!!, request.verificationToken!!))
+        respond(HttpStatus.CREATED, authService.signup(request.email!!, request.password!!, request.verificationToken!!, request.privacyConsent!!.version!!))
 
     /** 새 토큰은 주지 않는다. 현재 브라우저의 리프레시 쿠키도 지우고, 사용자는 다시 로그인한다 */
     @PostMapping("/password-reset")
@@ -105,6 +106,17 @@ data class SignupRequest(
     /** 이메일 인증코드 확인(`POST /auth/email-verifications/confirm`)에서 받은 일회용 토큰. 이메일이 토큰의 이메일과 같아야 한다 */
     @field:NotBlank @field:Size(max = 128)
     val verificationToken: String?,
+    /** 개인정보 수집·이용 동의 (policy.md `AUTH-02`). 빠지거나 `agreed`가 true가 아니면 400 */
+    @field:NotNull @field:Valid
+    val privacyConsent: PrivacyConsentRequest?,
+)
+
+/** @property version `GET /api/v1/terms/privacy`에서 받아 사용자에게 보여 준 버전. 지금 버전과 다르면 409 TERMS_VERSION_MISMATCH */
+data class PrivacyConsentRequest(
+    @field:NotNull @field:AssertTrue
+    val agreed: Boolean?,
+    @field:NotBlank
+    val version: String?,
 )
 
 data class SendEmailCodeRequest(

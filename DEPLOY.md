@@ -284,6 +284,7 @@ E2E_EXPECT_UPLOAD_HOST=<버킷>.s3.<리전>.amazonaws.com E2E_APP_ORIGIN=https:/
 ```bash
 docker compose exec -T postgres psql -U core -d core -c "
 begin;
+delete from member_term_agreement where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from refresh_token where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from refresh_token_family where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from member where email like 'e2e-%@example.com';

@@ -185,6 +185,7 @@ GET /api/v1/members/2/resume/files/1
 | `POST /api/v1/auth/email-verifications/confirm` | `PUBLIC` |
 | `POST /api/v1/auth/signup` | `PUBLIC` (이메일 검증 토큰 필요) |
 | `POST /api/v1/auth/password-reset` | `PUBLIC` (이메일 검증 토큰 필요) |
+| `GET /api/v1/terms/privacy` | `PUBLIC` |
 | `POST /api/v1/auth/login` | `PUBLIC` |
 | `POST /api/v1/auth/reissue` | `PUBLIC` (리프레시 쿠키 검증) |
 | `POST /api/v1/auth/logout` | `PUBLIC` (리프레시 쿠키가 있으면 폐기) |

@@ -275,7 +275,10 @@ func (s *stack) reserveNewMember(ctx context.Context, t *testing.T, roomID int64
 		AccessToken string `json:"accessToken"`
 	}
 	doJSON(ctx, t, http.MethodPost, s.coreURL+"/api/v1/auth/signup", "",
-		map[string]string{"email": m.email, "password": "e2e-test-1234", "verificationToken": verifiedEmailToken(ctx, t, s.coreURL, m.email)}, &tokens)
+		map[string]any{
+			"email": m.email, "password": "e2e-test-1234", "verificationToken": verifiedEmailToken(ctx, t, s.coreURL, m.email),
+			"privacyConsent": map[string]any{"agreed": true, "version": currentPrivacyVersion(ctx, t, s.coreURL)},
+		}, &tokens)
 	m.token = tokens.AccessToken
 	doJSON(ctx, t, http.MethodPost, s.coreURL+"/api/v1/members/me/onboarding", m.token,
 		map[string]any{"nickname": "이투이", "avatarId": 1}, nil)
