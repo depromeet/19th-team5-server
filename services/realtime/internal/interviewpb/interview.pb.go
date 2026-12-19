@@ -77,6 +77,61 @@ func (Participant_Role) EnumDescriptor() ([]byte, []int) {
 	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{2, 0}
 }
 
+// Why the interview was canceled by the realtime server. New values may be
+// added.
+type CancelInterviewRequest_Reason int32
+
+const (
+	// Not set.
+	CancelInterviewRequest_REASON_UNSPECIFIED CancelInterviewRequest_Reason = 0
+	// Fewer than the minimum required participants attended by the no-show
+	// deadline.
+	CancelInterviewRequest_INSUFFICIENT_PARTICIPANTS CancelInterviewRequest_Reason = 1
+	// All participants of one role dropped out during the interview.
+	CancelInterviewRequest_ROLE_EMPTY CancelInterviewRequest_Reason = 2
+)
+
+// Enum value maps for CancelInterviewRequest_Reason.
+var (
+	CancelInterviewRequest_Reason_name = map[int32]string{
+		0: "REASON_UNSPECIFIED",
+		1: "INSUFFICIENT_PARTICIPANTS",
+		2: "ROLE_EMPTY",
+	}
+	CancelInterviewRequest_Reason_value = map[string]int32{
+		"REASON_UNSPECIFIED":        0,
+		"INSUFFICIENT_PARTICIPANTS": 1,
+		"ROLE_EMPTY":                2,
+	}
+)
+
+func (x CancelInterviewRequest_Reason) Enum() *CancelInterviewRequest_Reason {
+	p := new(CancelInterviewRequest_Reason)
+	*p = x
+	return p
+}
+
+func (x CancelInterviewRequest_Reason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CancelInterviewRequest_Reason) Descriptor() protoreflect.EnumDescriptor {
+	return file_depromeet_interview_v1_interview_proto_enumTypes[1].Descriptor()
+}
+
+func (CancelInterviewRequest_Reason) Type() protoreflect.EnumType {
+	return &file_depromeet_interview_v1_interview_proto_enumTypes[1]
+}
+
+func (x CancelInterviewRequest_Reason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CancelInterviewRequest_Reason.Descriptor instead.
+func (CancelInterviewRequest_Reason) EnumDescriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{9, 0}
+}
+
 // An interview's timetable and reserved participants.
 // (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
 //
@@ -93,9 +148,11 @@ type Interview struct {
 	Participants []*Participant `protobuf:"bytes,6,rep,name=participants,proto3" json:"participants,omitempty"`
 	// How long the interview lasts, counted from `start_time`. Must be
 	// positive.
-	Duration      *durationpb.Duration `protobuf:"bytes,7,opt,name=duration,proto3" json:"duration,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Duration *durationpb.Duration `protobuf:"bytes,7,opt,name=duration,proto3" json:"duration,omitempty"`
+	// When the waiting room opens. Must not be after `start_time`.
+	WaitingRoomOpenTime *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=waiting_room_open_time,json=waitingRoomOpenTime,proto3" json:"waiting_room_open_time,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Interview) Reset() {
@@ -152,6 +209,13 @@ func (x *Interview) GetParticipants() []*Participant {
 func (x *Interview) GetDuration() *durationpb.Duration {
 	if x != nil {
 		return x.Duration
+	}
+	return nil
+}
+
+func (x *Interview) GetWaitingRoomOpenTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.WaitingRoomOpenTime
 	}
 	return nil
 }
@@ -283,17 +347,582 @@ func (x *Participant) GetAvatarId() int32 {
 	return 0
 }
 
+// Request message for `InterviewService.RecordAttendance`.
+type RecordAttendanceRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The resource name of the interview. Format: `interviews/{interview}`.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The attending member's ID, matching the WebSocket ticket `sub` claim.
+	// (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
+	MemberId string `protobuf:"bytes,2,opt,name=member_id,json=memberId,proto3" json:"member_id,omitempty"`
+	// When the member first entered the waiting room.
+	AttendTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=attend_time,json=attendTime,proto3" json:"attend_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordAttendanceRequest) Reset() {
+	*x = RecordAttendanceRequest{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordAttendanceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordAttendanceRequest) ProtoMessage() {}
+
+func (x *RecordAttendanceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordAttendanceRequest.ProtoReflect.Descriptor instead.
+func (*RecordAttendanceRequest) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *RecordAttendanceRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RecordAttendanceRequest) GetMemberId() string {
+	if x != nil {
+		return x.MemberId
+	}
+	return ""
+}
+
+func (x *RecordAttendanceRequest) GetAttendTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AttendTime
+	}
+	return nil
+}
+
+// Response message for `InterviewService.RecordAttendance`.
+type RecordAttendanceResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordAttendanceResponse) Reset() {
+	*x = RecordAttendanceResponse{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordAttendanceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordAttendanceResponse) ProtoMessage() {}
+
+func (x *RecordAttendanceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordAttendanceResponse.ProtoReflect.Descriptor instead.
+func (*RecordAttendanceResponse) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{4}
+}
+
+// Request message for `InterviewService.ReportDropout`.
+type ReportDropoutRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The resource name of the interview. Format: `interviews/{interview}`.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The dropped-out member's ID, matching the WebSocket ticket `sub` claim.
+	// (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
+	MemberId string `protobuf:"bytes,2,opt,name=member_id,json=memberId,proto3" json:"member_id,omitempty"`
+	// When the 5-minute grace period expired.
+	DropoutTime   *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=dropout_time,json=dropoutTime,proto3" json:"dropout_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportDropoutRequest) Reset() {
+	*x = ReportDropoutRequest{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportDropoutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportDropoutRequest) ProtoMessage() {}
+
+func (x *ReportDropoutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportDropoutRequest.ProtoReflect.Descriptor instead.
+func (*ReportDropoutRequest) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ReportDropoutRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ReportDropoutRequest) GetMemberId() string {
+	if x != nil {
+		return x.MemberId
+	}
+	return ""
+}
+
+func (x *ReportDropoutRequest) GetDropoutTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DropoutTime
+	}
+	return nil
+}
+
+// Response message for `InterviewService.ReportDropout`.
+type ReportDropoutResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportDropoutResponse) Reset() {
+	*x = ReportDropoutResponse{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportDropoutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportDropoutResponse) ProtoMessage() {}
+
+func (x *ReportDropoutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportDropoutResponse.ProtoReflect.Descriptor instead.
+func (*ReportDropoutResponse) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{6}
+}
+
+// Request message for `InterviewService.FinishInterview`.
+type FinishInterviewRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The resource name of the interview. Format: `interviews/{interview}`.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// When the interview actually finished.
+	FinishTime    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishInterviewRequest) Reset() {
+	*x = FinishInterviewRequest{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishInterviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishInterviewRequest) ProtoMessage() {}
+
+func (x *FinishInterviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishInterviewRequest.ProtoReflect.Descriptor instead.
+func (*FinishInterviewRequest) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *FinishInterviewRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FinishInterviewRequest) GetFinishTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishTime
+	}
+	return nil
+}
+
+// Response message for `InterviewService.FinishInterview`.
+type FinishInterviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishInterviewResponse) Reset() {
+	*x = FinishInterviewResponse{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishInterviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishInterviewResponse) ProtoMessage() {}
+
+func (x *FinishInterviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishInterviewResponse.ProtoReflect.Descriptor instead.
+func (*FinishInterviewResponse) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{8}
+}
+
+// Request message for `InterviewService.CancelInterview`.
+type CancelInterviewRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The resource name of the interview. Format: `interviews/{interview}`.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The reason for canceling the interview.
+	Reason CancelInterviewRequest_Reason `protobuf:"varint,2,opt,name=reason,proto3,enum=depromeet.interview.v1.CancelInterviewRequest_Reason" json:"reason,omitempty"`
+	// When the interview was canceled.
+	CancelTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=cancel_time,json=cancelTime,proto3" json:"cancel_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelInterviewRequest) Reset() {
+	*x = CancelInterviewRequest{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelInterviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelInterviewRequest) ProtoMessage() {}
+
+func (x *CancelInterviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelInterviewRequest.ProtoReflect.Descriptor instead.
+func (*CancelInterviewRequest) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *CancelInterviewRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CancelInterviewRequest) GetReason() CancelInterviewRequest_Reason {
+	if x != nil {
+		return x.Reason
+	}
+	return CancelInterviewRequest_REASON_UNSPECIFIED
+}
+
+func (x *CancelInterviewRequest) GetCancelTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CancelTime
+	}
+	return nil
+}
+
+// Response message for `InterviewService.CancelInterview`.
+type CancelInterviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelInterviewResponse) Reset() {
+	*x = CancelInterviewResponse{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelInterviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelInterviewResponse) ProtoMessage() {}
+
+func (x *CancelInterviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelInterviewResponse.ProtoReflect.Descriptor instead.
+func (*CancelInterviewResponse) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{10}
+}
+
+// A question asked during an interview.
+// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+//
+//	(ADR-0030). Ordinarily, this needs `google.api.resource` (AIP-123). --)
+type InterviewQuestion struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The resource name of the question.
+	// Format: `interviews/{interview}/questions/{question}`.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The server-assigned question identifier (output only).
+	QuestionId string `protobuf:"bytes,2,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
+	// The member ID of the interviewer who asked the question.
+	// (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
+	InterviewerMemberId string `protobuf:"bytes,3,opt,name=interviewer_member_id,json=interviewerMemberId,proto3" json:"interviewer_member_id,omitempty"`
+	// The member ID of the interviewee to whom the question was asked.
+	// (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
+	TargetMemberId string `protobuf:"bytes,4,opt,name=target_member_id,json=targetMemberId,proto3" json:"target_member_id,omitempty"`
+	// The question text (1 to 200 grapheme clusters, not blank).
+	Text string `protobuf:"bytes,5,opt,name=text,proto3" json:"text,omitempty"`
+	// When the question was asked.
+	AskTime       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=ask_time,json=askTime,proto3" json:"ask_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InterviewQuestion) Reset() {
+	*x = InterviewQuestion{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InterviewQuestion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InterviewQuestion) ProtoMessage() {}
+
+func (x *InterviewQuestion) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InterviewQuestion.ProtoReflect.Descriptor instead.
+func (*InterviewQuestion) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *InterviewQuestion) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *InterviewQuestion) GetQuestionId() string {
+	if x != nil {
+		return x.QuestionId
+	}
+	return ""
+}
+
+func (x *InterviewQuestion) GetInterviewerMemberId() string {
+	if x != nil {
+		return x.InterviewerMemberId
+	}
+	return ""
+}
+
+func (x *InterviewQuestion) GetTargetMemberId() string {
+	if x != nil {
+		return x.TargetMemberId
+	}
+	return ""
+}
+
+func (x *InterviewQuestion) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *InterviewQuestion) GetAskTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AskTime
+	}
+	return nil
+}
+
+// Request message for `InterviewService.CreateInterviewQuestion`.
+// (-- api-linter: core::0133::request-id-field=disabled
+//
+//	aip.dev/not-precedent: Question IDs are database auto-increment values
+//	assigned by core, so `interview_question_id` is omitted (AIP-133 data
+//	plane exception). --)
+type CreateInterviewQuestionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The interview under which to create the question.
+	// Format: `interviews/{interview}`.
+	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
+	// The question to create.
+	InterviewQuestion *InterviewQuestion `protobuf:"bytes,2,opt,name=interview_question,json=interviewQuestion,proto3" json:"interview_question,omitempty"`
+	// A unique UUID for idempotent retries (AIP-155).
+	RequestId     string `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateInterviewQuestionRequest) Reset() {
+	*x = CreateInterviewQuestionRequest{}
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateInterviewQuestionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateInterviewQuestionRequest) ProtoMessage() {}
+
+func (x *CreateInterviewQuestionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depromeet_interview_v1_interview_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateInterviewQuestionRequest.ProtoReflect.Descriptor instead.
+func (*CreateInterviewQuestionRequest) Descriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *CreateInterviewQuestionRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *CreateInterviewQuestionRequest) GetInterviewQuestion() *InterviewQuestion {
+	if x != nil {
+		return x.InterviewQuestion
+	}
+	return nil
+}
+
+func (x *CreateInterviewQuestionRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
 var File_depromeet_interview_v1_interview_proto protoreflect.FileDescriptor
 
 const file_depromeet_interview_v1_interview_proto_rawDesc = "" +
 	"\n" +
-	"&depromeet/interview/v1/interview.proto\x12\x16depromeet.interview.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9d\x02\n" +
+	"&depromeet/interview/v1/interview.proto\x12\x16depromeet.interview.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xee\x02\n" +
 	"\tInterview\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x129\n" +
 	"\n" +
 	"start_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12G\n" +
 	"\fparticipants\x18\x06 \x03(\v2#.depromeet.interview.v1.ParticipantR\fparticipants\x125\n" +
-	"\bduration\x18\a \x01(\v2\x19.google.protobuf.DurationR\bdurationJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x0fcommon_durationR\x0fcustom_durationR\rfree_duration\")\n" +
+	"\bduration\x18\a \x01(\v2\x19.google.protobuf.DurationR\bduration\x12O\n" +
+	"\x16waiting_room_open_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x13waitingRoomOpenTimeJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x0fcommon_durationR\x0fcustom_durationR\rfree_duration\")\n" +
 	"\x13GetInterviewRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\xe1\x01\n" +
 	"\vParticipant\x12\x1b\n" +
@@ -304,9 +933,54 @@ const file_depromeet_interview_v1_interview_proto_rawDesc = "" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vINTERVIEWER\x10\x01\x12\x0f\n" +
-	"\vINTERVIEWEE\x10\x022r\n" +
+	"\vINTERVIEWEE\x10\x02\"\x87\x01\n" +
+	"\x17RecordAttendanceRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
+	"\tmember_id\x18\x02 \x01(\tR\bmemberId\x12;\n" +
+	"\vattend_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"attendTime\"\x1a\n" +
+	"\x18RecordAttendanceResponse\"\x86\x01\n" +
+	"\x14ReportDropoutRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
+	"\tmember_id\x18\x02 \x01(\tR\bmemberId\x12=\n" +
+	"\fdropout_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\vdropoutTime\"\x17\n" +
+	"\x15ReportDropoutResponse\"i\n" +
+	"\x16FinishInterviewRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12;\n" +
+	"\vfinish_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishTime\"\x19\n" +
+	"\x17FinishInterviewResponse\"\x89\x02\n" +
+	"\x16CancelInterviewRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12M\n" +
+	"\x06reason\x18\x02 \x01(\x0e25.depromeet.interview.v1.CancelInterviewRequest.ReasonR\x06reason\x12;\n" +
+	"\vcancel_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"cancelTime\"O\n" +
+	"\x06Reason\x12\x16\n" +
+	"\x12REASON_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19INSUFFICIENT_PARTICIPANTS\x10\x01\x12\x0e\n" +
+	"\n" +
+	"ROLE_EMPTY\x10\x02\"\x19\n" +
+	"\x17CancelInterviewResponse\"\xf1\x01\n" +
+	"\x11InterviewQuestion\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
+	"\vquestion_id\x18\x02 \x01(\tR\n" +
+	"questionId\x122\n" +
+	"\x15interviewer_member_id\x18\x03 \x01(\tR\x13interviewerMemberId\x12(\n" +
+	"\x10target_member_id\x18\x04 \x01(\tR\x0etargetMemberId\x12\x12\n" +
+	"\x04text\x18\x05 \x01(\tR\x04text\x125\n" +
+	"\bask_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\aaskTime\"\xb1\x01\n" +
+	"\x1eCreateInterviewQuestionRequest\x12\x16\n" +
+	"\x06parent\x18\x01 \x01(\tR\x06parent\x12X\n" +
+	"\x12interview_question\x18\x02 \x01(\v2).depromeet.interview.v1.InterviewQuestionR\x11interviewQuestion\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x03 \x01(\tR\trequestId2\xbd\x05\n" +
 	"\x10InterviewService\x12^\n" +
-	"\fGetInterview\x12+.depromeet.interview.v1.GetInterviewRequest\x1a!.depromeet.interview.v1.InterviewB\x93\x01\n" +
+	"\fGetInterview\x12+.depromeet.interview.v1.GetInterviewRequest\x1a!.depromeet.interview.v1.Interview\x12u\n" +
+	"\x10RecordAttendance\x12/.depromeet.interview.v1.RecordAttendanceRequest\x1a0.depromeet.interview.v1.RecordAttendanceResponse\x12l\n" +
+	"\rReportDropout\x12,.depromeet.interview.v1.ReportDropoutRequest\x1a-.depromeet.interview.v1.ReportDropoutResponse\x12r\n" +
+	"\x0fFinishInterview\x12..depromeet.interview.v1.FinishInterviewRequest\x1a/.depromeet.interview.v1.FinishInterviewResponse\x12r\n" +
+	"\x0fCancelInterview\x12..depromeet.interview.v1.CancelInterviewRequest\x1a/.depromeet.interview.v1.CancelInterviewResponse\x12|\n" +
+	"\x17CreateInterviewQuestion\x126.depromeet.interview.v1.CreateInterviewQuestionRequest\x1a).depromeet.interview.v1.InterviewQuestionB\x93\x01\n" +
 	"$com.depromeet.core.interview.grpc.v1B\x0eInterviewProtoP\x01ZYgithub.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb;interviewpbb\x06proto3"
 
 var (
@@ -321,28 +995,57 @@ func file_depromeet_interview_v1_interview_proto_rawDescGZIP() []byte {
 	return file_depromeet_interview_v1_interview_proto_rawDescData
 }
 
-var file_depromeet_interview_v1_interview_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_depromeet_interview_v1_interview_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_depromeet_interview_v1_interview_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_depromeet_interview_v1_interview_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_depromeet_interview_v1_interview_proto_goTypes = []any{
-	(Participant_Role)(0),         // 0: depromeet.interview.v1.Participant.Role
-	(*Interview)(nil),             // 1: depromeet.interview.v1.Interview
-	(*GetInterviewRequest)(nil),   // 2: depromeet.interview.v1.GetInterviewRequest
-	(*Participant)(nil),           // 3: depromeet.interview.v1.Participant
-	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 5: google.protobuf.Duration
+	(Participant_Role)(0),                  // 0: depromeet.interview.v1.Participant.Role
+	(CancelInterviewRequest_Reason)(0),     // 1: depromeet.interview.v1.CancelInterviewRequest.Reason
+	(*Interview)(nil),                      // 2: depromeet.interview.v1.Interview
+	(*GetInterviewRequest)(nil),            // 3: depromeet.interview.v1.GetInterviewRequest
+	(*Participant)(nil),                    // 4: depromeet.interview.v1.Participant
+	(*RecordAttendanceRequest)(nil),        // 5: depromeet.interview.v1.RecordAttendanceRequest
+	(*RecordAttendanceResponse)(nil),       // 6: depromeet.interview.v1.RecordAttendanceResponse
+	(*ReportDropoutRequest)(nil),           // 7: depromeet.interview.v1.ReportDropoutRequest
+	(*ReportDropoutResponse)(nil),          // 8: depromeet.interview.v1.ReportDropoutResponse
+	(*FinishInterviewRequest)(nil),         // 9: depromeet.interview.v1.FinishInterviewRequest
+	(*FinishInterviewResponse)(nil),        // 10: depromeet.interview.v1.FinishInterviewResponse
+	(*CancelInterviewRequest)(nil),         // 11: depromeet.interview.v1.CancelInterviewRequest
+	(*CancelInterviewResponse)(nil),        // 12: depromeet.interview.v1.CancelInterviewResponse
+	(*InterviewQuestion)(nil),              // 13: depromeet.interview.v1.InterviewQuestion
+	(*CreateInterviewQuestionRequest)(nil), // 14: depromeet.interview.v1.CreateInterviewQuestionRequest
+	(*timestamppb.Timestamp)(nil),          // 15: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),            // 16: google.protobuf.Duration
 }
 var file_depromeet_interview_v1_interview_proto_depIdxs = []int32{
-	4, // 0: depromeet.interview.v1.Interview.start_time:type_name -> google.protobuf.Timestamp
-	3, // 1: depromeet.interview.v1.Interview.participants:type_name -> depromeet.interview.v1.Participant
-	5, // 2: depromeet.interview.v1.Interview.duration:type_name -> google.protobuf.Duration
-	0, // 3: depromeet.interview.v1.Participant.role:type_name -> depromeet.interview.v1.Participant.Role
-	2, // 4: depromeet.interview.v1.InterviewService.GetInterview:input_type -> depromeet.interview.v1.GetInterviewRequest
-	1, // 5: depromeet.interview.v1.InterviewService.GetInterview:output_type -> depromeet.interview.v1.Interview
-	5, // [5:6] is the sub-list for method output_type
-	4, // [4:5] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	15, // 0: depromeet.interview.v1.Interview.start_time:type_name -> google.protobuf.Timestamp
+	4,  // 1: depromeet.interview.v1.Interview.participants:type_name -> depromeet.interview.v1.Participant
+	16, // 2: depromeet.interview.v1.Interview.duration:type_name -> google.protobuf.Duration
+	15, // 3: depromeet.interview.v1.Interview.waiting_room_open_time:type_name -> google.protobuf.Timestamp
+	0,  // 4: depromeet.interview.v1.Participant.role:type_name -> depromeet.interview.v1.Participant.Role
+	15, // 5: depromeet.interview.v1.RecordAttendanceRequest.attend_time:type_name -> google.protobuf.Timestamp
+	15, // 6: depromeet.interview.v1.ReportDropoutRequest.dropout_time:type_name -> google.protobuf.Timestamp
+	15, // 7: depromeet.interview.v1.FinishInterviewRequest.finish_time:type_name -> google.protobuf.Timestamp
+	1,  // 8: depromeet.interview.v1.CancelInterviewRequest.reason:type_name -> depromeet.interview.v1.CancelInterviewRequest.Reason
+	15, // 9: depromeet.interview.v1.CancelInterviewRequest.cancel_time:type_name -> google.protobuf.Timestamp
+	15, // 10: depromeet.interview.v1.InterviewQuestion.ask_time:type_name -> google.protobuf.Timestamp
+	13, // 11: depromeet.interview.v1.CreateInterviewQuestionRequest.interview_question:type_name -> depromeet.interview.v1.InterviewQuestion
+	3,  // 12: depromeet.interview.v1.InterviewService.GetInterview:input_type -> depromeet.interview.v1.GetInterviewRequest
+	5,  // 13: depromeet.interview.v1.InterviewService.RecordAttendance:input_type -> depromeet.interview.v1.RecordAttendanceRequest
+	7,  // 14: depromeet.interview.v1.InterviewService.ReportDropout:input_type -> depromeet.interview.v1.ReportDropoutRequest
+	9,  // 15: depromeet.interview.v1.InterviewService.FinishInterview:input_type -> depromeet.interview.v1.FinishInterviewRequest
+	11, // 16: depromeet.interview.v1.InterviewService.CancelInterview:input_type -> depromeet.interview.v1.CancelInterviewRequest
+	14, // 17: depromeet.interview.v1.InterviewService.CreateInterviewQuestion:input_type -> depromeet.interview.v1.CreateInterviewQuestionRequest
+	2,  // 18: depromeet.interview.v1.InterviewService.GetInterview:output_type -> depromeet.interview.v1.Interview
+	6,  // 19: depromeet.interview.v1.InterviewService.RecordAttendance:output_type -> depromeet.interview.v1.RecordAttendanceResponse
+	8,  // 20: depromeet.interview.v1.InterviewService.ReportDropout:output_type -> depromeet.interview.v1.ReportDropoutResponse
+	10, // 21: depromeet.interview.v1.InterviewService.FinishInterview:output_type -> depromeet.interview.v1.FinishInterviewResponse
+	12, // 22: depromeet.interview.v1.InterviewService.CancelInterview:output_type -> depromeet.interview.v1.CancelInterviewResponse
+	13, // 23: depromeet.interview.v1.InterviewService.CreateInterviewQuestion:output_type -> depromeet.interview.v1.InterviewQuestion
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_depromeet_interview_v1_interview_proto_init() }
@@ -355,8 +1058,8 @@ func file_depromeet_interview_v1_interview_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_depromeet_interview_v1_interview_proto_rawDesc), len(file_depromeet_interview_v1_interview_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   3,
+			NumEnums:      2,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
