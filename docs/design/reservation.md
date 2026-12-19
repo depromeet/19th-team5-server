@@ -481,7 +481,7 @@ LIMIT 1;
 ```json
 {
   "id": 501, "status": "RESERVED", "cancelReason": null, "role": "INTERVIEWEE",
-  "room": { "id": 31, "title": "인성면접 A룸", "status": "OPEN", "startsAt": "...", "endsAt": "..." },
+  "room": { "id": 31, "title": "인성면접 A룸", "status": "OPEN", "startsAt": "...", "endsAt": "...", "intervieweeSeats": { "total": 2, "remaining": 2 }, "interviewerSeats": { "total": 2, "remaining": 1 } },
   "waitingRoomOpensAt": "...", "cancelableUntil": "...", "ticketReward": 0, "createdAt": "..."
 }
 ```

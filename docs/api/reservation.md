@@ -14,7 +14,7 @@
 | `status` | string | `RESERVED` `ATTENDED` `CANCELED` `NO_SHOW` |
 | `cancelReason` | string \| null | 취소된 예약만. `MEMBER`(본인 취소), `ROOM_CANCELED`(방 취소) |
 | `role` | string | `INTERVIEWEE` `INTERVIEWER` |
-| `room` | object | `id`, `title`, `status`(방 상태, 읽은 시각 기준), `startsAt`, `endsAt` |
+| `room` | object | `id`, `title`, `status`(방 상태, 읽은 시각 기준), `startsAt`, `endsAt`, `intervieweeSeats`·`interviewerSeats`(각 `{total, remaining}`. 역할별 정원과 남은 자리, 채워진 수는 `total - remaining`) |
 | `waitingRoomOpensAt` | string | 대기실이 열리는 시각. **`startsAt`과 같다** |
 | `cancelableUntil` | string | 이 시각 전까지 취소할 수 있다(시작 1시간 전). 그 정각부터는 취소할 수 없다 |
 | `ticketReward` | number | 받을 예정인 면접권. 면접관 1, 면접자 0. 평가표 제출 조건을 마쳐야 실제로 지급한다 |
@@ -31,7 +31,9 @@
     "title": "인성면접 A룸",
     "status": "OPEN",
     "startsAt": "2026-12-03T11:00:00Z",
-    "endsAt": "2026-12-03T11:50:00Z"
+    "endsAt": "2026-12-03T11:50:00Z",
+    "intervieweeSeats": { "total": 2, "remaining": 2 },
+    "interviewerSeats": { "total": 2, "remaining": 1 }
   },
   "waitingRoomOpensAt": "2026-12-03T11:00:00Z",
   "cancelableUntil": "2026-12-03T10:00:00Z",
