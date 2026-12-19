@@ -20,6 +20,7 @@
 | `intervieweeCount` | number | 면접자로 참여한 횟수(`MEM-08`). 끝난 방 중 취소·노쇼가 아닌 예약 수 |
 | `interviewerCount` | number | 면접관으로 참여한 횟수(`MEM-08`) |
 | `ticketBalance` | number | 지금 가진 면접권 |
+| `topKeywords` | array | 면접자로 가장 많이 받은 키워드. 받은 횟수(`count`) 많은 순서로 **최대 5개**, 없으면 빈 배열. 횟수가 같으면 좋았던 점(`GOOD`)이 먼저. 취소된 예약과 `NONE`은 세지 않는다. 면접관으로 받는 키워드는 없다. 원소: `code`(string), `label`(string, 화면 표시 이름), `type`(`GOOD` `IMPROVEMENT`), `count`(number, 받은 횟수) |
 | `createdAt` | string | 가입 시각 |
 
 ```json
@@ -34,6 +35,10 @@
   "intervieweeCount": 3,
   "interviewerCount": 1,
   "ticketBalance": 2,
+  "topKeywords": [
+    { "code": "SPECIFIC_EXAMPLE", "label": "구체적인 사례", "type": "GOOD", "count": 5 },
+    { "code": "LACKS_EVIDENCE", "label": "근거가 부족해요", "type": "IMPROVEMENT", "count": 2 }
+  ],
   "createdAt": "2026-12-01T12:00:00Z"
 }
 ```

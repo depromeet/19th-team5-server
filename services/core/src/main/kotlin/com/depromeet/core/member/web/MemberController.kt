@@ -14,6 +14,7 @@ import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.service.ParticipationService
+import com.depromeet.core.reservation.service.ReceivedKeywordService
 import com.depromeet.core.reservation.service.ReservationService
 import jakarta.validation.Valid
 import org.springframework.http.HttpHeaders
@@ -43,6 +44,7 @@ class MemberController(
     private val authorizationService: AuthorizationService,
     private val reservationService: ReservationService,
     private val participationService: ParticipationService,
+    private val receivedKeywordService: ReceivedKeywordService,
     private val clock: Clock,
 ) : MemberApi {
     @GetMapping
@@ -130,6 +132,7 @@ class MemberController(
             member,
             reservationService.ticketBalance(checkNotNull(member.id)),
             participationService.of(checkNotNull(member.id)),
+            receivedKeywordService.top(checkNotNull(member.id)),
             clock.instant(),
         )
 

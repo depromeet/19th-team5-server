@@ -25,7 +25,14 @@ import org.springframework.security.oauth2.jwt.Jwt
 /** [MemberController]의 API 문서. 명세: 노션 멤버 API 명세, 설계: docs/design/member.md */
 @Tag(name = "회원", description = "모두 「내 것」만 다룬다. URL에 회원 ID를 받지 않고 액세스 토큰의 주인만 본다. 탈퇴한 회원의 토큰은 401 INVALID_TOKEN")
 interface MemberApi {
-    @Operation(summary = "내 정보", description = "`nickname`이 null이면 온보딩 전이다")
+    @Operation(
+        summary = "내 정보",
+        description =
+            "`nickname`이 null이면 온보딩 전이다.\n\n" +
+                "`topKeywords`는 면접자로 가장 많이 받은 키워드다. 받은 횟수(`count`)가 많은 순서로 최대 5개, 받은 게 없으면 빈 배열이다. " +
+                "횟수가 같으면 좋았던 점(`GOOD`)이 먼저다. 취소된 예약과 `NONE`(아쉬운 점 없음)은 세지 않는다. " +
+                "면접관으로 받는 키워드는 없다(평가표는 면접관이 면접자에게만 낸다)",
+    )
     fun me(jwt: Jwt): MemberResponse
 
     @Operation(

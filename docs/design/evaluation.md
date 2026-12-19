@@ -109,6 +109,17 @@ CREATE TABLE evaluation_keyword (
 
 이 방의 면접관 예약자만 부른다(`evaluation:read`). 시간 제한은 없다. 마감 시각 `deadline`(면접이 끝난 날 한국 시각 23:59:59)과 맡은 면접자 목록(예약 ID, 닉네임, 제출 여부)을 예약 ID 순으로 준다.
 
+### 내가 받은 키워드 (`GET /api/v1/members/me`의 `topKeywords`)
+
+내 정보 화면이 면접자로 가장 많이 받은 키워드를 보여준다. 마이그레이션은 없고 평가 테이블을 읽는다. 평가표는 면접관이 면접자에게만 내므로 면접관으로 받는 키워드는 없다.
+
+- 응답: `topKeywords`는 `{ code, label, type, count }` 배열이다. `type`은 결과 봉투의 키워드와 같은 `GOOD`·`IMPROVEMENT`, `count`는 그 키워드를 받은 평가표 수다. 받은 게 없으면 빈 배열이다
+- 개수: 받은 횟수가 많은 순서로 최대 5개
+- 동률: 횟수가 같으면 좋았던 점이 먼저, 같은 그룹은 키워드 목록 순서다. 5위 경계의 동률도 이 순서로 자른다
+- 세는 대상: 내 면접자 예약이 받은 평가표의 키워드. 취소된 예약과 `NONE`(아쉬운 점 없음)은 세지 않는다. 평가표를 낸 면접관이 탈퇴해도 센다(ACC-13)
+- 쿼리: `evaluation_keyword`·`evaluation`·`reservation`을 조인해 `GROUP BY member_id, code`로 한 번에 읽는다(`ReceivedKeywordService.topAll`). 정렬과 자르기는 서비스에서 한다. 내 정보 조회당 쿼리 1번이다
+- 온보딩·프로필 변경 응답도 같은 `MemberResponse`라 같은 필드가 나간다
+
 ### 결과 봉투 `GET /api/v1/reservations/{reservationId}/result`
 
 면접자가 자기 면접의 평가를 한꺼번에 본다. 마이그레이션은 없다.

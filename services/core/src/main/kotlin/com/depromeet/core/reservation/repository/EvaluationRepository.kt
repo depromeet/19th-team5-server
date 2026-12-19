@@ -21,6 +21,13 @@ interface RoomInterviewer {
     val withdrawn: Boolean
 }
 
+/** 회원이 면접자로 받은 키워드 하나와 받은 횟수 */
+interface ReceivedKeywordCount {
+    val memberId: Long
+    val code: String
+    val count: Long
+}
+
 interface EvaluationRepository : JpaRepository<Evaluation, Long> {
     /** 이 방의 면접관 예약 전부를 예약 ID 순으로. 결과 봉투의 면접관 번호와 공개 조건이 이 순서와 목록을 쓴다 */
     @Query(
@@ -67,4 +74,22 @@ interface EvaluationRepository : JpaRepository<Evaluation, Long> {
         roomId: Long,
         interviewerReservationId: Long,
     ): List<EvaluationTarget>
+
+    /**
+     * 회원들이 면접자 예약으로 받은 키워드를 키워드별로 센다. 한 쿼리로 읽는다.
+     * 취소된 예약의 평가표와 `NONE`(아쉬운 점 없음)은 세지 않는다. 낸 면접관이 탈퇴했어도 평가표는 남으므로 센다 (ACC-13).
+     */
+    @Query(
+        value =
+            """
+            SELECT r.member_id AS memberId, k.code AS code, COUNT(*) AS count
+            FROM evaluation_keyword k
+            JOIN evaluation e ON e.id = k.evaluation_id
+            JOIN reservation r ON r.id = e.interviewee_reservation_id
+            WHERE r.member_id IN (:memberIds) AND r.status <> 'CANCELED' AND k.code <> 'NONE'
+            GROUP BY r.member_id, k.code
+            """,
+        nativeQuery = true,
+    )
+    fun countReceivedKeywords(memberIds: Collection<Long>): List<ReceivedKeywordCount>
 }
