@@ -56,28 +56,29 @@ CREATE TABLE evaluation_keyword (
 - 키워드 코드는 DB CHECK로 막지 않는다. 목록이 바뀔 때마다 마이그레이션을 거치지 않으려는 것이고, 값은 코드의 enum이 막는다
 - 탈퇴해도 평가표는 남는다 (ACC-13). 탈퇴한 면접자는 평가 대상과 현황에서 빠진다
 
-### 키워드 (EVL-07)
+### 키워드 (`EVL-02`)
 
-코드 이름은 개발에서 붙인 값이다(개발 임시값). 프론트와 맞춰야 한다.
+키워드와 라벨은 정책 문구 그대로다. 코드 이름은 개발에서 붙인 값이다(개발 임시값). 프론트와 맞춰야 한다.
 
 | 그룹 | 코드 | 라벨 |
 | --- | --- | --- |
-| 좋았던 점 | `QUESTION_UNDERSTANDING` | 질문 이해 |
-| | `LOGICAL_STRUCTURE` | 논리적 구성 |
-| | `SPECIFIC_EXAMPLE` | 구체적 사례 |
-| | `JOB_KNOWLEDGE` | 직무 지식 |
-| | `KEY_DELIVERY` | 핵심 전달 |
-| | `LISTENING_COMMUNICATION` | 경청·소통 |
-| 개선점 | `QUESTION_INTENT` | 질문 의도 파악 |
-| | `ANSWER_STRUCTURE` | 답변 구조화 |
-| | `EXAMPLE_SPECIFICITY` | 사례 구체화 |
-| | `JOB_KNOWLEDGE_GAP` | 직무 지식 보강 |
-| | `KEY_SUMMARY` | 핵심 요약 |
-| | `SPEAKING_PACE` | 말하기 속도 조절 |
+| 좋았던 점 | `SPECIFIC_EXAMPLE` | 구체적인 사례 |
+| | `LOGICAL_ANSWER` | 논리적인 답변 |
+| | `CLEAR_DELIVERY` | 명확한 전달 |
+| | `CONFIDENT_ATTITUDE` | 자신감 있는 태도 |
+| | `JOB_UNDERSTANDING` | 직무 이해도 |
+| 아쉬운 점 | `TOO_LONG` | 답변이 길어요 |
+| | `LACKS_EVIDENCE` | 근거가 부족해요 |
+| | `TOO_FAST` | 말이 빨라요 |
+| | `LATE_CONCLUSION` | 결론이 늦어요 |
+| | `NONE` | 없어요 |
+
+- 그룹마다 1개 이상 필수, 개수 상한 없음, 중복 불가
+- `NONE`(없어요)은 다른 아쉬운 점과 함께 고를 수 없다. 혼자만 고르면 된다
 
 ## 제출 시간
 
-- 낼 수 있는 시간: `endsAt <= now <= endsAt + 5분` (`endsAt = startsAt + 30분`). 마감 정각까지는 된다. 권한 규칙 `EVALUATION_SUBMIT`이 이미 이 구간으로 판단한다 ([권한 설계](authz.md))
+- 낼 수 있는 시간: `endsAt <= now <= deadline` (`endsAt = startsAt + 30분`, `deadline` = 면접이 끝난 날 한국 시각 23:59:59, 정책 `EVL-01`). 마감 정각까지는 된다. 자정을 걸친 면접은 끝난 날에 마감한다. 권한 규칙 `EVALUATION_SUBMIT`이 이미 이 구간으로 판단한다 ([권한 설계](authz.md))
 - 구간 밖(면접 전, 마감 뒤)은 둘 다 409 `EVALUATION_CLOSED`다. 면접 전에 내려는 요청은 정상 화면에서는 나오지 않아 코드를 따로 두지 않았다 (개발 임시값)
 - 조기 종료(RUN-10)와 30분 타이머 시작 기준(RUN-11)이 정해지면 `endsAt` 계산만 바꾼다
 
@@ -89,7 +90,7 @@ CREATE TABLE evaluation_keyword (
 
 | 순서 | 상태 | 코드 | 언제 |
 | --- | --- | --- | --- |
-| 0 | 400 | `INVALID_REQUEST` | 필드 없음, 모르는 키워드 코드, 그룹이 다른 키워드, 그룹별 1~3개 벗어남, 중복, 한 줄 평 100자 초과·제어 문자 |
+| 0 | 400 | `INVALID_REQUEST` | 필드 없음, 모르는 키워드 코드, 그룹이 다른 키워드, 그룹별 1개 미만, 중복, `NONE`과 다른 아쉬운 점을 함께 고름, 한 줄 평 100자 초과·제어 문자 |
 | 1 | 404 | `NOT_FOUND` | 없는 방 |
 | 2 | 403 | `FORBIDDEN` | 이 방의 면접관 예약자가 아님 (`evaluation:read`) |
 | 3 | 404 | `NOT_FOUND` | 이 방의 면접자 예약이 아니거나 취소됨·탈퇴함 |
@@ -108,19 +109,19 @@ CREATE TABLE evaluation_keyword (
 
 ### 현황 `GET /api/v1/interview-rooms/{roomId}/evaluations`
 
-이 방의 면접관 예약자만 부른다(`evaluation:read`). 시간 제한은 없다. 마감 시각 `deadline = endsAt + 5분`과 맡은 면접자 목록(예약 ID, 닉네임, 제출 여부)을 예약 ID 순으로 준다.
+이 방의 면접관 예약자만 부른다(`evaluation:read`). 시간 제한은 없다. 마감 시각 `deadline`(면접이 끝난 날 한국 시각 23:59:59)과 맡은 면접자 목록(예약 ID, 닉네임, 제출 여부)을 예약 ID 순으로 준다.
 
 ### 결과 봉투 `GET /api/v1/reservations/{reservationId}/result`
 
 면접자가 자기 면접의 평가를 한꺼번에 본다. 마이그레이션은 없다.
 
-검증 순서: 없는 방·남의 예약·없는 예약·면접관 예약·취소된 예약 404 → 공개 전 409 `RESULT_NOT_READY` → 200.
+검증 순서: 없는 방·남의 예약·없는 예약·면접관 예약·취소된 예약 404 → 평가표가 없고 마감 전이면 409 `RESULT_NOT_READY` → 200.
 
 - 예약과 방은 `findWithRoom` 한 쿼리로 읽는다. 따로 읽으면 그 사이 운영자의 방 취소가 끼어들 수 있다. 예약은 주인 조건을 함께 걸어 남의 예약과 없는 예약을 구분하지 않는다
 - 권한 `feedback:read`(본인만)를 거친다. 면접관의 닉네임과 ID는 응답에 넣지 않는다
-- **공개 시점(EVL-14, 개발 임시값)**: 평가 마감(`endsAt + 5분`)을 넘긴 순간부터 연다. `now > deadline`이다. 마감 정각까지는 평가표를 낼 수 있어서 그 정각은 아직 닫혀 있다. 열린 뒤에는 평가가 더 늘지 않아 결과가 바뀌지 않는다. 시각만으로 계산하므로 배치나 상태 컬럼이 없다
-- **키워드**: 받은 평가표 전체에서 한 번이라도 고른 키워드만, 코드·라벨·그룹(`GOOD`/`IMPROVEMENT`)·횟수로 준다. 좋았던 점 먼저, 횟수 많은 순, 같으면 목록 순서다. 라벨은 개발 임시값이다
-- **한 줄 평**: 있는 것만 「면접관 1」, 「면접관 2」로 준다. 번호는 이 면접자에게 평가표를 낸 면접관 예약 ID 순서다. 한 줄 평이 없는 면접관도 번호는 센다
+- **공개 시점(`EVL-03`)**: 면접관이 평가표를 낸 즉시 그 평가부터 보인다. 평가표가 하나라도 있으면 열려 있고, 하나도 없으면 평가 마감(`deadline`, 면접 당일 23:59:59 KST)을 넘긴 순간부터 연다(`hasEvaluation || now > deadline`). 마감 정각까지는 평가표를 낼 수 있어서 그 정각은 아직 닫혀 있다. 평가표가 늘면 결과가 바뀌므로 면접자가 다시 부르면 최신 집계를 본다. 평가표 수는 한 쿼리로 읽은 목록으로 판단해 별도 상태 컬럼이 없다
+- **키워드**: 받은 평가표 전체에서 한 번이라도 고른 키워드만, 코드·라벨·그룹(`GOOD`/`IMPROVEMENT`)·횟수로 준다. 좋았던 점 먼저, 횟수 많은 순, 같으면 목록 순서다. 라벨은 정책 문구 그대로다
+- **한 줄 평**: 있는 것만 「면접관 1」, 「면접관 2」로 준다. 번호는 이 면접자에게 평가표를 낸 면접관 예약 ID 순서다. 즉시 공개라서 예약 ID가 작은 면접관이 나중에 내면 먼저 본 번호가 바뀔 수 있다(개발 임시값). 한 줄 평이 없는 면접관도 번호는 센다
 - 평가가 하나도 없으면 200에 빈 `keywords`, 빈 `comments`다. 평가가 없었다는 것도 면접자가 알아야 하는 정보다
 - `ticketBalance`는 조회 시점 잔액([ADR-0037](../adr/0037-reservation-derive-ticket-balance-from-reservations.md))이다
 - `questions`는 항상 빈 배열이다. `activityLevel`은 `ActivityService`가 면접 횟수로 계산해 내려준다. 응답 모양은 명세와 같아서 채울 때 프론트가 바뀌지 않는다

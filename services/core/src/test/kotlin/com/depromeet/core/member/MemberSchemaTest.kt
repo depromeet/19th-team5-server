@@ -24,10 +24,16 @@ class MemberSchemaTest {
     }
 
     @Test
-    fun `프로필 세 값 중 일부만 있으면 저장되지 않는다`() {
+    fun `닉네임과 아바타는 함께 있거나 함께 없다`() {
         assertThatThrownBy { insert(nickname = "노을") }.isInstanceOf(DataIntegrityViolationException::class.java)
-        assertThatThrownBy { insert(nickname = "노을", avatarId = 1) }.isInstanceOf(DataIntegrityViolationException::class.java)
+        assertThatThrownBy { insert(avatarId = 1) }.isInstanceOf(DataIntegrityViolationException::class.java)
         assertThatCode { insert(email = "a@example.com", nickname = "노을", avatarId = 1, careerLevel = "UNDER_1Y") }
+            .doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `경력 구분은 비워 둔 채 닉네임과 아바타만 저장할 수 있다`() {
+        assertThatCode { insert(email = "b@example.com", nickname = "노을", avatarId = 1, careerLevel = null) }
             .doesNotThrowAnyException()
     }
 

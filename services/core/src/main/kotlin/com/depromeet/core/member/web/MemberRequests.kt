@@ -12,12 +12,12 @@ data class ChangePasswordRequest(
     val newPassword: String?,
 )
 
-/** 닉네임·아바타 규칙은 서비스에서 검사한다 */
+/** 닉네임·아바타 규칙은 서비스에서 검사한다. 경력 구분만 비워도 된다 */
 data class OnboardingRequest(
     @field:NotNull
     val nickname: String?,
     @field:NotNull
     val avatarId: Int?,
-    @field:NotNull
-    val careerLevel: CareerLevel?,
+    /** 선택 입력이다. 없으면 경력 구분 없이 온보딩을 마치고, 나중에 프로필 변경으로 정한다 (정책 MEM-01) */
+    val careerLevel: CareerLevel? = null,
 )

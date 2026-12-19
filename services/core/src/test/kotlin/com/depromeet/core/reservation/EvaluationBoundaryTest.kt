@@ -100,7 +100,7 @@ class EvaluationBoundaryTest {
     }
 
     @Test
-    fun `현황의 마감은 시작 35분 뒤다`() {
+    fun `현황의 마감은 면접 당일 23시 59분 59초(KST)다`() {
         assertThat(serviceAt(ENDS).status(interviewerId, MEMBER, room).deadline).isEqualTo(DEADLINE)
     }
 
@@ -115,7 +115,7 @@ class EvaluationBoundaryTest {
         EvaluationInput(
             intervieweeReservation,
             listOf(EvaluationKeyword.SPECIFIC_EXAMPLE),
-            listOf(EvaluationKeyword.ANSWER_STRUCTURE),
+            listOf(EvaluationKeyword.LACKS_EVIDENCE),
             null,
         ),
     )
@@ -174,7 +174,9 @@ class EvaluationBoundaryTest {
         val MEMBER = setOf(MemberRole.MEMBER)
         val START: Instant = Instant.parse("2026-12-10T11:00:00Z")
         val ENDS: Instant = START.plus(Duration.ofMinutes(30))
-        val DEADLINE: Instant = ENDS.plus(Duration.ofMinutes(5))
+
+        // 면접 당일 23:59:59 KST (START는 20:00 KST)
+        val DEADLINE: Instant = Instant.parse("2026-12-10T14:59:59Z")
         val MICRO: Duration = Duration.ofNanos(1000)
     }
 }

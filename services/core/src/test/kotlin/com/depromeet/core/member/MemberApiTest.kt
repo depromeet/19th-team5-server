@@ -174,7 +174,6 @@ class MemberApiTest {
             """{"nickname":"노을","avatarId":3,"careerLevel":"UNDER_1Y"}""",
             """{"nickname":"노을","careerLevel":"UNDER_1Y"}""",
             """{"nickname":"노을","avatarId":1,"careerLevel":"SENIOR"}""",
-            """{"nickname":"노을","avatarId":1}""",
         ],
     )
     fun `온보딩 값이 빠지거나 틀리면 400 INVALID_REQUEST`(body: String) {
@@ -184,6 +183,43 @@ class MemberApiTest {
             status { isBadRequest() }
             jsonPath("$.code") { value("INVALID_REQUEST") }
         }
+        assertThat(jdbc.queryForObject("SELECT nickname FROM member", String::class.java)).isNull()
+    }
+
+    @Test
+    fun `경력 구분 없이 온보딩할 수 있고 경력은 null이다`() {
+        val token = signupAndGetAccessToken()
+
+        onboard(token, """{"nickname":"노을","avatarId":1}""").andExpect {
+            status { isOk() }
+            jsonPath("$.nickname") { value("노을") }
+            jsonPath("$.avatarId") { value(1) }
+            jsonPath("$.careerLevel") { value(null) }
+        }
+        onboard(signupAndGetAccessToken("second@example.com"), """{"nickname":"노을","avatarId":1,"careerLevel":null}""")
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.careerLevel") { value(null) }
+            }
+    }
+
+    @Test
+    fun `경력 구분 없이 온보딩한 회원도 프로필 변경으로 경력을 정할 수 있다`() {
+        val token = signupAndGetAccessToken()
+        onboard(token, """{"nickname":"노을","avatarId":1}""").andExpect { status { isOk() } }
+
+        changeProfile(token, """{"careerLevel":"Y1_TO_3"}""").andExpect {
+            status { isOk() }
+            jsonPath("$.careerLevel") { value("Y1_TO_3") }
+            jsonPath("$.avatarId") { value(1) }
+        }
+    }
+
+    @Test
+    fun `경력 구분이 모르는 값이면 온보딩은 400이다`() {
+        val token = signupAndGetAccessToken()
+
+        onboard(token, """{"nickname":"노을","avatarId":1,"careerLevel":"SENIOR"}""").andExpect { status { isBadRequest() } }
         assertThat(jdbc.queryForObject("SELECT nickname FROM member", String::class.java)).isNull()
     }
 

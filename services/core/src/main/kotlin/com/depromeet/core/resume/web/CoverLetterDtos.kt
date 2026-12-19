@@ -8,7 +8,7 @@ import java.time.Instant
 /** 글자 수·이모지 규칙은 서비스에서 검사한다 */
 data class CreateCoverLetterRequest(
     @field:NotNull
-    @field:Schema(description = "본문. 1~1,500글자, 줄바꿈 허용", example = "자유롭게 작성한 자기소개서 내용")
+    @field:Schema(description = "본문. 1~2,000글자, 줄바꿈 허용", example = "자유롭게 작성한 자기소개서 내용")
     val content: String?,
 )
 
