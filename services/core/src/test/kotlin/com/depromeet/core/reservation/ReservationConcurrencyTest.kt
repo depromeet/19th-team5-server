@@ -31,6 +31,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -360,7 +361,8 @@ class ReservationConcurrencyTest {
     @Test
     fun `예약 서비스는 잠금을 잡은 뒤의 시각으로 마감을 판단한다 - 대기 중에 마감 시각이 지나면 409`() {
         // 방 시작은 그대로 두고 시계만 움직인다. 잠금 앞에서 시각을 읽는 구현은 예약을 허용하고, 잠금 뒤에 읽는 구현만 거절한다
-        val startsAt = Instant.now().plus(Duration.ofMinutes(90))
+        // DB는 마이크로초까지 저장한다. 더 정밀한 시각은 반올림돼 마감 경계가 어긋날 수 있다
+        val startsAt = Instant.now().truncatedTo(ChronoUnit.MICROS).plus(Duration.ofMinutes(90))
         val clock = SettableClock(startsAt.minus(Duration.ofMinutes(80)))
         val clocked =
             ReservationService(
