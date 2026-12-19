@@ -194,7 +194,10 @@ class RoomCapacityServiceTest {
             val canceling =
                 TransactionTemplate(transactionManager).execute {
                     roomRepository.findByIdForUpdate(room)
-                    val future = pool.submit(Callable<Throwable?> { runCatching { reservationService.cancel(member, reservation) }.exceptionOrNull() })
+                    val future =
+                        pool.submit(
+                            Callable<Throwable?> { runCatching { reservationService.cancel(member, reservation) }.exceptionOrNull() },
+                        )
                     Thread.sleep(3_000)
                     future
                 }!!
@@ -294,7 +297,15 @@ class RoomCapacityServiceTest {
     }
 
     private fun reservations(room: Long): List<String> =
-        jdbc.queryForList("SELECT status || '/' || coalesce(cancel_reason, 'null') FROM reservation WHERE room_id = ?", String::class.java, room).map { it ?: "" }
+        jdbc
+            .queryForList(
+                "SELECT status || '/' || coalesce(cancel_reason, 'null') FROM reservation WHERE room_id = ?",
+                String::class.java,
+                room,
+            ).map {
+                it
+                    ?: ""
+            }
 
     private fun canceledAt(room: Long): Timestamp? =
         jdbc.queryForObject("SELECT canceled_at FROM interview_room WHERE id = ?", Timestamp::class.java, room)
