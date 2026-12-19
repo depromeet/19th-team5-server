@@ -1,6 +1,6 @@
 # 인증/인가 설계
 
-담당: 노을 | 최종 갱신: 2026-12-02
+담당: 노을 | 최종 갱신: 2026-12-19
 
 ## 개요
 
@@ -16,7 +16,7 @@ core만 토큰을 만들고(개인키 서명), realtime은 공개키로 혼자 �
 - 같은 사람이 방마다 면접관도, 면접자도 될 수 있게 방 단위로 권한을 판단한다. 시간 조건이 붙은 권한(예: 시작 1시간 전부터 면접관만 자소서 열람)도 판단한다
 - 상대 참가자에게는 닉네임만 보이고 회원 ID, 이메일, IP는 노출하지 않는다
 - 토큰이 탈취돼도 피해 범위를 줄인다. 액세스 토큰은 30분, WebSocket 티켓은 30초 동안 한 번만 쓸 수 있고(검증 때 시계 여유 60초를 더 준다), 리프레시 토큰은 재사용을 감지하면 바로 막는다
-- MVP 비밀번호 찾기는 등록 이메일과 새 비밀번호만 입력받고 이메일 소유 확인 없이 변경한다. 변경하면 기존 리프레시 토큰을 모두 폐기하고 새 토큰을 발급하지 않는다
+- 회원가입과 비밀번호 찾기는 이메일 소유를 6자리 숫자 인증코드로 확인한 뒤에만 한다(`AUTH-02`, `AUTH-04`, `AUTH-07`). 비밀번호를 재설정하면 기존 리프레시 토큰을 모두 폐기하고 새 토큰을 발급하지 않는다
 - 로그인이 처리 한계의 2배로 몰려도 다른 API는 실패 없이 p99 1초 안에 응답한다
   - 처리 한계 = 코어 수 ÷ 배포 서버에서 잰 해싱 1회 시간
   - 1초는 사용자의 생각 흐름이 끊기지 않는 응답 시간 한계다 (Jakob Nielsen, Response Times: The 3 Important Limits)
@@ -25,7 +25,7 @@ core만 토큰을 만들고(개인키 서명), realtime은 공개키로 혼자 �
 
 **비목표**
 
-- 소셜 로그인, 가입 시 이메일 인증
+- 소셜 로그인
 - 로그인 실패 시 계정 잠금 (대신 요청 제한)
 - 로그아웃·정지 시 액세스 토큰 즉시 차단 (블랙리스트)
 - 비회원(게스트) 토큰. 로비는 인증 없이 조회한다
@@ -38,7 +38,7 @@ core만 토큰을 만들고(개인키 서명), realtime은 공개키로 혼자 �
 
 - core (Kotlin)
   - `member`: 회원가입, 내 정보, 비밀번호 변경, 탈퇴, 계정 상태
-  - `auth`: 로그인, 액세스 토큰 발급·재발급·로그아웃, WebSocket 티켓 발급, JWKS 공개, 요청마다 액세스 토큰 검증, 로그인 요청 제한
+  - `auth`: 회원가입·로그인, 이메일 인증코드, 비밀번호 재설정, 액세스 토큰 발급·재발급·로그아웃, WebSocket 티켓 발급, JWKS 공개, 요청마다 액세스 토큰 검증, 로그인 요청 제한
   - `reservation`: 예약, 방 역할 저장, realtime에 참가자 목록 제공 (gRPC)
 - realtime (Go)
   - WebSocket 업그레이드 전에 티켓 검증
@@ -246,6 +246,69 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 - 키가 바뀌어도 리프레시 토큰은 서명 키와 무관해서, 사용자는 재로그인 없이 재발급만 받으면 된다
 - JWKS 응답에는 `n`, `e`만 있고 개인키 값(`d`, `p`, `q`)은 없어야 한다 (테스트로 확인)
 
+### 이메일 인증
+
+회원가입(`AUTH-02`)과 비밀번호 찾기(`AUTH-07`)가 같은 인증코드(`AUTH-04`)를 쓴다. 코드 확인이 끝나면 일회용 **검증 토큰**을 주고, `signup`과 `password-reset`이 그 토큰을 받는다. 인증 상태는 DB 한 곳에만 있다.
+
+```
+브라우저 → core: POST /api/v1/auth/email-verifications (email, purpose)
+core: 쿨타임·일일 한도 확인 → 6자리 코드 생성, 해시 저장, 메일 발송 → 204
+브라우저 → core: POST /api/v1/auth/email-verifications/confirm (email, purpose, code)
+core: 만료·오입력 횟수 확인 → 일치하면 검증 토큰 발급 (이메일·용도에 묶인 일회용)
+브라우저 → core: POST /api/v1/auth/signup (email, password, verificationToken)
+          또는 POST /api/v1/auth/password-reset (verificationToken, newPassword)
+core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토큰 소비
+```
+
+**API** (모두 인증 없음, `PUBLIC`)
+
+| Method | URL | 요청 | 성공 |
+| --- | --- | --- | --- |
+| POST | `/api/v1/auth/email-verifications` | `{ "email", "purpose" }` | 204 |
+| POST | `/api/v1/auth/email-verifications/confirm` | `{ "email", "purpose", "code" }` | 200 `{ "verificationToken", "expiresIn" }` |
+| POST | `/api/v1/auth/signup` | `{ "email", "password", "verificationToken" }` | 201 + 리프레시 쿠키 + 토큰 응답 |
+| POST | `/api/v1/auth/password-reset` | `{ "verificationToken", "newPassword" }` | 204 + 리프레시 쿠키 삭제 |
+
+- `purpose`: `SIGNUP` 또는 `PASSWORD_RESET`. 같은 이메일이라도 용도가 다르면 코드, 쿨타임, 일일 한도를 따로 센다
+- `email`: 가입(`AUTH-03`)과 같은 규칙(최대 254자, ASCII, 소문자로 저장). `code`는 숫자 6자리
+- `signup`의 `email`은 검증 토큰에 묶인 이메일과 같아야 한다. 약관 동의 필드는 [#142](https://github.com/depromeet/19th-team5-server/issues/142)에서 같은 요청에 더한다
+- `password-reset`은 이메일을 요청에 받지 않고 토큰에서 읽는다. 새 비밀번호는 `AUTH-05` 규칙이다. 성공하면 그 회원의 리프레시 토큰을 모두 폐기하고(`RevokeReason.PASSWORD_CHANGED`) 새 토큰은 발급하지 않으며, 현재 브라우저의 리프레시 쿠키를 지운다. 이미 발급된 액세스 토큰은 만료(최대 30분)까지 유효하다
+
+**규칙** (`AUTH-04`)
+
+| 항목 | 값 |
+| --- | --- |
+| 코드 | 6자리 숫자 (`SecureRandom`). DB에는 서버 비밀값을 쓴 HMAC-SHA256 해시만 저장한다 (6자리는 단순 해시로는 바로 역산된다) |
+| 유효 시간 | 5분 |
+| 재발송 쿨타임 | 60초. 쿨타임 안에 다시 요청하면 `429 EMAIL_CODE_COOLDOWN` + `Retry-After` |
+| 일일 발송 한도 | 이메일·용도별 하루 5회(KST 날짜 기준). 넘으면 `429 EMAIL_CODE_DAILY_LIMIT` |
+| 오입력 | 코드마다 5회까지. 5회를 넘으면 그 코드는 무효가 되고 다시 발송해야 한다 |
+| 재발송 | 새 코드를 만들고 이전 코드는 무효로 한다. 오입력 횟수는 0으로 돌아가고 일일 한도에는 포함된다 |
+| 검증 토큰 | 이메일·용도에 묶인 일회용 랜덤 문자열. DB에는 해시만 저장한다. 유효 10분 (개발 임시값, 정책에 없음) |
+
+- 한도는 이메일 기준으로만 센다. IP 기준은 두지 않고 위 「비밀번호와 요청 제한」의 IP별 요청 제한으로 다룬다
+- 만료된 코드와 토큰 행은 주기적으로 지운다 (`global/schedule` 스케줄러)
+- 검증 토큰을 쓰는 이유와 코드·토큰을 해시로 저장하는 이유는 [ADR-0054](../adr/0054-auth-pass-email-verification-by-token.md), 계정 존재 여부를 숨기는 이유는 [ADR-0055](../adr/0055-auth-hide-account-existence-in-email-verification.md)에 있다
+
+**계정 존재 여부는 드러내지 않는다.** 발송 API는 그 이메일이 가입돼 있든 아니든 같은 204를 준다. 용도와 가입 여부가 맞지 않으면(가입된 이메일로 `SIGNUP`, 가입되지 않은 이메일로 `PASSWORD_RESET`) 메일만 보내지 않고 코드 기록은 똑같이 남긴다. 메일 발송은 응답과 분리해서 하므로 응답 시간으로도 구분되지 않는다. 그래서 쿨타임, 일일 한도, 오입력 횟수가 모두 같게 보이고, 메일을 받지 못해 코드를 모를 뿐이다.
+- `SIGNUP` 검증을 마친 뒤 `signup`에서 이미 가입된 이메일이면 `409 DUPLICATE_EMAIL`이다. 코드를 받은 사람(이메일 소유자)에게만 알리므로 존재 여부가 새지 않는다
+- `PASSWORD_RESET`은 가입되지 않은 이메일의 토큰이어도 비밀번호를 바꾸지 않고 같은 204를 준다
+
+**에러** (Problem JSON + `code`)
+
+| 상태 | 코드 | 언제 |
+| --- | --- | --- |
+| 400 | `INVALID_REQUEST` | 이메일 형식·길이, `purpose`, 코드 6자리 위반 |
+| 400 | `EMAIL_CODE_MISMATCH` | 코드가 틀림 |
+| 400 | `EMAIL_CODE_EXPIRED` | 5분이 지났거나 오입력 5회 초과로 무효가 됨, 또는 발송한 적 없음. 다시 발송해야 한다 |
+| 400 | `VERIFICATION_TOKEN_INVALID` | 토큰이 없음·만료·이미 사용됨, 이메일 또는 용도가 다름 |
+| 400 | `INVALID_PASSWORD_FORMAT` | 비밀번호 규칙 위반 (`signup`, `password-reset`) |
+| 409 | `DUPLICATE_EMAIL` | `signup`에서 이미 가입된 이메일 |
+| 429 | `EMAIL_CODE_COOLDOWN` | 재발송 쿨타임 60초 안 (`Retry-After`) |
+| 429 | `EMAIL_CODE_DAILY_LIMIT` | 일일 발송 5회 초과 |
+
+**개발 서버**: 메일 발송 수단이 정해지기 전에는 `AUTH_EMAIL_FIXED_CODE`(예: `111111`)를 켜서 코드를 항상 그 값으로 만들고 메일은 보내지 않는다. 쿨타임, 만료, 한도, 오입력 규칙은 그대로 적용된다. 이 값이 있으면서 프로필이 `local`, `dev`가 아니면 core가 기동을 거부한다. 개발 서버에서는 이메일만 알면 그 계정의 비밀번호를 재설정할 수 있으므로, 실사용자 데이터를 넣기 전에 끈다.
+
 ### 비밀번호와 요청 제한
 
 - 해시 앞에 알고리즘 이름표를 붙인다: `{bcrypt}$2a$10$...` (Spring `DelegatingPasswordEncoder`)
@@ -278,11 +341,14 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 
 **REST** (core)
 
-요청·응답 형식, 쿠키, 에러 코드는 [인증/인가 API 명세](https://app.notion.com/p/depromeet/API-42145b4338b380529a21fd05b742576b?source=copy_link)에서만 관리한다. 에러는 Problem JSON(RFC 9457) + `code`(UPPER_SNAKE)이고, 액세스 토큰 검증 실패 401에는 `WWW-Authenticate: Bearer error="invalid_token"`을 붙인다.
+이메일 인증코드·비밀번호 재설정·회원가입의 요청·응답과 에러 코드는 위 「이메일 인증」에 적는다. 나머지 API의 요청·응답 형식, 쿠키, 에러 코드는 [인증/인가 API 명세](https://app.notion.com/p/depromeet/API-42145b4338b380529a21fd05b742576b?source=copy_link)에서만 관리한다. 에러는 Problem JSON(RFC 9457) + `code`(UPPER_SNAKE)이고, 액세스 토큰 검증 실패 401에는 `WWW-Authenticate: Bearer error="invalid_token"`을 붙인다.
 
 | Method | URL | 설명 |
 | --- | --- | --- |
-| POST | `/api/v1/auth/signup` | 회원가입 (가입 직후 로그인 상태) |
+| POST | `/api/v1/auth/email-verifications` | 이메일 인증코드 발송 |
+| POST | `/api/v1/auth/email-verifications/confirm` | 이메일 인증코드 확인 (검증 토큰 발급) |
+| POST | `/api/v1/auth/signup` | 회원가입 (검증 토큰 필요, 가입 직후 로그인 상태) |
+| POST | `/api/v1/auth/password-reset` | 비밀번호 재설정 (검증 토큰 필요) |
 | POST | `/api/v1/auth/login` | 로그인 |
 | POST | `/api/v1/auth/reissue` | 액세스 토큰 재발급 |
 | POST | `/api/v1/auth/logout` | 로그아웃 |
@@ -314,3 +380,5 @@ core: 쿠키 값 → SHA-256 → DB 조회 (SELECT ... FOR UPDATE)
 - [ADR-0012: 비밀번호 해시 앞에 알고리즘 이름표를 붙인다](../adr/0012-auth-prefix-password-hash.md)
 - [ADR-0013: 비밀번호 해싱 동시 처리 제한은 측정한 뒤 넣는다](../adr/0013-auth-limit-hashing-concurrency.md)
 - [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
+- [ADR-0054: 이메일 인증 결과는 일회용 검증 토큰으로 넘기고 코드와 토큰은 해시로 저장한다](../adr/0054-auth-pass-email-verification-by-token.md)
+- [ADR-0055: 이메일 인증 발송은 계정 존재 여부와 관계없이 같은 응답을 준다](../adr/0055-auth-hide-account-existence-in-email-verification.md)
