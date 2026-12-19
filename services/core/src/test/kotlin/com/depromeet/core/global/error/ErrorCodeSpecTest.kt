@@ -4,8 +4,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 /**
- * 에러 코드가 노션 API 명세와 같은지 확인한다. 코드를 바꾸면 명세도 같이 바꿔야 이 테스트가 통과한다.
- * 명세: API 명세서 > 공통 에러 코드, 인증/인가 API 명세 > 에러 코드
+ * 에러 코드가 명세와 같은지 확인한다. 코드를 바꾸면 명세도 같이 바꿔야 이 테스트가 통과한다.
+ * 명세: API 명세서 > 공통 에러 코드, 인증/인가 API 명세 > 에러 코드, 이메일 인증은 docs/design/auth.md
  */
 class ErrorCodeSpecTest {
     private val spec =
@@ -23,6 +23,12 @@ class ErrorCodeSpecTest {
             "DUPLICATE_EMAIL" to 409,
             "REFRESH_TOKEN_INVALID" to 401,
             "REFRESH_IN_PROGRESS" to 409,
+            // 이메일 인증 (docs/design/auth.md 「이메일 인증」)
+            "EMAIL_CODE_MISMATCH" to 400,
+            "EMAIL_CODE_EXPIRED" to 400,
+            "VERIFICATION_TOKEN_INVALID" to 400,
+            "EMAIL_CODE_COOLDOWN" to 429,
+            "EMAIL_CODE_DAILY_LIMIT" to 429,
             // 회원 (docs/design/member.md 「API」)
             "PASSWORD_MISMATCH" to 400,
             "ALREADY_ONBOARDED" to 409,

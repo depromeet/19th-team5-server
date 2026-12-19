@@ -2,6 +2,7 @@ package com.depromeet.core.member
 
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.token.RefreshTokenIssuer
+import com.depromeet.core.signupBody
 import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.containsString
@@ -682,7 +683,7 @@ class MemberApiTest {
             mockMvc
                 .post("/api/v1/auth/signup") {
                     contentType = MediaType.APPLICATION_JSON
-                    content = """{"email":"$email","password":"$password"}"""
+                    content = mockMvc.signupBody(email, password)
                 }.andReturn()
                 .response.contentAsString
         return Regex("\"accessToken\":\"([^\"]+)\"").find(body)!!.groupValues[1]

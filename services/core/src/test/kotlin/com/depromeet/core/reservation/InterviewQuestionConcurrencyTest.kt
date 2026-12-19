@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -112,7 +113,7 @@ class InterviewQuestionConcurrencyTest {
             mockMvc
                 .post("/api/v1/auth/signup") {
                     contentType = MediaType.APPLICATION_JSON
-                    content = """{"email":"$email","password":"$password"}"""
+                    content = mockMvc.signupBody(email, password)
                 }.andReturn()
                 .response.contentAsString
         return Regex("\"accessToken\":\"([^\"]+)\"").find(response)!!.groupValues[1]

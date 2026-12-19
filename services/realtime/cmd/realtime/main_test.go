@@ -128,7 +128,8 @@ func TestRunWithLocalCore(t *testing.T) {
 		AccessToken string `json:"accessToken"`
 	}
 	email := fmt.Sprintf("realtime-%d@example.com", time.Now().UnixNano())
-	postJSON(ctx, t, coreURL+"/api/v1/auth/signup", "", map[string]string{"email": email, "password": "realtime-test-1234"}, &tokens)
+	verificationToken := verifyEmail(ctx, t, coreURL, email)
+	postJSON(ctx, t, coreURL+"/api/v1/auth/signup", "", map[string]string{"email": email, "password": "realtime-test-1234", "verificationToken": verificationToken}, &tokens)
 	memberID := jwtSubject(t, tokens.AccessToken)
 
 	var lc net.ListenConfig
@@ -218,8 +219,23 @@ func TestRunWithLocalCore(t *testing.T) {
 	}
 }
 
-// postJSON posts body to url with an optional bearer token and decodes the
-// JSON response into out.
+// verifyEmail verifies email the way signup requires and returns the
+// verification token. Core's local and dev profiles fix the code to 111111.
+func verifyEmail(ctx context.Context, t *testing.T, coreURL, email string) string {
+	t.Helper()
+	postJSON(ctx, t, coreURL+"/api/v1/auth/email-verifications", "", map[string]string{"email": email, "purpose": "SIGNUP"}, nil)
+	var confirmed struct {
+		VerificationToken string `json:"verificationToken"`
+	}
+	postJSON(ctx, t, coreURL+"/api/v1/auth/email-verifications/confirm", "", map[string]string{"email": email, "purpose": "SIGNUP", "code": "111111"}, &confirmed)
+	if confirmed.VerificationToken == "" {
+		t.Fatal("email verification returned empty verificationToken")
+	}
+	return confirmed.VerificationToken
+}
+
+// postJSON posts body to url with an optional bearer token and, when out is
+// not nil, decodes the JSON response into out.
 func postJSON(ctx context.Context, t *testing.T, url, token string, body, out any) {
 	t.Helper()
 	data, err := json.Marshal(body)
@@ -246,6 +262,9 @@ func postJSON(ctx context.Context, t *testing.T, url, token string, body, out an
 		// Best-effort read for diagnostics before failing the test.
 		problem, _ := io.ReadAll(resp.Body)
 		t.Fatalf("POST %s status = %d, want 2xx; body: %s", url, resp.StatusCode, problem)
+	}
+	if out == nil {
+		return
 	}
 	if err := json.UnmarshalRead(resp.Body, out); err != nil {
 		t.Fatalf("POST %s response decode error = %v", url, err)

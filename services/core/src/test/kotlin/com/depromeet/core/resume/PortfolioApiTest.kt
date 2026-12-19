@@ -4,6 +4,7 @@ import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.resume.storage.LocalPortfolioBucketInitializer
 import com.depromeet.core.resume.storage.PortfolioStorageProperties
 import com.depromeet.core.resume.storage.SeaweedFsContainer
+import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -395,7 +396,7 @@ class PortfolioApiTest {
     private fun signup(email: String): String {
         val body =
             mockMvc
-                .post("/api/v1/auth/signup") { json("""{"email":"$email","password":"abcd1234!"}""") }
+                .post("/api/v1/auth/signup") { json(mockMvc.signupBody(email)) }
                 .andReturn()
                 .response.contentAsString
         return Regex("\"accessToken\":\"([^\"]+)\"").find(body)!!.groupValues[1]

@@ -2,6 +2,8 @@ package com.depromeet.core.auth.web
 
 import com.depromeet.core.auth.AuthService
 import com.depromeet.core.auth.AuthTokens
+import com.depromeet.core.auth.email.EmailVerificationPurpose
+import com.depromeet.core.auth.email.EmailVerificationService
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import jakarta.servlet.http.HttpServletRequest
@@ -24,12 +26,42 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/auth")
 class AuthController(
     private val authService: AuthService,
+    private val emailVerificationService: EmailVerificationService,
     private val refreshTokenCookie: RefreshTokenCookie,
 ) : AuthApi {
+    @PostMapping("/email-verifications")
+    override fun sendEmailCode(
+        @Valid @RequestBody request: SendEmailCodeRequest,
+    ): ResponseEntity<Void> {
+        emailVerificationService.send(request.email!!, request.purpose!!)
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/email-verifications/confirm")
+    override fun confirmEmailCode(
+        @Valid @RequestBody request: ConfirmEmailCodeRequest,
+    ): ResponseEntity<VerificationTokenResponse> {
+        val token = emailVerificationService.confirm(request.email!!, request.purpose!!, request.code!!)
+        return ResponseEntity.ok(VerificationTokenResponse(verificationToken = token.value, expiresIn = token.expiresInSeconds))
+    }
+
     @PostMapping("/signup")
     override fun signup(
         @Valid @RequestBody request: SignupRequest,
-    ): ResponseEntity<TokenResponse> = respond(HttpStatus.CREATED, authService.signup(request.email!!, request.password!!))
+    ): ResponseEntity<TokenResponse> =
+        respond(HttpStatus.CREATED, authService.signup(request.email!!, request.password!!, request.verificationToken!!))
+
+    /** 새 토큰은 주지 않는다. 현재 브라우저의 리프레시 쿠키도 지우고, 사용자는 다시 로그인한다 */
+    @PostMapping("/password-reset")
+    override fun resetPassword(
+        @Valid @RequestBody request: PasswordResetRequest,
+    ): ResponseEntity<Void> {
+        authService.resetPassword(request.verificationToken!!, request.newPassword!!)
+        return ResponseEntity
+            .noContent()
+            .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.clear().toString())
+            .build()
+    }
 
     @PostMapping("/login")
     override fun login(
@@ -70,6 +102,38 @@ data class SignupRequest(
     val email: String?,
     @field:NotNull
     val password: String?,
+    /** 이메일 인증코드 확인(`POST /auth/email-verifications/confirm`)에서 받은 일회용 토큰. 이메일이 토큰의 이메일과 같아야 한다 */
+    @field:NotBlank @field:Size(max = 128)
+    val verificationToken: String?,
+)
+
+data class SendEmailCodeRequest(
+    @field:NotBlank @field:Email @field:Size(max = 254) @field:Pattern(regexp = "[\\x21-\\x7E]+", message = "영문·숫자·기호로 된 이메일만 쓸 수 있습니다")
+    val email: String?,
+    @field:NotNull
+    val purpose: EmailVerificationPurpose?,
+)
+
+data class ConfirmEmailCodeRequest(
+    @field:NotBlank @field:Email @field:Size(max = 254) @field:Pattern(regexp = "[\\x21-\\x7E]+", message = "영문·숫자·기호로 된 이메일만 쓸 수 있습니다")
+    val email: String?,
+    @field:NotNull
+    val purpose: EmailVerificationPurpose?,
+    @field:NotBlank @field:Pattern(regexp = "\\d{6}", message = "숫자 6자리여야 합니다")
+    val code: String?,
+)
+
+data class PasswordResetRequest(
+    @field:NotBlank @field:Size(max = 128)
+    val verificationToken: String?,
+    /** 비밀번호 규칙(`AUTH-05`)은 400 INVALID_PASSWORD_FORMAT으로 따로 알려 주려고 서비스에서 검사한다 */
+    @field:NotNull
+    val newPassword: String?,
+)
+
+data class VerificationTokenResponse(
+    val verificationToken: String,
+    val expiresIn: Long,
 )
 
 data class LoginRequest(

@@ -96,7 +96,10 @@ class RoutePermissionTest {
         /** docs/design/authz.md 「현재 구현 라우트 매핑」과 같은 목록이다. API를 추가·삭제하면 함께 고친다 */
         val permissionOf =
             mapOf(
+                "POST /api/v1/auth/email-verifications" to PUBLIC,
+                "POST /api/v1/auth/email-verifications/confirm" to PUBLIC,
                 "POST /api/v1/auth/signup" to PUBLIC,
+                "POST /api/v1/auth/password-reset" to PUBLIC,
                 "POST /api/v1/auth/login" to PUBLIC,
                 "POST /api/v1/auth/reissue" to PUBLIC,
                 "POST /api/v1/auth/logout" to PUBLIC,

@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -251,7 +252,7 @@ class IntervieweeDocumentApiTest {
             mockMvc
                 .post("/api/v1/auth/signup") {
                     contentType = MediaType.APPLICATION_JSON
-                    content = """{"email":"$email","password":"abcd1234!"}"""
+                    content = mockMvc.signupBody(email)
                 }.andReturn()
                 .response.contentAsString
         return Regex("\"accessToken\":\"([^\"]+)\"").find(body)!!.groupValues[1]

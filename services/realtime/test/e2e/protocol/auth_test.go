@@ -27,8 +27,9 @@ func TestAuthAndTicketToRealtime(t *testing.T) {
 	}
 	email := fmt.Sprintf("e2e-%d@example.com", time.Now().UnixNano())
 	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/signup", "", map[string]string{
-		"email":    email,
-		"password": "e2e-test-1234",
+		"email":             email,
+		"password":          "e2e-test-1234",
+		"verificationToken": verifiedEmailToken(ctx, t, coreURL, email),
 	}, &tokens)
 	if tokens.AccessToken == "" {
 		t.Fatal("signup returned empty accessToken")

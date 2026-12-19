@@ -1,5 +1,7 @@
 package com.depromeet.core.auth
 
+import com.depromeet.core.auth.email.EmailVerificationPurpose
+import com.depromeet.core.auth.email.EmailVerificationService
 import com.depromeet.core.auth.jwt.AccessTokenIssuer
 import com.depromeet.core.auth.jwt.JwtProperties
 import com.depromeet.core.auth.token.IssuedRefreshToken
@@ -33,6 +35,7 @@ data class AuthTokens(
 @Service
 class AuthService(
     private val memberService: MemberService,
+    private val emailVerificationService: EmailVerificationService,
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenService: RefreshTokenService,
@@ -46,10 +49,41 @@ class AuthService(
 ) {
     private val transaction = TransactionTemplate(transactionManager)
 
+    /**
+     * 이메일 인증을 마친 이메일만 가입한다 (`AUTH-02`). 비밀번호 규칙 확인과 해싱은 트랜잭션 밖에서 먼저 한다.
+     * 검증 토큰 소비와 회원 저장은 한 트랜잭션이다. 이미 가입한 이메일(409)이면 롤백되어 토큰이 소비되지 않는다.
+     */
     fun signup(
         email: String,
         password: String,
-    ): AuthTokens = issue(memberService.signup(email, password))
+        verificationToken: String,
+    ): AuthTokens {
+        val hash = memberService.encodeNewPassword(password)
+        val member =
+            checkNotNull(
+                transaction.execute {
+                    emailVerificationService.consume(verificationToken, EmailVerificationPurpose.SIGNUP, email)
+                    memberService.signupEncoded(email, hash)
+                },
+            )
+        return issue(member)
+    }
+
+    /**
+     * 이메일 인증 뒤 비밀번호 재설정 (`AUTH-07`). 새 토큰은 발급하지 않고 그 회원의 리프레시 토큰을 모두 폐기한다.
+     * 가입하지 않은 이메일의 토큰이어도 토큰만 소비하고 아무것도 바꾸지 않은 채 정상 종료한다 (ADR-0057).
+     */
+    fun resetPassword(
+        verificationToken: String,
+        newPassword: String,
+    ) {
+        val newHash = memberService.encodeNewPassword(newPassword)
+        transaction.executeWithoutResult {
+            val email = emailVerificationService.consume(verificationToken, EmailVerificationPurpose.PASSWORD_RESET)
+            val memberId = memberService.resetPassword(email, newHash) ?: return@executeWithoutResult
+            refreshTokenService.revokeAllOf(memberId, RevokeReason.PASSWORD_CHANGED)
+        }
+    }
 
     /**
      * 비밀번호 확인(느린 해싱)은 트랜잭션 밖에서 한다. 토큰 발급 트랜잭션에서 회원 행을 잠그고 확인한 해시를 다시 비교한다.
