@@ -16,6 +16,12 @@ interface AskedQuestionRecord {
     val askedAt: Instant
 }
 
+/** 예약 하나가 면접 중 주고받은 실시간 질문 수 */
+interface AskedQuestionCount {
+    val reservationId: Long
+    val count: Long
+}
+
 interface AskedQuestionRepository : JpaRepository<AskedQuestion, Long> {
     /**
      * 실시간 질문을 넣는다. 같은 `request_id`가 이미 있으면 아무것도 하지 않고 null을 준다.
@@ -68,4 +74,20 @@ interface AskedQuestionRepository : JpaRepository<AskedQuestion, Long> {
 
     /** 면접자가 결과 봉투에서 볼 실시간 질문 목록. 출제 시각 순, 같은 시각이면 ID 순 */
     fun findAllByIntervieweeReservationIdOrderByAskedAtAscIdAsc(intervieweeReservationId: Long): List<AskedQuestion>
+
+    /** 예약마다 받았거나 낸 실시간 질문 수. 예약 ID는 한 역할에만 속하므로 면접자·면접관 어느 쪽 열이든 센다 */
+    @Query(
+        value =
+            """
+            SELECT t.reservation_id AS reservationId, COUNT(*) AS count
+            FROM (
+                SELECT interviewee_reservation_id AS reservation_id FROM asked_question WHERE interviewee_reservation_id IN (:ids)
+                UNION ALL
+                SELECT interviewer_reservation_id AS reservation_id FROM asked_question WHERE interviewer_reservation_id IN (:ids)
+            ) t
+            GROUP BY t.reservation_id
+            """,
+        nativeQuery = true,
+    )
+    fun countByReservations(ids: Collection<Long>): List<AskedQuestionCount>
 }

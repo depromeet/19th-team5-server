@@ -147,7 +147,8 @@ class ResultService(
             },
         )
 
-    private fun isOpen(
+    /** 결과 봉투와 면접 기록이 같은 공개 판정을 쓴다 */
+    fun isOpen(
         startsAt: Instant,
         now: Instant,
         interviewers: List<RoomInterviewer>,

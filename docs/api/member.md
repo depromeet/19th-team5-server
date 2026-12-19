@@ -139,3 +139,55 @@
 같은 이메일로 다시 가입할 수 있습니다. 500(`INTERNAL_ERROR`)은 다른 기기의 재발급과 겹친 드문 경우로, 다시 시도하면 됩니다.
 
 **에러**: `INTERNAL_ERROR`
+
+---
+
+## GET /members/me/interview-records — 내 면접 기록 목록
+
+마이페이지 「면접 기록」 목록입니다. 상세는 [결과 봉투](reservation.md)(`GET /reservations/{id}/result`)를 씁니다. 설계는 [면접 기록 설계](../design/interview-record.md)를 봅니다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 권한 | 본인 (`reservation:read`) |
+| 응답 | 200 `{ "items": [InterviewRecordResponse] }` |
+
+| 쿼리 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `months` | number | | 최근 몇 개월. 1~12, 기본 3. 범위 밖이면 400 `INVALID_REQUEST` |
+
+출석한(`ATTENDED`) 예약만, 방 시작 시각 최신순입니다. 날짜별 묶음은 프론트가 `startsAt`으로 만듭니다.
+
+**InterviewRecordResponse**
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `reservationId` | number | 내 예약 ID. 결과 봉투를 열 때 씁니다 |
+| `role` | string | `INTERVIEWEE` `INTERVIEWER` |
+| `roomTitle` | string | 면접방 이름 |
+| `startsAt` | string | 방 시작 시각 |
+| `questionCount` | number | 면접 중 받았거나(면접자) 낸(면접관) 실시간 질문 수 |
+| `resultOpen` | boolean | 결과가 열렸는가. 면접관 기록은 항상 `true` |
+| `keywords` | array | 면접자 기록은 내가 받은 키워드, 면접관 기록은 내가 낸 키워드. 많이 나온 순서로 최대 3개, `NONE` 제외. 원소: `code`, `label`, `type`(`GOOD` `IMPROVEMENT`). 면접자 기록이 `resultOpen=false`면 빈 배열 |
+
+```json
+{
+  "items": [
+    {
+      "reservationId": 501,
+      "role": "INTERVIEWEE",
+      "roomTitle": "인성면접 A룸",
+      "startsAt": "2026-11-16T02:00:00Z",
+      "questionCount": 5,
+      "resultOpen": true,
+      "keywords": [
+        { "code": "SPECIFIC_EXAMPLE", "label": "구체적인 사례", "type": "GOOD" },
+        { "code": "LACKS_EVIDENCE", "label": "근거가 부족해요", "type": "IMPROVEMENT" }
+      ]
+    }
+  ]
+}
+```
+
+답변 녹음 여부와 재생 길이는 서버에 없어 이 응답에 없습니다(프론트 로컬 저장).
+
+**에러**: `INVALID_REQUEST`, `INVALID_TOKEN`, `FORBIDDEN`
