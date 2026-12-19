@@ -137,6 +137,8 @@ class RoutePermissionTest {
                 "GET /api/v1/members/me/questions" to "question:archive",
                 "POST /api/v1/interview-rooms/{roomId}/evaluations" to "evaluation:submit",
                 "GET /api/v1/reservations/{reservationId}/result" to "feedback:read",
+                "PUT /api/v1/reservations/{reservationId}/likes/{interviewerId}" to "like:give",
+                "DELETE /api/v1/reservations/{reservationId}/likes/{interviewerId}" to "like:give",
                 "GET /api/v1/admin/room-requests" to "room-request:list",
                 "PATCH /api/v1/admin/room-requests/{requestId}" to "room-request:review",
                 // API 문서(springdoc). local 프로필에서만 켜진다

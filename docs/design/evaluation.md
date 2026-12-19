@@ -123,7 +123,7 @@ CREATE TABLE evaluation_keyword (
   - 그 방의 **유효한 면접관 전원**이 이 면접자에게 평가표를 냈다. 유효한 면접관은 취소·노쇼·탈퇴가 아닌 면접관 예약이다. 유효한 면접관이 한 명도 없으면 이 조건으로는 열지 않는다
   - 면접이 끝난 날의 다음 날 00:00 KST(`EvaluationPolicy.publicationAt`)가 됐다. 마감(`deadline`, 23:59:59)과 같은 시각으로 늦춰진 방도 있어, 마감 정각까지는 아직 낼 수 있으니 `now > deadline`도 함께 본다
   열린 뒤에는 평가표가 더 늘지 않아 결과가 바뀌지 않는다. 판정은 `isResultOpenAt(startsAt, now, allInterviewersSubmitted)`이고 별도 상태 컬럼이 없다. 5분 이상 중도 이탈한 면접관은 이탈 기록을 core가 받지 못해 아직 제외하지 못한다(개발 임시값)
-- **면접관별 평가(`interviewers`)**: 평가표를 낸 면접관만 `nickname`, `avatarId`, `keywords`, `comment`로 준다. 키워드는 합산하지 않고 그 면접관이 고른 것만 좋았던 점 먼저, 같은 그룹은 목록 순서로 담는다. 횟수(`count`)는 없다. 한 줄 평이 없으면 `comment`는 null이다
+- **면접관별 평가(`interviewers`)**: 평가표를 낸 면접관만 `interviewerId`(면접관 예약 ID, 좋아요를 보낼 때 가리킨다), `liked`(내가 좋아요를 보냈는가, [좋아요 설계](like.md)), `nickname`, `avatarId`, `keywords`, `comment`로 준다. 키워드는 합산하지 않고 그 면접관이 고른 것만 좋았던 점 먼저, 같은 그룹은 목록 순서로 담는다. 횟수(`count`)는 없다. 한 줄 평이 없으면 `comment`는 null이다
 - **면접관 번호**: 그 방의 면접관 예약을 예약 ID 순으로 센 번호다(취소된 예약은 평가표가 없으면 세지 않는다). 제출 순서와 상관없이 고정이라 먼저 본 번호가 바뀌지 않는다. 탈퇴한 면접관은 `nickname`·`avatarId`가 null이고 평가는 남는다(ACC-13)
 - 평가표를 낸 면접관이 한 명도 없는데 공개 시각이 지났으면 200에 빈 `interviewers`다. 평가가 없었다는 것도 면접자가 알아야 하는 정보다
 - `ticketBalance`는 조회 시점 잔액([ADR-0037](../adr/0037-reservation-derive-ticket-balance-from-reservations.md))이다
