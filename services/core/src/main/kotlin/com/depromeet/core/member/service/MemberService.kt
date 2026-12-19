@@ -42,7 +42,11 @@ class MemberService(
     /** 없는 이메일도 이 해시와 비교해 "있는 이메일"과 응답 시간을 맞춘다 */
     private val dummyHash: String = checkNotNull(passwordEncoder.encode(DUMMY_PASSWORD))
 
-    /** 가입. 비밀번호를 해싱한 뒤 [signupEncoded]로 저장한다. 처리방침 버전 확인은 부르는 쪽이 먼저 한다 (`PrivacyTerms.requireCurrent`) */
+    /**
+     * 가입. 비밀번호를 해싱한 뒤 [signupEncoded]로 저장한다. 처리방침 버전 확인은 부르는 쪽이 먼저 한다 (`PrivacyTerms.requireCurrent`).
+     * 회원과 동의가 함께 커밋되도록 트랜잭션을 건다. 이 경로는 해싱이 트랜잭션 안에서 돈다. 운영의 가입은 해싱을 밖에서 끝내는 `AuthService.signup`을 쓴다.
+     */
+    @Transactional
     fun signup(
         email: String,
         rawPassword: String,

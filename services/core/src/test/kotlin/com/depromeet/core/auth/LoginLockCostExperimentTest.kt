@@ -1,5 +1,6 @@
 package com.depromeet.core.auth
 
+import com.depromeet.core.TEST_PRIVACY_VERSION
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.token.RefreshTokenIssuer
 import com.depromeet.core.member.repository.MemberRepository
@@ -54,7 +55,7 @@ class LoginLockCostExperimentTest {
     @Test
     fun run() {
         jdbc.execute("TRUNCATE refresh_token, refresh_token_family, member RESTART IDENTITY CASCADE")
-        val ids = (0 until THREADS).map { memberService.signup("u$it@example.com", PASSWORD, "2026-12-19").id!! }
+        val ids = (0 until THREADS).map { memberService.signup("u$it@example.com", PASSWORD, TEST_PRIVACY_VERSION).id!! }
 
         // 1. 기준: BCrypt 확인
         repeat(20) { memberService.authenticate("u0@example.com", PASSWORD) }

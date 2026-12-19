@@ -527,7 +527,7 @@ class EmailVerificationApiTest {
     ): ResultActionsDsl =
         mockMvc.post("/api/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
-            content = """{"email":"$email","password":"$password","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"2026-12-19"}}"""
+            content = """{"email":"$email","password":"$password","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"$TEST_PRIVACY_VERSION"}}"""
         }
 
     private fun reset(

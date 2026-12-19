@@ -131,8 +131,7 @@ func TestRunWithLocalCore(t *testing.T) {
 	verificationToken := verifyEmail(ctx, t, coreURL, email)
 	postJSON(ctx, t, coreURL+"/api/v1/auth/signup", "", map[string]any{
 		"email": email, "password": "realtime-test-1234", "verificationToken": verificationToken,
-		// core의 terms.privacy.current와 같아야 한다
-		"privacyConsent": map[string]any{"agreed": true, "version": "2026-12-19"},
+		"privacyConsent": map[string]any{"agreed": true, "version": currentPrivacyVersion(ctx, t, coreURL)},
 	}, &tokens)
 	memberID := jwtSubject(t, tokens.AccessToken)
 
@@ -236,6 +235,35 @@ func verifyEmail(ctx context.Context, t *testing.T, coreURL, email string) strin
 		t.Fatal("email verification returned empty verificationToken")
 	}
 	return confirmed.VerificationToken
+}
+
+// currentPrivacyVersion reads the privacy policy version core currently enforces,
+// so signup keeps working when terms.privacy.current is bumped.
+func currentPrivacyVersion(ctx context.Context, t *testing.T, coreURL string) string {
+	t.Helper()
+	url := coreURL + "/api/v1/terms/privacy"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil) //nolint:gosec // url comes from REALTIME_TEST_CORE_URL
+	if err != nil {
+		t.Fatalf("http.NewRequest(%s) error = %v", url, err)
+	}
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // url comes from REALTIME_TEST_CORE_URL
+	if err != nil {
+		t.Fatalf("GET %s error = %v", url, err)
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+	var privacy struct {
+		Version string `json:"version"`
+	}
+	if resp.StatusCode/100 != 2 {
+		problem, _ := io.ReadAll(resp.Body)
+		t.Fatalf("GET %s status = %d, want 2xx; body: %s", url, resp.StatusCode, problem)
+	}
+	if err := json.UnmarshalRead(resp.Body, &privacy); err != nil || privacy.Version == "" {
+		t.Fatalf("GET %s response decode error = %v, version = %q", url, err, privacy.Version)
+	}
+	return privacy.Version
 }
 
 // postJSON posts body to url with an optional bearer token and, when out is

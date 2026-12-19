@@ -1,5 +1,6 @@
 package com.depromeet.core.auth
 
+import com.depromeet.core.TEST_PRIVACY_VERSION
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.email.EmailVerificationPurpose
 import org.assertj.core.api.Assertions.assertThat
@@ -99,7 +100,7 @@ class EmailVerificationConcurrencyTest {
 
         val statuses =
             concurrently(10) {
-                post("/api/v1/auth/signup", """{"email":"user@example.com","password":"abcd1234!","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"2026-12-19"}}""")
+                post("/api/v1/auth/signup", """{"email":"user@example.com","password":"abcd1234!","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"$TEST_PRIVACY_VERSION"}}""")
             }
 
         assertThat(statuses.count { it == 201 }).isEqualTo(1)
@@ -190,7 +191,7 @@ class EmailVerificationConcurrencyTest {
 
     private fun signupDirectly(email: String) {
         val token = verified(email)
-        post("/api/v1/auth/signup", """{"email":"$email","password":"abcd1234!","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"2026-12-19"}}""")
+        post("/api/v1/auth/signup", """{"email":"$email","password":"abcd1234!","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"$TEST_PRIVACY_VERSION"}}""")
         jdbc.update("UPDATE email_verification SET last_sent_at = last_sent_at - interval '1 minute'")
     }
 

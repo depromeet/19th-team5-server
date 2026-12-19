@@ -30,8 +30,7 @@ func TestAuthAndTicketToRealtime(t *testing.T) {
 		"email":             email,
 		"password":          "e2e-test-1234",
 		"verificationToken": verifiedEmailToken(ctx, t, coreURL, email),
-		// core의 terms.privacy.current와 같아야 한다
-		"privacyConsent": map[string]any{"agreed": true, "version": "2026-12-19"},
+		"privacyConsent":    map[string]any{"agreed": true, "version": currentPrivacyVersion(ctx, t, coreURL)},
 	}, &tokens)
 	if tokens.AccessToken == "" {
 		t.Fatal("signup returned empty accessToken")

@@ -237,8 +237,7 @@ func (s *stack) reserveNewMember(ctx context.Context, t *testing.T, roomID int64
 	doJSON(ctx, t, http.MethodPost, s.coreURL+"/api/v1/auth/signup", "",
 		map[string]any{
 			"email": m.email, "password": "e2e-test-1234", "verificationToken": verifiedEmailToken(ctx, t, s.coreURL, m.email),
-			// core의 terms.privacy.current와 같아야 한다
-			"privacyConsent": map[string]any{"agreed": true, "version": "2026-12-19"},
+			"privacyConsent": map[string]any{"agreed": true, "version": currentPrivacyVersion(ctx, t, s.coreURL)},
 		}, &tokens)
 	m.token = tokens.AccessToken
 	doJSON(ctx, t, http.MethodPost, s.coreURL+"/api/v1/members/me/onboarding", m.token,
