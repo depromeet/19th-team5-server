@@ -140,9 +140,6 @@ class PortfolioService(
         return portfolioRepository.findCompleteOf(memberId)
     }
 
-    /** 면접관이 면접자 서류를 볼 때. 권한은 부르는 쪽이 이미 확인했다 */
-    fun findAllOf(memberId: Long): List<Portfolio> = portfolioRepository.findCompleteOf(memberId)
-
     /** 면접관이 면접자 서류를 볼 때. 회원마다 완료된 것만, 나중에 올린 것 먼저. 권한은 부르는 쪽이 이미 확인했다 */
     fun findAllOf(memberIds: Collection<Long>): Map<Long, List<Portfolio>> =
         if (memberIds.isEmpty()) emptyMap() else portfolioRepository.findCompleteOfAll(memberIds).groupBy { it.memberId }
