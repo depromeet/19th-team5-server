@@ -21,10 +21,16 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @ExceptionHandler(BusinessException::class)
-    fun handleBusiness(e: BusinessException): ProblemDetail =
-        ProblemDetails.of(e.errorCode, e.message ?: e.errorCode.message).apply {
-            e.properties.forEach { (name, value) -> setProperty(name, value) }
-        }
+    fun handleBusiness(e: BusinessException): ResponseEntity<ProblemDetail> {
+        val problem =
+            ProblemDetails.of(e.errorCode, e.message ?: e.errorCode.message).apply {
+                e.properties.forEach { (name, value) -> setProperty(name, value) }
+            }
+        val response = ResponseEntity.status(e.errorCode.status)
+        // 429 응답은 다시 시도할 수 있는 때를 Retry-After(초)로도 알려 준다
+        (e.properties[RETRY_AFTER_SECONDS] as? Long)?.let { response.header(HttpHeaders.RETRY_AFTER, it.toString()) }
+        return response.body(problem)
+    }
 
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(e: Exception): ProblemDetail {
@@ -72,5 +78,8 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
 
     companion object {
         const val INVALID_PARAMS = "invalidParams"
+
+        /** [BusinessException.properties]에 이 이름이 있으면 `Retry-After` 헤더로도 내보낸다 */
+        const val RETRY_AFTER_SECONDS = "retryAfterSeconds"
     }
 }

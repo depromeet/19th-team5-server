@@ -1,11 +1,16 @@
 package com.depromeet.core.auth.web
 
 import com.depromeet.core.global.error.ErrorCode.DUPLICATE_EMAIL
+import com.depromeet.core.global.error.ErrorCode.EMAIL_CODE_COOLDOWN
+import com.depromeet.core.global.error.ErrorCode.EMAIL_CODE_DAILY_LIMIT
+import com.depromeet.core.global.error.ErrorCode.EMAIL_CODE_EXPIRED
+import com.depromeet.core.global.error.ErrorCode.EMAIL_CODE_MISMATCH
 import com.depromeet.core.global.error.ErrorCode.INVALID_CREDENTIALS
 import com.depromeet.core.global.error.ErrorCode.INVALID_PASSWORD_FORMAT
 import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
 import com.depromeet.core.global.error.ErrorCode.REFRESH_IN_PROGRESS
 import com.depromeet.core.global.error.ErrorCode.REFRESH_TOKEN_INVALID
+import com.depromeet.core.global.error.ErrorCode.VERIFICATION_TOKEN_INVALID
 import com.depromeet.core.global.openapi.ApiErrorCodes
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.headers.Header
@@ -20,10 +25,44 @@ import org.springframework.http.ResponseEntity
     description = "회원가입·로그인과 토큰 재발급. 액세스 토큰은 응답 본문으로, 리프레시 토큰은 HttpOnly 쿠키로 준다",
 )
 interface AuthApi {
-    @Operation(summary = "회원가입", description = "가입 직후 로그인 상태다. 받은 액세스 토큰으로 온보딩을 부른다")
+    @Operation(
+        summary = "이메일 인증코드 발송",
+        description =
+            "회원가입(SIGNUP)이나 비밀번호 찾기(PASSWORD_RESET)용 6자리 코드를 이메일로 보낸다. 유효 5분, 재발송 쿨타임 60초, 이메일·용도별 하루 5회. " +
+                "그 이메일이 가입돼 있든 아니든 같은 204를 준다. 용도와 가입 여부가 맞지 않으면 메일만 가지 않는다. " +
+                "쿨타임 429에는 Retry-After(초) 헤더가 붙는다",
+    )
+    @ApiResponse(responseCode = "204", description = "발송 요청 성공(메일이 가지 않았을 수도 있다)")
+    @ApiErrorCodes(INVALID_REQUEST, EMAIL_CODE_COOLDOWN, EMAIL_CODE_DAILY_LIMIT)
+    fun sendEmailCode(request: SendEmailCodeRequest): ResponseEntity<Void>
+
+    @Operation(
+        summary = "이메일 인증코드 확인",
+        description =
+            "코드가 맞으면 일회용 verificationToken을 준다(유효 10분, 이메일·용도에 묶임). signup이나 password-reset에 넘긴다. " +
+                "코드는 5번까지 틀릴 수 있고 그 뒤에는 맞는 코드도 무효라 다시 받아야 한다",
+    )
+    @ApiResponse(responseCode = "200", description = "인증 성공")
+    @ApiErrorCodes(INVALID_REQUEST, EMAIL_CODE_MISMATCH, EMAIL_CODE_EXPIRED)
+    fun confirmEmailCode(request: ConfirmEmailCodeRequest): ResponseEntity<VerificationTokenResponse>
+
+    @Operation(
+        summary = "회원가입",
+        description = "이메일 인증을 마친 verificationToken이 필요하다. 가입 직후 로그인 상태다. 받은 액세스 토큰으로 온보딩을 부른다",
+    )
     @ApiResponse(responseCode = "201", description = "가입 성공", headers = [Header(name = "Set-Cookie", description = SET_REFRESH_COOKIE)])
-    @ApiErrorCodes(INVALID_REQUEST, INVALID_PASSWORD_FORMAT, DUPLICATE_EMAIL)
+    @ApiErrorCodes(INVALID_REQUEST, INVALID_PASSWORD_FORMAT, VERIFICATION_TOKEN_INVALID, DUPLICATE_EMAIL)
     fun signup(request: SignupRequest): ResponseEntity<TokenResponse>
+
+    @Operation(
+        summary = "비밀번호 재설정",
+        description =
+            "이메일 인증(PASSWORD_RESET)을 마친 verificationToken과 새 비밀번호를 받는다. 그 회원의 모든 기기가 로그아웃되고 새 토큰은 주지 않는다. " +
+                "가입하지 않은 이메일의 토큰이어도 같은 204다",
+    )
+    @ApiResponse(responseCode = "204", description = "재설정 성공", headers = [Header(name = "Set-Cookie", description = CLEAR_REFRESH_COOKIE)])
+    @ApiErrorCodes(INVALID_REQUEST, INVALID_PASSWORD_FORMAT, VERIFICATION_TOKEN_INVALID)
+    fun resetPassword(request: PasswordResetRequest): ResponseEntity<Void>
 
     @Operation(summary = "로그인", description = "없는 이메일, 틀린 비밀번호, 탈퇴 회원은 모두 같은 INVALID_CREDENTIALS다")
     @ApiResponse(responseCode = "200", description = "로그인 성공", headers = [Header(name = "Set-Cookie", description = SET_REFRESH_COOKIE)])

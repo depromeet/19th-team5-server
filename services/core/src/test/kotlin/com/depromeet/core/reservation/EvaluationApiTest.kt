@@ -2,6 +2,7 @@ package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.reservation.domain.EvaluationPolicy
+import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -469,9 +470,9 @@ class EvaluationApiTest {
         return Regex("\"ticketBalance\":(-?\\d+)").find(body)!!.groupValues[1].toInt()
     }
 
-    private fun signup(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/signup") { json(credentials(email)) })
+    private fun signup(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/signup") { json(mockMvc.signupBody(email)) })
 
-    private fun credentials(email: String) = """{"email":"$email","password":"abcd1234!"}"""
+    private fun credentials(email: String) = mockMvc.signupBody(email)
 
     private fun tokenOf(result: ResultActionsDsl): String =
         Regex("\"accessToken\":\"([^\"]+)\"").find(result.andReturn().response.contentAsString)!!.groupValues[1]

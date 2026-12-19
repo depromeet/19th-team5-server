@@ -59,6 +59,7 @@ REALTIME_ORIGINS=http://localhost:*,http://127.0.0.1:*,https://<FE 도메인>
 REALTIME_CORE_TOKEN=<openssl rand -hex 32로 만든 값>
 SPRING_PROFILES_ACTIVE=dev   # core가 dev 프로필로 뜬다. Swagger UI, 시험 계정, 임시 서명 키가 켜지고 로컬 S3 버킷 초기화는 꺼진다
 DEV_SEED_PASSWORD=<시험 계정 비밀번호>   # 공개된 기본값 1234 대신 쓴다
+EMAIL_CODE_SECRET=<openssl rand -hex 32로 만든 값>   # 이메일 인증코드 HMAC 키. 기본값이면 core가 기동을 거부한다. 레포, 채팅에 적지 않는다
 DB_PASSWORD=<openssl rand -hex 24로 만든 값>   # 공개된 기본값 core 대신 쓴다. 이미 떠 있는 서버는 아래 "DB 비밀번호 바꾸기"의 순서를 지킨다
 REALTIME_DEMO_INTERVIEW_IDS=<시연방 ID>,<시연방 ID>   # 아래 "시연방"에서 방을 만든 뒤 쉼표로 이어 넣는다
 ```

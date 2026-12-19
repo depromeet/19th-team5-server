@@ -5,6 +5,7 @@ import com.depromeet.core.auth.token.RefreshTokenIssuer
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.verificationToken
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.BeforeEach
@@ -44,7 +45,7 @@ class AuthApiTest {
 
     @BeforeEach
     fun clean() {
-        jdbc.execute("TRUNCATE refresh_token, refresh_token_family, member RESTART IDENTITY CASCADE")
+        jdbc.execute("TRUNCATE refresh_token, refresh_token_family, member, email_verification RESTART IDENTITY CASCADE")
     }
 
     // 가입
@@ -230,7 +231,16 @@ class AuthApiTest {
         email: String,
         password: String,
         bearer: String? = null,
-    ): ResultActionsDsl = post("/api/v1/auth/signup", email, password, bearer)
+    ): ResultActionsDsl =
+        mockMvc.post("/api/v1/auth/signup") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"email":"$email","password":"$password","verificationToken":"${tokenFor(email)}"}"""
+            bearer?.let { header(HttpHeaders.AUTHORIZATION, "Bearer $it") }
+        }
+
+    /** 형식이 틀린 이메일은 인증코드를 받을 수 없으므로 아무 토큰이나 넣는다. 가입 요청의 이메일 검증만 보는 테스트용이다 */
+    private fun tokenFor(email: String): String =
+        if ('@' in email && email.all { it.code in 0x21..0x7E }) mockMvc.verificationToken(email) else "unused-token"
 
     private fun login(
         email: String,

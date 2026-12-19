@@ -79,7 +79,15 @@ class SecurityConfig(
 
         /** 액세스 토큰 없이 부르는 인증 API. 재발급·로그아웃은 리프레시 쿠키만 본다 */
         val TOKENLESS_PATHS =
-            listOf("/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/reissue", "/api/v1/auth/logout")
+            listOf(
+                "/api/v1/auth/email-verifications",
+                "/api/v1/auth/email-verifications/confirm",
+                "/api/v1/auth/signup",
+                "/api/v1/auth/password-reset",
+                "/api/v1/auth/login",
+                "/api/v1/auth/reissue",
+                "/api/v1/auth/logout",
+            )
 
         /** 액세스 토큰 없이 부르는 API 전체. API 문서에서 자물쇠와 401 응답을 빼는 데 쓴다 */
         val PUBLIC_API_PATHS = TOKENLESS_PATHS + JWKS_PATH

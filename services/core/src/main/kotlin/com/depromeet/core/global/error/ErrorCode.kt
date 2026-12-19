@@ -26,6 +26,13 @@ enum class ErrorCode(
     REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     REFRESH_IN_PROGRESS(HttpStatus.CONFLICT, "다른 탭에서 방금 재발급했습니다. 다시 시도해 주세요."),
 
+    // 이메일 인증 (docs/design/auth.md 「이메일 인증」)
+    EMAIL_CODE_MISMATCH(HttpStatus.BAD_REQUEST, "인증코드가 올바르지 않습니다."),
+    EMAIL_CODE_EXPIRED(HttpStatus.BAD_REQUEST, "인증코드가 만료되었거나 더 쓸 수 없습니다. 인증코드를 다시 받아 주세요."),
+    VERIFICATION_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "이메일 인증이 만료되었거나 올바르지 않습니다. 인증을 다시 해 주세요."),
+    EMAIL_CODE_COOLDOWN(HttpStatus.TOO_MANY_REQUESTS, "인증코드를 너무 자주 요청했습니다. 잠시 뒤에 다시 시도해 주세요."),
+    EMAIL_CODE_DAILY_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "오늘 인증코드를 받을 수 있는 횟수를 모두 썼습니다."),
+
     // 회원 (docs/design/member.md 「API」)
     PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
     ALREADY_ONBOARDED(HttpStatus.CONFLICT, "이미 프로필을 정했습니다."),

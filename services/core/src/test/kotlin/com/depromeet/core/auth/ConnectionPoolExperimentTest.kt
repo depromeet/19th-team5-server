@@ -194,7 +194,13 @@ class ConnectionPoolExperimentTest {
     }
 
     private fun signup(email: String): String {
-        val res = post("/api/v1/auth/signup", body = """{"email":"$email","password":"abcd1234"}""")
+        check(
+            post("/api/v1/auth/email-verifications", body = """{"email":"$email","purpose":"SIGNUP"}""").statusCode() == 204,
+        ) { "인증코드 발송 실패" }
+        val confirm = post("/api/v1/auth/email-verifications/confirm", body = """{"email":"$email","purpose":"SIGNUP","code":"111111"}""")
+        check(confirm.statusCode() == 200) { "인증코드 확인 실패: ${confirm.statusCode()} ${confirm.body()}" }
+        val token = Regex("\"verificationToken\":\"([^\"]+)\"").find(confirm.body())!!.groupValues[1]
+        val res = post("/api/v1/auth/signup", body = """{"email":"$email","password":"abcd1234","verificationToken":"$token"}""")
         check(res.statusCode() == 201) { "가입 실패: ${res.statusCode()} ${res.body()}" }
         return cookieOf(res)
     }

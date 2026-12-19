@@ -40,9 +40,16 @@ class MemberService(
     fun signup(
         email: String,
         rawPassword: String,
+    ): Member = signupEncoded(email, encodeNewPassword(rawPassword))
+
+    /**
+     * 비밀번호를 이미 해싱한 가입. 이메일 인증 토큰 소비와 같은 트랜잭션에서 회원을 저장하려고 해싱과 저장을 나눴다.
+     * 해싱은 트랜잭션 밖에서 끝낸다 ([encodeNewPassword]).
+     */
+    fun signupEncoded(
+        email: String,
+        hash: String,
     ): Member {
-        if (!PasswordPolicy.isValid(rawPassword)) throw BusinessException(ErrorCode.INVALID_PASSWORD_FORMAT)
-        val hash = checkNotNull(passwordEncoder.encode(rawPassword))
         try {
             return memberRepository.save(Member(Member.normalizeEmail(email), hash, clock.instant()))
         } catch (e: DataIntegrityViolationException) {
@@ -180,6 +187,20 @@ class MemberService(
                 ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         if (member.passwordHash != verifiedHash) throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
         return member
+    }
+
+    /**
+     * 이메일 인증을 마친 비밀번호 재설정. 호출하는 쪽 트랜잭션 안에서 부른다. 해시는 트랜잭션 밖에서 만들어 넘긴다.
+     * 가입하지 않은 이메일이거나 탈퇴한 회원이면 아무것도 바꾸지 않고 null이다 (계정 존재 여부를 응답으로 드러내지 않는다, ADR-0055).
+     */
+    fun resetPassword(
+        email: String,
+        newHash: String,
+    ): Long? {
+        val id = memberRepository.findByEmail(email)?.id ?: return null
+        val member = memberRepository.findByIdForUpdate(id)?.takeIf { it.status != MemberStatus.WITHDRAWN } ?: return null
+        member.changePasswordHash(newHash, clock.instant())
+        return member.id
     }
 
     /** 탈퇴 트랜잭션 안에서 회원 행을 잠근다. 이미 탈퇴한 회원의 토큰은 401로 거절한다. */

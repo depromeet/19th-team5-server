@@ -1,6 +1,7 @@
 package com.depromeet.core.resume
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -237,7 +238,7 @@ class CoverLetterApiTest {
     private fun signup(email: String): String {
         val body =
             mockMvc
-                .post("/api/v1/auth/signup") { json("""{"email":"$email","password":"abcd1234!"}""") }
+                .post("/api/v1/auth/signup") { json(mockMvc.signupBody(email)) }
                 .andReturn()
                 .response.contentAsString
         return Regex("\"accessToken\":\"([^\"]+)\"").find(body)!!.groupValues[1]

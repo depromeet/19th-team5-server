@@ -2,6 +2,7 @@ package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.reservation.domain.RoomRequestPolicy
+import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -699,11 +700,11 @@ class RoomRequestApiTest {
         return idOf(email)
     }
 
-    private fun signup(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/signup") { json(credentials(email)) })
+    private fun signup(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/signup") { json(mockMvc.signupBody(email)) })
 
     private fun login(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/login") { json(credentials(email)) })
 
-    private fun credentials(email: String) = """{"email":"$email","password":"abcd1234!"}"""
+    private fun credentials(email: String) = mockMvc.signupBody(email)
 
     private fun tokenOf(result: ResultActionsDsl): String {
         val body = result.andReturn().response.contentAsString
