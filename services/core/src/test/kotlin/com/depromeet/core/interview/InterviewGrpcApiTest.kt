@@ -2,9 +2,11 @@ package com.depromeet.core.interview
 
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.interview.grpc.v1.CancelInterviewRequest
+import com.depromeet.core.interview.grpc.v1.CreateInterviewQuestionRequest
 import com.depromeet.core.interview.grpc.v1.FinishInterviewRequest
 import com.depromeet.core.interview.grpc.v1.GetInterviewRequest
 import com.depromeet.core.interview.grpc.v1.Interview
+import com.depromeet.core.interview.grpc.v1.InterviewQuestion
 import com.depromeet.core.interview.grpc.v1.InterviewServiceGrpc
 import com.depromeet.core.interview.grpc.v1.Participant
 import com.depromeet.core.interview.grpc.v1.RecordAttendanceRequest
@@ -27,6 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import com.google.protobuf.Timestamp as Timestamp2
 
 /**
@@ -264,6 +267,135 @@ class InterviewGrpcApiTest {
         assertThat(codeOf { record("interviews/$room", "$member") }).isEqualTo(Status.Code.FAILED_PRECONDITION)
     }
 
+    // ---------- 실시간 질문 저장 ----------
+
+    @Test
+    fun `실시간 질문을 저장하고 같은 request_id 재호출은 방이 끝난 뒤에도 같은 응답을 돌려준다`() {
+        val room = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
+        val interviewer = insertMember("interviewer@example.com", "면접관", 1)
+        val interviewee = insertMember("interviewee@example.com", "면접자", 2)
+        insertReservation(room, interviewer, "INTERVIEWER")
+        insertReservation(room, interviewee, "INTERVIEWEE")
+        val askTime = Instant.parse("2026-12-19T10:25:00Z")
+        val requestId = UUID.randomUUID().toString()
+
+        val first = createQuestion("interviews/$room", "$interviewer", "$interviewee", "가장 어려웠던 장애는 무엇인가요?", askTime, requestId)
+
+        assertThat(first.questionId).matches("[1-9][0-9]*")
+        assertThat(first.name).isEqualTo("interviews/$room/questions/${first.questionId}")
+        assertThat(first.interviewerMemberId).isEqualTo("$interviewer")
+        assertThat(first.targetMemberId).isEqualTo("$interviewee")
+        assertThat(first.text).isEqualTo("가장 어려웠던 장애는 무엇인가요?")
+        assertThat(first.askTime.seconds).isEqualTo(askTime.epochSecond)
+
+        // 방이 끝난 뒤 같은 request_id로 재시도해도 새 행을 만들지 않고 같은 응답을 돌려준다 (AIP-155)
+        jdbc.update("UPDATE interview_room SET finished_at = now() WHERE id = ?", room)
+        val retry = createQuestion("interviews/$room", "$interviewer", "$interviewee", "가장 어려웠던 장애는 무엇인가요?", askTime, requestId)
+
+        assertThat(retry).isEqualTo(first)
+        assertThat(column("SELECT count(*) FROM asked_question")).isEqualTo("1")
+    }
+
+    @Test
+    fun `실시간 질문 본문은 확장 자소 200자까지 허용하고 201자·공백·제어 문자는 INVALID_ARGUMENT이다`() {
+        val room = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
+        val interviewer = insertMember("i@example.com", "면접관", 1)
+        val interviewee = insertMember("e@example.com", "면접자", 2)
+        insertReservation(room, interviewer, "INTERVIEWER")
+        insertReservation(room, interviewee, "INTERVIEWEE")
+        val parent = "interviews/$room"
+        val emoji = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66" // 가족 이모지 1글자
+
+        val saved = createQuestion(parent, "$interviewer", "$interviewee", emoji.repeat(200))
+        assertThat(saved.questionId).isNotBlank()
+
+        listOf(
+            "",
+            "   \t ",
+            "첫 줄\n둘째 줄",
+            "제어\u0007문자",
+            emoji.repeat(201),
+        ).forEach { invalidText ->
+            assertThat(codeOf { createQuestion(parent, "$interviewer", "$interviewee", invalidText) })
+                .describedAs("text length=${invalidText.length}")
+                .isEqualTo(Status.Code.INVALID_ARGUMENT)
+        }
+    }
+
+    @Test
+    fun `실시간 질문 요청의 형식 오류는 INVALID_ARGUMENT이다`() {
+        val room = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
+        val parent = "interviews/$room"
+
+        // interview_question 누락
+        assertThat(
+            codeOf {
+                stub().createInterviewQuestion(
+                    CreateInterviewQuestionRequest
+                        .newBuilder()
+                        .setParent(parent)
+                        .setRequestId(UUID.randomUUID().toString())
+                        .build(),
+                )
+            },
+        ).isEqualTo(Status.Code.INVALID_ARGUMENT)
+        // 잘못된 parent
+        assertThat(codeOf { createQuestion("31", "1", "2", "질문") }).isEqualTo(Status.Code.INVALID_ARGUMENT)
+        // 잘못된 회원 ID
+        assertThat(codeOf { createQuestion(parent, "0", "2", "질문") }).isEqualTo(Status.Code.INVALID_ARGUMENT)
+        assertThat(codeOf { createQuestion(parent, "1", "abc", "질문") }).isEqualTo(Status.Code.INVALID_ARGUMENT)
+        // 면접관과 면접자 동일
+        assertThat(codeOf { createQuestion(parent, "1", "1", "질문") }).isEqualTo(Status.Code.INVALID_ARGUMENT)
+        // ask_time 누락
+        assertThat(codeOf { createQuestion(parent, "1", "2", "질문", askTime = null) }).isEqualTo(Status.Code.INVALID_ARGUMENT)
+        // request_id 형식 오류 (Java UUID.fromString은 통과하는 짧은 형식도 거절)
+        listOf("", "not-a-uuid", "1-1-1-1-1").forEach { badUuid ->
+            assertThat(codeOf { createQuestion(parent, "1", "2", "질문", requestId = badUuid) })
+                .describedAs(badUuid)
+                .isEqualTo(Status.Code.INVALID_ARGUMENT)
+        }
+    }
+
+    @Test
+    fun `실시간 질문의 방·예약 상태 오류는 NOT_FOUND 또는 FAILED_PRECONDITION이다`() {
+        val room = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
+        val otherRoom = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
+        val unopened = insertRoom(startsAt = Instant.now().plus(Duration.ofDays(5)), opensAt = Instant.now().plus(Duration.ofDays(1)))
+        val interviewer = insertMember("i@example.com", "면접관", 1)
+        val interviewee = insertMember("e@example.com", "면접자", 2)
+        val outsider = insertMember("o@example.com", "외부인", 1)
+        insertReservation(room, interviewer, "INTERVIEWER")
+        insertReservation(room, interviewee, "INTERVIEWEE")
+        insertReservation(otherRoom, interviewer, "INTERVIEWER")
+        insertReservation(otherRoom, interviewee, "INTERVIEWEE")
+
+        // 없는 방, 공개 전 방, 예약 없음, 역할 뒤바뀜 → NOT_FOUND
+        assertThat(codeOf { createQuestion("interviews/999999", "$interviewer", "$interviewee", "질문") })
+            .isEqualTo(Status.Code.NOT_FOUND)
+        assertThat(codeOf { createQuestion("interviews/$unopened", "$interviewer", "$interviewee", "질문") })
+            .isEqualTo(Status.Code.NOT_FOUND)
+        assertThat(codeOf { createQuestion("interviews/$room", "$outsider", "$interviewee", "질문") })
+            .isEqualTo(Status.Code.NOT_FOUND)
+        assertThat(codeOf { createQuestion("interviews/$room", "$interviewee", "$interviewer", "질문") })
+            .isEqualTo(Status.Code.NOT_FOUND)
+
+        // 다른 방에서 같은 request_id 재사용 → FAILED_PRECONDITION
+        val sharedRequestId = UUID.randomUUID().toString()
+        createQuestion("interviews/$room", "$interviewer", "$interviewee", "질문", requestId = sharedRequestId)
+        assertThat(codeOf { createQuestion("interviews/$otherRoom", "$interviewer", "$interviewee", "질문", requestId = sharedRequestId) })
+            .isEqualTo(Status.Code.FAILED_PRECONDITION)
+
+        // 노쇼 참가자 → FAILED_PRECONDITION
+        jdbc.update("UPDATE reservation SET status = 'NO_SHOW' WHERE room_id = ? AND member_id = ?", room, interviewee)
+        assertThat(codeOf { createQuestion("interviews/$room", "$interviewer", "$interviewee", "질문") })
+            .isEqualTo(Status.Code.FAILED_PRECONDITION)
+
+        // 취소된 방 → FAILED_PRECONDITION
+        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", otherRoom)
+        assertThat(codeOf { createQuestion("interviews/$otherRoom", "$interviewer", "$interviewee", "질문") })
+            .isEqualTo(Status.Code.FAILED_PRECONDITION)
+    }
+
     // ---------- 헬퍼 ----------
 
     private fun timestamp(): Timestamp2 = Timestamp2.newBuilder().setSeconds(Instant.now().epochSecond).build()
@@ -288,6 +420,33 @@ class InterviewGrpcApiTest {
             .setReason(reason)
             .setCancelTime(timestamp())
             .build()
+
+    private fun createQuestion(
+        parent: String,
+        interviewerMemberId: String,
+        targetMemberId: String,
+        text: String,
+        askTime: Instant? = Instant.now(),
+        requestId: String = UUID.randomUUID().toString(),
+    ): InterviewQuestion {
+        val question =
+            InterviewQuestion
+                .newBuilder()
+                .setInterviewerMemberId(interviewerMemberId)
+                .setTargetMemberId(targetMemberId)
+                .setText(text)
+        askTime?.let {
+            question.setAskTime(Timestamp2.newBuilder().setSeconds(it.epochSecond).setNanos(it.nano))
+        }
+        return stub().createInterviewQuestion(
+            CreateInterviewQuestionRequest
+                .newBuilder()
+                .setParent(parent)
+                .setInterviewQuestion(question)
+                .setRequestId(requestId)
+                .build(),
+        )
+    }
 
     private fun column(sql: String): String? = jdbc.queryForObject(sql, String::class.java)
 
