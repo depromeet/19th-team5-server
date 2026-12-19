@@ -473,8 +473,10 @@ func validResponse() *interviewpb.Interview {
 		StartTime:           timestamppb.New(testStart),
 		Duration:            durationpb.New(30 * time.Minute),
 		Participants: []*interviewpb.Participant{
-			{MemberId: "m1", Nickname: "면접관", Role: interviewpb.Participant_INTERVIEWER, AvatarId: 1},
-			{MemberId: "m2", Nickname: "면접자", Role: interviewpb.Participant_INTERVIEWEE, AvatarId: 2},
+			{MemberId: "m1", Nickname: "면접관", Role: interviewpb.Participant_INTERVIEWER, AvatarId: 1, CareerLevel: interviewpb.Participant_OVER_3Y, IntervieweeCount: 1, InterviewerCount: 3},
+			{MemberId: "m2", Nickname: "면접자", Role: interviewpb.Participant_INTERVIEWEE, AvatarId: 2, CareerLevel: interviewpb.Participant_Y1_TO_3, IntervieweeCount: 2, InterviewerCount: 0},
+			{MemberId: "m3", Nickname: "신입", Role: interviewpb.Participant_INTERVIEWEE, AvatarId: 1, CareerLevel: interviewpb.Participant_UNDER_1Y},
+			{MemberId: "m4", Nickname: "미입력", Role: interviewpb.Participant_INTERVIEWER, AvatarId: 2, CareerLevel: interviewpb.Participant_CAREER_LEVEL_UNSPECIFIED},
 		},
 	}
 }
@@ -489,8 +491,10 @@ func TestReservationStore(t *testing.T) {
 	}
 	want := room.Reservation{
 		Members: []room.Member{
-			{MemberID: "m1", Nickname: "면접관", Role: room.RoleInterviewer, Avatar: "1"},
-			{MemberID: "m2", Nickname: "면접자", Role: room.RoleInterviewee, Avatar: "2"},
+			{MemberID: "m1", Nickname: "면접관", Role: room.RoleInterviewer, Avatar: "1", CareerLevel: "OVER_3Y", IntervieweeCount: 1, InterviewerCount: 3},
+			{MemberID: "m2", Nickname: "면접자", Role: room.RoleInterviewee, Avatar: "2", CareerLevel: "Y1_TO_3", IntervieweeCount: 2, InterviewerCount: 0},
+			{MemberID: "m3", Nickname: "신입", Role: room.RoleInterviewee, Avatar: "1", CareerLevel: "UNDER_1Y"},
+			{MemberID: "m4", Nickname: "미입력", Role: room.RoleInterviewer, Avatar: "2"},
 		},
 		Schedule: room.Schedule{
 			WaitingRoomOpenTime: testOpen,
@@ -574,6 +578,20 @@ func TestReservationStoreInvalidResponse(t *testing.T) {
 		{
 			name:   "waiting_room_open_time_after_start_time",
 			modify: func(in *interviewpb.Interview) { in.WaitingRoomOpenTime = timestamppb.New(testStart.Add(time.Minute)) },
+		},
+		{
+			name: "unknown_career_level",
+			modify: func(in *interviewpb.Interview) {
+				in.Participants[0].CareerLevel = interviewpb.Participant_CareerLevel(99)
+			},
+		},
+		{
+			name:   "negative_interviewee_count",
+			modify: func(in *interviewpb.Interview) { in.Participants[0].IntervieweeCount = -1 },
+		},
+		{
+			name:   "negative_interviewer_count",
+			modify: func(in *interviewpb.Interview) { in.Participants[0].InterviewerCount = -1 },
 		},
 	}
 	for _, tt := range tests {

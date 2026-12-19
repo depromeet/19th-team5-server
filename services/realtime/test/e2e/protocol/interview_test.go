@@ -65,10 +65,32 @@ func TestDemoInterviewWithVoice(t *testing.T) {
 	move := map[string]any{"x": 1.5, "z": -2.0, "yawRad": 1.0, "pose": "STAND"}
 	var reconnected time.Time
 
+	var interviewerMe, intervieweeMe struct {
+		CareerLevel      string `json:"careerLevel"`
+		IntervieweeCount int    `json:"intervieweeCount"`
+		InterviewerCount int    `json:"interviewerCount"`
+	}
+	doJSON(ctx, t, http.MethodGet, coreURL+"/api/v1/members/me", interviewerToken, nil, &interviewerMe)
+	doJSON(ctx, t, http.MethodGet, coreURL+"/api/v1/members/me", intervieweeToken, nil, &intervieweeMe)
+
 	steps := []struct {
 		name string
 		run  func() error
 	}{
+		{"interviewee sees participant profiles", func() error {
+			return interviewee.waitParticipantProfiles(ctx, map[string]participantProfile{
+				interviewer.pid: {
+					careerLevel:      interviewerMe.CareerLevel,
+					intervieweeCount: interviewerMe.IntervieweeCount,
+					interviewerCount: interviewerMe.InterviewerCount,
+				},
+				interviewee.pid: {
+					careerLevel:      intervieweeMe.CareerLevel,
+					intervieweeCount: intervieweeMe.IntervieweeCount,
+					interviewerCount: intervieweeMe.InterviewerCount,
+				},
+			})
+		}},
 		{"interviewer sees WAITING", func() error { return interviewer.waitStage(ctx, "WAITING") }},
 		{"interviewee sees WAITING", func() error { return interviewee.waitStage(ctx, "WAITING") }},
 		{"interviewer moves", func() error { return interviewer.write(ctx, "space.move", move) }},
@@ -306,6 +328,52 @@ func (c *stackClient) waitFor(ctx context.Context, typ string, match func(jsonte
 			return nil, fmt.Errorf("waiting for %s: %w", typ, ctx.Err())
 		}
 	}
+}
+
+type participantProfile struct {
+	careerLevel      string
+	intervieweeCount int
+	interviewerCount int
+}
+
+// waitParticipantProfiles waits for a room.participants snapshot containing
+// every participant in want and checks their avatar, careerLevel, and counts.
+func (c *stackClient) waitParticipantProfiles(ctx context.Context, want map[string]participantProfile) error {
+	_, err := c.waitFor(ctx, "room.participants", func(p jsontext.Value) (bool, error) {
+		var msg struct {
+			Participants []struct {
+				ParticipantID    string `json:"participantId"`
+				Avatar           string `json:"avatar"`
+				CareerLevel      string `json:"careerLevel"`
+				IntervieweeCount int    `json:"intervieweeCount"`
+				InterviewerCount int    `json:"interviewerCount"`
+			} `json:"participants"`
+		}
+		if err := json.Unmarshal(p, &msg); err != nil {
+			return false, fmt.Errorf("unmarshal room.participants %s: %w", p, err)
+		}
+		if len(msg.Participants) < len(want) {
+			return false, nil
+		}
+		seen := make(map[string]bool, len(msg.Participants))
+		for _, got := range msg.Participants {
+			w, ok := want[got.ParticipantID]
+			if !ok {
+				continue
+			}
+			seen[got.ParticipantID] = true
+			if got.Avatar != "1" && got.Avatar != "2" {
+				return false, fmt.Errorf("participant %s avatar = %q, want 1 or 2", got.ParticipantID, got.Avatar)
+			}
+			if got.CareerLevel != w.careerLevel || got.IntervieweeCount != w.intervieweeCount || got.InterviewerCount != w.interviewerCount {
+				return false, fmt.Errorf("participant %s profile = (%q, %d, %d), want (%q, %d, %d)",
+					got.ParticipantID, got.CareerLevel, got.IntervieweeCount, got.InterviewerCount,
+					w.careerLevel, w.intervieweeCount, w.interviewerCount)
+			}
+		}
+		return len(seen) == len(want), nil
+	})
+	return err
 }
 
 func (c *stackClient) waitStage(ctx context.Context, stage string) error {

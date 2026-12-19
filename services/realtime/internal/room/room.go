@@ -42,10 +42,13 @@ const (
 
 // Member is a reserved participant returned by core for an interview room.
 type Member struct {
-	MemberID string
-	Nickname string
-	Role     Role
-	Avatar   string
+	MemberID         string
+	Nickname         string
+	Role             Role
+	Avatar           string
+	CareerLevel      string
+	IntervieweeCount int
+	InterviewerCount int
 }
 
 // Schedule is the timetable of an interview that core reserved.
@@ -245,11 +248,14 @@ type joinedPayload struct {
 }
 
 type participantPayload struct {
-	ParticipantID string `json:"participantId"`
-	Nickname      string `json:"nickname"`
-	Role          Role   `json:"role"`
-	Avatar        string `json:"avatar"`
-	State         State  `json:"state"`
+	ParticipantID    string `json:"participantId"`
+	Nickname         string `json:"nickname"`
+	Role             Role   `json:"role"`
+	Avatar           string `json:"avatar"`
+	CareerLevel      string `json:"careerLevel,omitzero"`
+	IntervieweeCount int    `json:"intervieweeCount"`
+	InterviewerCount int    `json:"interviewerCount"`
+	State            State  `json:"state"`
 }
 
 type participantsPayload struct {
@@ -1218,11 +1224,14 @@ func (r *room) broadcastParticipants() {
 	}
 	for _, p := range list {
 		payload.Participants = append(payload.Participants, participantPayload{
-			ParticipantID: p.pid,
-			Nickname:      p.member.Nickname,
-			Role:          p.member.Role,
-			Avatar:        p.member.Avatar,
-			State:         p.state,
+			ParticipantID:    p.pid,
+			Nickname:         p.member.Nickname,
+			Role:             p.member.Role,
+			Avatar:           p.member.Avatar,
+			CareerLevel:      p.member.CareerLevel,
+			IntervieweeCount: p.member.IntervieweeCount,
+			InterviewerCount: p.member.InterviewerCount,
+			State:            p.state,
 		})
 	}
 	data := marshalServerMessage(typeParticipants, payload)
