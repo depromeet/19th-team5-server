@@ -16,7 +16,6 @@ import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import java.sql.Timestamp
 import java.time.Duration
-import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -145,7 +144,7 @@ class EvaluationConcurrencyTest {
         intervieweeCount: Int,
     ): Scene {
         val interviewer = insertMember("interviewer$trial-$intervieweeCount@example.com")
-        val startsAt = Instant.now().minus(Duration.ofMinutes(32))
+        val startsAt = EvaluationTestTimes.startOfRoomEndedToday()
         val room =
             jdbc.queryForObject(
                 "INSERT INTO interview_room " +

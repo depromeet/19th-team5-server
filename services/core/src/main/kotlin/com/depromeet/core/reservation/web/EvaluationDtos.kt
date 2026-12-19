@@ -43,7 +43,7 @@ data class EvaluationIntervieweeResponse(
 
 @Schema(description = "내 평가 제출 현황과 마감")
 data class EvaluationStatusResponse(
-    @field:Schema(description = "평가표 마감 시각. 면접 종료 5분 뒤. 이 시각 정각까지 낼 수 있다", example = "2026-12-04T05:35:00Z")
+    @field:Schema(description = "평가표 마감 시각. 면접이 끝난 날 23:59:59(KST). 이 시각 정각까지 낼 수 있다", example = "2026-12-04T14:59:59Z")
     val deadline: Instant,
     val interviewees: List<EvaluationIntervieweeResponse>,
 ) {

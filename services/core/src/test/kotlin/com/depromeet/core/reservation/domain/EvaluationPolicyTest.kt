@@ -32,6 +32,25 @@ class EvaluationPolicyTest {
     }
 
     @Test
+    fun `종료가 23시 59분 59초 이후 초 미만이어도 제출 구간이 비지 않는다`() {
+        // 2026-12-10 23:29:59.5 KST 시작, 23:59:59.5 종료. 당일 마감 23:59:59는 종료보다 앞선다
+        val startsAt = Instant.parse("2026-12-10T14:29:59.500Z")
+        val endsAt = EvaluationPolicy.interviewEndsAt(startsAt)
+
+        assertThat(EvaluationPolicy.deadline(startsAt)).isEqualTo(Instant.parse("2026-12-10T15:00:00Z"))
+        assertThat(EvaluationPolicy.isOpenAt(startsAt, endsAt)).isTrue()
+        assertThat(EvaluationPolicy.isOpenAt(startsAt, EvaluationPolicy.deadline(startsAt))).isTrue()
+    }
+
+    @Test
+    fun `종료가 정확히 23시 59분 59초여도 제출 구간이 있다`() {
+        // 2026-12-10 23:29:59 KST 시작, 23:59:59 종료
+        val startsAt = Instant.parse("2026-12-10T14:29:59Z")
+
+        assertThat(EvaluationPolicy.deadline(startsAt)).isEqualTo(Instant.parse("2026-12-10T15:00:00Z"))
+    }
+
+    @Test
     fun `키워드는 그룹마다 1개 이상이면 되고 상한이 없다`() {
         val good = EvaluationKeyword.entries.filter { it.group == EvaluationKeywordGroup.GOOD }
         val improve = EvaluationKeyword.entries.filter { it.group == EvaluationKeywordGroup.IMPROVEMENT && it != EvaluationKeyword.NONE }

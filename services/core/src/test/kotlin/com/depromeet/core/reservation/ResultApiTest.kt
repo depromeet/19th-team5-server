@@ -170,7 +170,11 @@ class ResultApiTest {
 
     @Test
     fun `평가표가 없고 평가 마감 전이면 409 RESULT_NOT_READY`() {
-        jdbc.update("UPDATE interview_room SET starts_at = ? WHERE id = ?", Timestamp.from(minutesAgo(30)), room)
+        jdbc.update(
+            "UPDATE interview_room SET starts_at = ? WHERE id = ?",
+            Timestamp.from(EvaluationTestTimes.startOfRoomEndedToday()),
+            room,
+        )
 
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
@@ -182,7 +186,11 @@ class ResultApiTest {
 
     @Test
     fun `평가 마감 전이어도 면접관이 평가표를 내면 그 평가부터 바로 보인다`() {
-        jdbc.update("UPDATE interview_room SET starts_at = ? WHERE id = ?", Timestamp.from(minutesAgo(30)), room)
+        jdbc.update(
+            "UPDATE interview_room SET starts_at = ? WHERE id = ?",
+            Timestamp.from(EvaluationTestTimes.startOfRoomEndedToday()),
+            room,
+        )
         evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "첫 평가")
 
         mockMvc

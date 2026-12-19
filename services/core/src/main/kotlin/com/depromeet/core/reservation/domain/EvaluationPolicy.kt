@@ -4,6 +4,7 @@ import com.depromeet.core.global.text.VisibleText
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 /** 평가표 입력 규칙과 제출 시간 (docs/design/evaluation.md). 받은 값을 고치지 않고 그대로 검사한다 */
 object EvaluationPolicy {
@@ -21,14 +22,22 @@ object EvaluationPolicy {
 
     fun interviewEndsAt(startsAt: Instant): Instant = startsAt + RoomStatus.INTERVIEW_LENGTH
 
-    /** 면접이 끝난 날(한국 시각)의 23:59:59. 자정을 걸친 면접도 끝난 날에 마감해 마감이 면접 종료보다 앞서지 않는다 */
-    fun deadline(startsAt: Instant): Instant =
-        interviewEndsAt(startsAt)
-            .atZone(InterviewRoomPolicy.ZONE)
-            .toLocalDate()
-            .atTime(DEADLINE_TIME)
-            .atZone(InterviewRoomPolicy.ZONE)
-            .toInstant()
+    /**
+     * 면접이 끝난 날(한국 시각)의 23:59:59. 자정을 걸친 면접도 끝난 날에 마감해 마감이 면접 종료보다 앞서지 않는다.
+     * 종료가 23:59:59 이후 초 미만 값이면(시작이 23:29:59.xxx) 당일 마감이 종료보다 앞서 제출 구간이 비므로,
+     * 종료의 다음 정각 초까지 마감을 미룬다. 그 밖의 모든 방은 23:59:59 그대로다
+     */
+    fun deadline(startsAt: Instant): Instant {
+        val endsAt = interviewEndsAt(startsAt)
+        val endOfDay =
+            endsAt
+                .atZone(InterviewRoomPolicy.ZONE)
+                .toLocalDate()
+                .atTime(DEADLINE_TIME)
+                .atZone(InterviewRoomPolicy.ZONE)
+                .toInstant()
+        return maxOf(endOfDay, endsAt.truncatedTo(ChronoUnit.SECONDS).plusSeconds(1))
+    }
 
     /**
      * 결과 봉투는 면접관이 평가표를 낸 즉시 그 평가부터 열린다 (정책 EVL-03). 평가표가 하나라도 있으면 열려 있고,

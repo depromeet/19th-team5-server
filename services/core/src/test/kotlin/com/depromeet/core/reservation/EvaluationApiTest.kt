@@ -51,7 +51,7 @@ class EvaluationApiTest {
         )
         interviewer = signup("interviewer@example.com")
         interviewerMemberId = memberId("interviewer@example.com")
-        room = insertRoom(startsAt = minutesAgo(32))
+        room = insertRoom(startsAt = EvaluationTestTimes.startOfRoomEndedToday())
         interviewerReservation = insertReservation(room, interviewerMemberId, "INTERVIEWER")
         intervieweeAToken = signup("a@example.com")
         jdbc.update("UPDATE member SET nickname = '차분한 수달', avatar_id = 1, career_level = 'UNDER_1Y' WHERE email = 'a@example.com'")
@@ -369,7 +369,7 @@ class EvaluationApiTest {
 
     @Test
     fun `대상이 이 방의 면접자 예약이 아니면 404`() {
-        val otherRoom = insertRoom(startsAt = minutesAgo(32))
+        val otherRoom = insertRoom(startsAt = EvaluationTestTimes.startOfRoomEndedToday())
         val elsewhere = insertReservation(otherRoom, insertMember("x@example.com", "다른 방"), "INTERVIEWEE")
         val canceled = insertReservation(room, insertMember("c@example.com", "취소한 사람"), "INTERVIEWEE", status = "CANCELED")
         val withdrawn = insertReservation(room, insertMember("w@example.com", "탈퇴한 사람", status = "WITHDRAWN"), "INTERVIEWEE")
