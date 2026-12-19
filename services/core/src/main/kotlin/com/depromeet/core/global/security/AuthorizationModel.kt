@@ -56,6 +56,7 @@ enum class Permission(
     FEEDBACK_READ("feedback:read", AuthorizationRule.SELF),
     INTERVIEW_RECORD_READ("interview-record:read", AuthorizationRule.SELF),
     NOTIFICATION_READ("notification:read", AuthorizationRule.SELF),
+    LOBBY_CHAT_READ("lobby-chat:read", AuthorizationRule.AUTHENTICATED),
 }
 
 /** 권한 판단 대상. 권한마다 필요한 정보를 분리해 잘못된 조합을 줄인다. */
