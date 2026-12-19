@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { test as base, expect } from "@playwright/test";
 
 const coreURL = (process.env.E2E_CORE_URL ?? "http://localhost:8080").replace(/\/$/, "");
@@ -12,6 +14,14 @@ const interviewerEmail = "user2@moing.test";
 const intervieweeEmail = "user1@moing.test";
 
 const clientScript = await readFile(new URL("./page-client.js", import.meta.url), "utf8");
+
+// psql runs query in the local compose stack's database.
+const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
+const psql = (query) =>
+  execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "core", "-d", "core", "-qtAc", query], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).trim();
 
 class Participant {
   constructor(email, page) {
@@ -58,7 +68,7 @@ const test = base.extend({
   // Vercel rewrite does.
   openParticipant: async ({ browser, baseURL }, use) => {
     const participants = [];
-    await use(async (email, role) => {
+    await use(async (email, role, roomId = interviewId) => {
       const context = await browser.newContext({ permissions: ["microphone"] });
       await context.route(`${baseURL}/**`, async (route) => {
         const url = new URL(route.request().url());
@@ -80,11 +90,11 @@ const test = base.extend({
       await page.evaluate(([e, pw]) => window.e2e.login(e, pw), [email, seedPassword]);
       // Reuse a reservation made for a demo by hand; cancel only the one made here.
       const list = await page.evaluate(() => window.e2e.api("GET", "/api/v1/reservations?status=RESERVED"));
-      const existing = list.items.find((r) => String(r.room.id) === interviewId);
+      const existing = list.items.find((r) => String(r.room.id) === roomId);
       if (!existing) {
         const created = await page.evaluate(
           ([id, r]) => window.e2e.api("POST", "/api/v1/reservations", { roomId: Number(id), role: r }),
-          [interviewId, role],
+          [roomId, role],
         );
         p.createdReservationId = created.id;
       }
@@ -169,4 +179,25 @@ test("시연방 면접 한 번: 이동, 대기실 분리, 시작, 질문, 재접
   // from WAITING again.
   await interviewer.send("room.leave");
   await interviewee.send("room.leave");
+});
+
+test("시연방이 아닌 방: 대기실에 들어오면 core에 출석이 남는다", async ({ openParticipant }) => {
+  test.skip(process.env.E2E_LIFECYCLE === undefined, "E2E_LIFECYCLE is not set");
+  // A room of its own that can still be reserved. It needs psql on the local
+  // compose stack, as protocol/lifecycle_test.go does.
+  const roomId = psql(
+    "INSERT INTO interview_room (title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, " +
+      "created_at, updated_at) VALUES ('[E2E]', 'PERSONALITY', now() + interval '3 hours', now() - interval '1 hour', " +
+      "2, 2, now(), now()) RETURNING id",
+  );
+  const interviewer = await openParticipant(interviewerEmail, "INTERVIEWER", roomId);
+  psql(`UPDATE interview_room SET starts_at = now(), capacity_checked_at = now() WHERE id = ${Number(roomId)}`);
+
+  await interviewer.page.evaluate(([url, id]) => window.e2e.connect(url, id), [realtimeURL, roomId]);
+  await interviewer.waitFor("room.joined");
+  await interviewer.waitStage("WAITING");
+
+  expect(psql(`SELECT status FROM reservation WHERE room_id = ${Number(roomId)}`)).toBe("ATTENDED");
+  // The fixture cannot cancel an attended reservation.
+  interviewer.createdReservationId = null;
 });
