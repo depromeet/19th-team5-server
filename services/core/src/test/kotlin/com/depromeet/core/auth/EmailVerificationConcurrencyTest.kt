@@ -99,7 +99,7 @@ class EmailVerificationConcurrencyTest {
 
         val statuses =
             concurrently(10) {
-                post("/api/v1/auth/signup", """{"email":"user@example.com","password":"abcd1234!","verificationToken":"$token"}""")
+                post("/api/v1/auth/signup", """{"email":"user@example.com","password":"abcd1234!","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"2026-12-19"}}""")
             }
 
         assertThat(statuses.count { it == 201 }).isEqualTo(1)
@@ -190,7 +190,7 @@ class EmailVerificationConcurrencyTest {
 
     private fun signupDirectly(email: String) {
         val token = verified(email)
-        post("/api/v1/auth/signup", """{"email":"$email","password":"abcd1234!","verificationToken":"$token"}""")
+        post("/api/v1/auth/signup", """{"email":"$email","password":"abcd1234!","verificationToken":"$token","privacyConsent":{"agreed":true,"version":"2026-12-19"}}""")
         jdbc.update("UPDATE email_verification SET last_sent_at = last_sent_at - interval '1 minute'")
     }
 

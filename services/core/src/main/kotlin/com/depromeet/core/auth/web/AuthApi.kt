@@ -10,6 +10,7 @@ import com.depromeet.core.global.error.ErrorCode.INVALID_PASSWORD_FORMAT
 import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
 import com.depromeet.core.global.error.ErrorCode.REFRESH_IN_PROGRESS
 import com.depromeet.core.global.error.ErrorCode.REFRESH_TOKEN_INVALID
+import com.depromeet.core.global.error.ErrorCode.TERMS_VERSION_MISMATCH
 import com.depromeet.core.global.error.ErrorCode.VERIFICATION_TOKEN_INVALID
 import com.depromeet.core.global.openapi.ApiErrorCodes
 import io.swagger.v3.oas.annotations.Operation
@@ -51,7 +52,7 @@ interface AuthApi {
         description = "이메일 인증을 마친 verificationToken이 필요하다. 가입 직후 로그인 상태다. 받은 액세스 토큰으로 온보딩을 부른다",
     )
     @ApiResponse(responseCode = "201", description = "가입 성공", headers = [Header(name = "Set-Cookie", description = SET_REFRESH_COOKIE)])
-    @ApiErrorCodes(INVALID_REQUEST, INVALID_PASSWORD_FORMAT, VERIFICATION_TOKEN_INVALID, DUPLICATE_EMAIL)
+    @ApiErrorCodes(INVALID_REQUEST, INVALID_PASSWORD_FORMAT, VERIFICATION_TOKEN_INVALID, DUPLICATE_EMAIL, TERMS_VERSION_MISMATCH)
     fun signup(request: SignupRequest): ResponseEntity<TokenResponse>
 
     @Operation(

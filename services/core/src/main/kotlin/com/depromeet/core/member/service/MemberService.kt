@@ -9,11 +9,15 @@ import com.depromeet.core.member.domain.MemberStatus
 import com.depromeet.core.member.domain.NicknamePolicy
 import com.depromeet.core.member.domain.PasswordPolicy
 import com.depromeet.core.member.repository.MemberRepository
+import com.depromeet.core.terms.TermAgreement
+import com.depromeet.core.terms.TermAgreementRepository
+import com.depromeet.core.terms.TermType
 import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 
 /** 로그인에서 비밀번호를 확인한 회원과, 그때 DB에 있던 해시 (ADR-0027) */
@@ -29,6 +33,7 @@ data class Authenticated(
 @Service
 class MemberService(
     private val memberRepository: MemberRepository,
+    private val termAgreementRepository: TermAgreementRepository,
     private val passwordEncoder: PasswordEncoder,
     private val clock: Clock,
 ) {
@@ -37,26 +42,35 @@ class MemberService(
     /** 없는 이메일도 이 해시와 비교해 "있는 이메일"과 응답 시간을 맞춘다 */
     private val dummyHash: String = checkNotNull(passwordEncoder.encode(DUMMY_PASSWORD))
 
+    /** 가입. 비밀번호를 해싱한 뒤 [signupEncoded]로 저장한다. 처리방침 버전 확인은 부르는 쪽이 먼저 한다 (`PrivacyTerms.requireCurrent`) */
     fun signup(
         email: String,
         rawPassword: String,
-    ): Member = signupEncoded(email, encodeNewPassword(rawPassword))
+        privacyVersion: String,
+    ): Member = signupEncoded(email, encodeNewPassword(rawPassword), privacyVersion)
 
     /**
      * 비밀번호를 이미 해싱한 가입. 이메일 인증 토큰 소비와 같은 트랜잭션에서 회원을 저장하려고 해싱과 저장을 나눴다.
      * 해싱은 트랜잭션 밖에서 끝낸다 ([encodeNewPassword]).
+     * 회원과 개인정보 수집·이용 동의를 한 트랜잭션에 저장한다. 이메일이 겹쳐 롤백되면 동의 행도 남지 않는다.
      */
+    @Transactional
     fun signupEncoded(
         email: String,
         hash: String,
+        privacyVersion: String,
     ): Member {
-        try {
-            return memberRepository.save(Member(Member.normalizeEmail(email), hash, clock.instant()))
-        } catch (e: DataIntegrityViolationException) {
-            // 먼저 조회하지 않고 유니크 제약으로 막는다. 동시에 두 요청이 와도 하나만 들어간다
-            if (violates(e, EMAIL_UNIQUE_CONSTRAINT)) throw BusinessException(ErrorCode.DUPLICATE_EMAIL)
-            throw e
-        }
+        val now = clock.instant()
+        val member =
+            try {
+                memberRepository.save(Member(Member.normalizeEmail(email), hash, now))
+            } catch (e: DataIntegrityViolationException) {
+                // 먼저 조회하지 않고 유니크 제약으로 막는다. 동시에 두 요청이 와도 하나만 들어간다
+                if (violates(e, EMAIL_UNIQUE_CONSTRAINT)) throw BusinessException(ErrorCode.DUPLICATE_EMAIL)
+                throw e
+            }
+        termAgreementRepository.save(TermAgreement(member.id!!, TermType.PRIVACY, privacyVersion, now))
+        return member
     }
 
     /**

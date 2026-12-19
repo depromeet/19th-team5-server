@@ -26,10 +26,12 @@ func TestAuthAndTicketToRealtime(t *testing.T) {
 		AccessToken string `json:"accessToken"`
 	}
 	email := fmt.Sprintf("e2e-%d@example.com", time.Now().UnixNano())
-	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/signup", "", map[string]string{
+	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/signup", "", map[string]any{
 		"email":             email,
 		"password":          "e2e-test-1234",
 		"verificationToken": verifiedEmailToken(ctx, t, coreURL, email),
+		// core의 terms.privacy.current와 같아야 한다
+		"privacyConsent": map[string]any{"agreed": true, "version": "2026-12-19"},
 	}, &tokens)
 	if tokens.AccessToken == "" {
 		t.Fatal("signup returned empty accessToken")

@@ -1,5 +1,6 @@
 package com.depromeet.core.auth
 
+import com.depromeet.core.TEST_PRIVACY_VERSION
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.token.RefreshTokenIssuer
 import com.depromeet.core.global.error.BusinessException
@@ -124,6 +125,55 @@ class AuthApiTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM member", Int::class.java)).isZero()
     }
 
+    // 개인정보 수집·이용 동의 (docs/design/auth.md 「가입 동의」)
+
+    @Test
+    fun `가입하면 개인정보 동의를 처리방침 버전과 시각으로 저장한다`() {
+        signup("user@example.com", "abcd1234!").andExpect { status { isCreated() } }
+
+        val row = jdbc.queryForMap("SELECT member_id, term_type, term_version, agreed_at FROM member_term_agreement")
+        assertThat(row["member_id"]).isEqualTo(jdbc.queryForObject("SELECT id FROM member", Long::class.java))
+        assertThat(row["term_type"]).isEqualTo("PRIVACY")
+        assertThat(row["term_version"]).isEqualTo(TEST_PRIVACY_VERSION)
+        assertThat(row["agreed_at"]).isNotNull()
+    }
+
+    @Test
+    fun `동의가 없거나 거부하면 400 INVALID_REQUEST이고 회원을 만들지 않는다`() {
+        listOf(
+            null,
+            """{"agreed":false,"version":"$TEST_PRIVACY_VERSION"}""",
+            """{"version":"$TEST_PRIVACY_VERSION"}""",
+            """{"agreed":true}""",
+        ).forEach { consent ->
+            signupWith(signupJson(consent)).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_REQUEST") }
+            }
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member", Int::class.java)).isZero()
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member_term_agreement", Int::class.java)).isZero()
+    }
+
+    @Test
+    fun `지금 버전이 아닌 처리방침에 동의하면 409 TERMS_VERSION_MISMATCH이고 회원을 만들지 않는다`() {
+        signupWith(signupJson("""{"agreed":true,"version":"2020-01-01"}""")).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("TERMS_VERSION_MISMATCH") }
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member", Int::class.java)).isZero()
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member_term_agreement", Int::class.java)).isZero()
+    }
+
+    @Test
+    fun `이메일이 겹쳐 가입이 실패하면 동의 행도 남지 않는다`() {
+        signup("user@example.com", "abcd1234!").andExpect { status { isCreated() } }
+
+        signup("user@example.com", "abcd1234!").andExpect { status { isConflict() } }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member_term_agreement", Int::class.java)).isEqualTo(1)
+    }
+
     @Test
     fun `같은 이메일로 동시에 가입하면 하나만 성공하고 나머지는 DUPLICATE_EMAIL이다`() {
         val threads = 5
@@ -138,7 +188,7 @@ class AuthApiTest {
                             Callable {
                                 ready.countDown()
                                 start.await()
-                                runCatching { memberService.signup("race@example.com", "abcd1234!") }
+                                runCatching { memberService.signup("race@example.com", "abcd1234!", TEST_PRIVACY_VERSION) }
                             },
                         )
                     }.also {
@@ -234,7 +284,7 @@ class AuthApiTest {
     ): ResultActionsDsl =
         mockMvc.post("/api/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
-            content = """{"email":"$email","password":"$password","verificationToken":"${tokenFor(email)}"}"""
+            content = """{"email":"$email","password":"$password","verificationToken":"${tokenFor(email)}","privacyConsent":{"agreed":true,"version":"$TEST_PRIVACY_VERSION"}}"""
             bearer?.let { header(HttpHeaders.AUTHORIZATION, "Bearer $it") }
         }
 
@@ -247,6 +297,18 @@ class AuthApiTest {
         password: String,
         bearer: String? = null,
     ): ResultActionsDsl = post("/api/v1/auth/login", email, password, bearer)
+
+    /** `privacyConsent` 값을 그대로 넣은 가입 본문. 검증 토큰은 정상이라 동의 검사만 본다. null이면 필드를 뺀다 */
+    private fun signupJson(privacyConsent: String?): String {
+        val consent = privacyConsent?.let { ""","privacyConsent":$it""" } ?: ""
+        return """{"email":"user@example.com","password":"abcd1234!","verificationToken":"${mockMvc.verificationToken("user@example.com")}"$consent}"""
+    }
+
+    private fun signupWith(body: String): ResultActionsDsl =
+        mockMvc.post("/api/v1/auth/signup") {
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
 
     private fun post(
         url: String,

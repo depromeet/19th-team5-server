@@ -129,7 +129,11 @@ func TestRunWithLocalCore(t *testing.T) {
 	}
 	email := fmt.Sprintf("realtime-%d@example.com", time.Now().UnixNano())
 	verificationToken := verifyEmail(ctx, t, coreURL, email)
-	postJSON(ctx, t, coreURL+"/api/v1/auth/signup", "", map[string]string{"email": email, "password": "realtime-test-1234", "verificationToken": verificationToken}, &tokens)
+	postJSON(ctx, t, coreURL+"/api/v1/auth/signup", "", map[string]any{
+		"email": email, "password": "realtime-test-1234", "verificationToken": verificationToken,
+		// core의 terms.privacy.current와 같아야 한다
+		"privacyConsent": map[string]any{"agreed": true, "version": "2026-12-19"},
+	}, &tokens)
 	memberID := jwtSubject(t, tokens.AccessToken)
 
 	var lc net.ListenConfig

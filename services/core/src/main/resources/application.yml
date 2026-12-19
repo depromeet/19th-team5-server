@@ -34,6 +34,11 @@ springdoc:
   swagger-ui:
     enabled: false
 
+# 지금 시행 중인 개인정보 처리방침 버전(시행일). terms/privacy/<버전>.md가 있어야 서버가 뜬다
+terms:
+  privacy:
+    current: "2026-12-19"
+
 auth:
   jwt:
     issuer: http://localhost:8080

@@ -54,7 +54,7 @@ class LoginLockCostExperimentTest {
     @Test
     fun run() {
         jdbc.execute("TRUNCATE refresh_token, refresh_token_family, member RESTART IDENTITY CASCADE")
-        val ids = (0 until THREADS).map { memberService.signup("u$it@example.com", PASSWORD).id!! }
+        val ids = (0 until THREADS).map { memberService.signup("u$it@example.com", PASSWORD, "2026-12-19").id!! }
 
         // 1. 기준: BCrypt 확인
         repeat(20) { memberService.authenticate("u0@example.com", PASSWORD) }

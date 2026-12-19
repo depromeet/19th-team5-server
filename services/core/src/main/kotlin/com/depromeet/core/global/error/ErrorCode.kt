@@ -25,6 +25,7 @@ enum class ErrorCode(
     DUPLICATE_EMAIL(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요."),
     REFRESH_IN_PROGRESS(HttpStatus.CONFLICT, "다른 탭에서 방금 재발급했습니다. 다시 시도해 주세요."),
+    TERMS_VERSION_MISMATCH(HttpStatus.CONFLICT, "개인정보 처리방침이 개정되었습니다. 최신 내용을 확인하고 다시 동의해 주세요."),
 
     // 이메일 인증 (docs/design/auth.md 「이메일 인증」)
     EMAIL_CODE_MISMATCH(HttpStatus.BAD_REQUEST, "인증코드가 올바르지 않습니다."),

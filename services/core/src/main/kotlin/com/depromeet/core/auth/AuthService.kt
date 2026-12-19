@@ -17,6 +17,7 @@ import com.depromeet.core.reservation.service.RoomRequestService
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
 import com.depromeet.core.resume.service.PortfolioService
+import com.depromeet.core.terms.PrivacyTerms
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -43,6 +44,7 @@ class AuthService(
     private val coverLetterService: CoverLetterService,
     private val portfolioService: PortfolioService,
     private val roomRequestService: RoomRequestService,
+    private val privacyTerms: PrivacyTerms,
     private val jwtProperties: JwtProperties,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
@@ -50,20 +52,23 @@ class AuthService(
     private val transaction = TransactionTemplate(transactionManager)
 
     /**
-     * 이메일 인증을 마친 이메일만 가입한다 (`AUTH-02`). 비밀번호 규칙 확인과 해싱은 트랜잭션 밖에서 먼저 한다.
-     * 검증 토큰 소비와 회원 저장은 한 트랜잭션이다. 이미 가입한 이메일(409)이면 롤백되어 토큰이 소비되지 않는다.
+     * 이메일 인증을 마친 이메일만 가입한다 (`AUTH-02`). 느린 해싱 전에 처리방침 버전부터 확인한다.
+     * 비밀번호 규칙 확인과 해싱은 트랜잭션 밖에서 먼저 한다.
+     * 검증 토큰 소비, 회원 저장, 개인정보 동의 저장은 한 트랜잭션이다. 이미 가입한 이메일(409)이면 롤백되어 토큰이 소비되지 않는다.
      */
     fun signup(
         email: String,
         password: String,
         verificationToken: String,
+        privacyVersion: String,
     ): AuthTokens {
+        privacyTerms.requireCurrent(privacyVersion)
         val hash = memberService.encodeNewPassword(password)
         val member =
             checkNotNull(
                 transaction.execute {
                     emailVerificationService.consume(verificationToken, EmailVerificationPurpose.SIGNUP, email)
-                    memberService.signupEncoded(email, hash)
+                    memberService.signupEncoded(email, hash, privacyVersion)
                 },
             )
         return issue(member)
