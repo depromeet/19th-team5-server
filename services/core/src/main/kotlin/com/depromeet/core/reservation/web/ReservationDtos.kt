@@ -30,6 +30,10 @@ data class ReservationRoomResponse(
     val startsAt: Instant,
     @field:Schema(description = "시작 시각 + 50분(대기실 20분 + 면접 30분)", example = "2026-12-03T11:50:00Z")
     val endsAt: Instant,
+    @field:Schema(description = "면접자 자리. `total`은 정원, `remaining`은 남은 자리. 채워진 수는 `total - remaining`")
+    val intervieweeSeats: SeatsResponse,
+    @field:Schema(description = "면접관 자리. 형식은 `intervieweeSeats`와 같다")
+    val interviewerSeats: SeatsResponse,
 )
 
 /** 내 예약 상세(면접 출입증)이자 예약 응답과 목록의 한 항목. 시각은 RFC 3339 UTC */
@@ -66,6 +70,8 @@ data class ReservationResponse(
                         status = detail.roomStatus,
                         startsAt = room.startsAt,
                         endsAt = room.startsAt + RoomStatus.SLOT_LENGTH,
+                        intervieweeSeats = SeatsResponse(room.seatsOf(ReservationRole.INTERVIEWEE), detail.intervieweeSeatsLeft),
+                        interviewerSeats = SeatsResponse(room.seatsOf(ReservationRole.INTERVIEWER), detail.interviewerSeatsLeft),
                     ),
                 waitingRoomOpensAt = room.startsAt,
                 cancelableUntil = room.startsAt - RoomStatus.LOCK_BEFORE_START,
