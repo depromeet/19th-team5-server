@@ -337,18 +337,31 @@ func (c *stackClient) waitMoved(ctx context.Context, pid string) error {
 
 // waitQuestion waits for an interview.state whose current question is text.
 func (c *stackClient) waitQuestion(ctx context.Context, text string) error {
+	_, err := c.waitQuestionID(ctx, text)
+	return err
+}
+
+// waitQuestionID waits for an interview.state whose current question matches
+// text and returns its server-assigned questionId.
+func (c *stackClient) waitQuestionID(ctx context.Context, text string) (string, error) {
+	var questionID string
 	_, err := c.waitFor(ctx, "interview.state", func(p jsontext.Value) (bool, error) {
 		var s struct {
 			CurrentQuestion struct {
-				Text string `json:"text"`
+				QuestionID string `json:"questionId"`
+				Text       string `json:"text"`
 			} `json:"currentQuestion"`
 		}
 		if err := json.Unmarshal(p, &s); err != nil {
 			return false, fmt.Errorf("unmarshal interview.state %s: %w", p, err)
 		}
-		return s.CurrentQuestion.Text == text, nil
+		if s.CurrentQuestion.Text != text {
+			return false, nil
+		}
+		questionID = s.CurrentQuestion.QuestionID
+		return true, nil
 	})
-	return err
+	return questionID, err
 }
 
 func (c *stackClient) write(ctx context.Context, typ string, payload any) error {

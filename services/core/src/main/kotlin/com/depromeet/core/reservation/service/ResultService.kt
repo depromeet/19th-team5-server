@@ -13,6 +13,7 @@ import com.depromeet.core.reservation.domain.EvaluationPolicy
 import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
+import com.depromeet.core.reservation.repository.AskedQuestionRepository
 import com.depromeet.core.reservation.repository.EvaluationRepository
 import com.depromeet.core.reservation.repository.InterviewerLikeRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
@@ -33,10 +34,18 @@ data class ResultInterviewer(
     val comment: String?,
 )
 
-/** 면접자가 받는 결과 봉투. 질문 기록은 정책이 정해지지 않아 아직 담지 않는다 */
+/** 면접자가 면접 중 실시간으로 받은 질문 하나 (EVL-03, INT-14) */
+data class ResultQuestion(
+    val questionId: Long,
+    val text: String,
+    val askedAt: Instant,
+)
+
+/** 면접자가 받는 결과 봉투 */
 data class FeedbackResult(
     val room: InterviewRoom,
     val interviewers: List<ResultInterviewer>,
+    val questions: List<ResultQuestion>,
     val participation: ParticipationCounts,
     val ticketBalance: Int,
 )
@@ -53,6 +62,7 @@ data class FeedbackResult(
 class ResultService(
     private val reservationRepository: ReservationRepository,
     private val evaluationRepository: EvaluationRepository,
+    private val askedQuestionRepository: AskedQuestionRepository,
     private val likeRepository: InterviewerLikeRepository,
     private val memberService: MemberService,
     private val participationService: ParticipationService,
@@ -87,6 +97,10 @@ class ResultService(
                     throw BusinessException(ErrorCode.RESULT_NOT_READY)
                 }
                 val liked = likeRepository.findGivenInterviewerIds(reservationId).toSet()
+                val questions =
+                    askedQuestionRepository
+                        .findAllByIntervieweeReservationIdOrderByAskedAtAscIdAsc(reservationId)
+                        .map { ResultQuestion(checkNotNull(it.id), it.text, it.askedAt) }
                 FeedbackResult(
                     room = found.room,
                     interviewers =
@@ -104,6 +118,7 @@ class ResultService(
                                     )
                                 }
                             },
+                    questions = questions,
                     participation = participationService.of(memberId),
                     ticketBalance = reservationRepository.ticketBalance(memberId).toInt(),
                 )

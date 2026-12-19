@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.post
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 
 /**
  * 설계: docs/design/evaluation.md 「결과 봉투」. 방은 40분 전에 시작해 평가 마감(35분 뒤)이 지난 것으로 둔다.
@@ -291,6 +292,47 @@ class ResultApiTest {
 
         mockMvc.get(result(interviewee)) { bearer(intervieweeToken) }.andExpect { status { isNotFound() } }
     }
+
+    @Test
+    fun `내가 받은 실시간 질문이 출제 시각 순으로 담기고 다른 면접자 질문은 빠지며 탈퇴한 면접관 질문도 남는다`() {
+        val t1 = Instant.parse("2026-12-19T10:25:00Z")
+        val t2 = Instant.parse("2026-12-19T10:30:00Z")
+        val q2 = insertAskedQuestion(interviewer2, interviewee, "둘째 질문", t2)
+        val q1 = insertAskedQuestion(interviewer1, interviewee, "첫째 질문", t1)
+        insertAskedQuestion(interviewer1, otherInterviewee, "다른 면접자 질문", t1)
+        // 첫째 면접관이 탈퇴해도 면접자가 받은 질문은 남는다 (ACC-13)
+        jdbc.update("UPDATE member SET status = 'WITHDRAWN', nickname = NULL, avatar_id = NULL WHERE email = 'i1@example.com'")
+
+        mockMvc
+            .get(result(interviewee)) { bearer(intervieweeToken) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.questions.length()") { value(2) }
+                jsonPath("$.questions[0].questionId") { value(q1.toString()) }
+                jsonPath("$.questions[0].text") { value("첫째 질문") }
+                jsonPath("$.questions[0].askedAt") { value(t1.toString()) }
+                jsonPath("$.questions[1].questionId") { value(q2.toString()) }
+                jsonPath("$.questions[1].text") { value("둘째 질문") }
+                jsonPath("$.questions[1].askedAt") { value(t2.toString()) }
+            }
+    }
+
+    private fun insertAskedQuestion(
+        interviewerReservation: Long,
+        intervieweeReservation: Long,
+        text: String,
+        askedAt: Instant,
+    ): Long =
+        jdbc.queryForObject(
+            "INSERT INTO asked_question (interviewer_reservation_id, interviewee_reservation_id, text, asked_at, request_id, created_at) " +
+                "VALUES (?, ?, ?, ?, ?, now()) RETURNING id",
+            Long::class.java,
+            interviewerReservation,
+            intervieweeReservation,
+            text,
+            Timestamp.from(askedAt),
+            UUID.randomUUID(),
+        )!!
 
     private fun endRoomToday() {
         jdbc.update(
