@@ -308,6 +308,7 @@ func startCall(ctx context.Context, t *testing.T) (map[string]*client, error) {
 	for _, id := range []string{"p1", "p2", "p3", "p4"} {
 		clients[id] = &client{t: t, id: id, room: r, heard: make(map[string]time.Time)}
 	}
+	r.SetGroups(ctx, map[string]string{"p1": "all", "p2": "all", "p3": "all", "p4": "all"})
 	// Cleanups run last first, so the clients leave before the driver closes.
 	// t.Context() is cancelled before the cleanups run.
 	cleanupCtx := context.WithoutCancel(ctx)
@@ -416,5 +417,65 @@ func TestRestartICE(t *testing.T) {
 	restarted := time.Now()
 	if err := waitHearing(clients, restarted); err != nil {
 		t.Errorf("after the ICE restart of p1, %v", err)
+	}
+}
+
+func TestGroupIsolationAndExpansion(t *testing.T) {
+	ctx := t.Context()
+	var lc net.ListenConfig
+	udp, err := lc.ListenPacket(ctx, "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ListenPacket() failed: %v", err)
+	}
+	tcp, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		if closeErr := udp.Close(); closeErr != nil {
+			t.Errorf("udp.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
+	driver := pion.NewDriver(udp, tcp, pion.Options{})
+	t.Cleanup(func() {
+		t.Helper()
+		if err := driver.Close(); err != nil {
+			t.Errorf("Driver.Close() failed: %v", err)
+		}
+	})
+
+	clients := make(map[string]*client)
+	r := signaling.NewServer(driver, slog.New(slog.DiscardHandler)).NewRoom(func(ctx context.Context, participantID string, msg []byte) {
+		clients[participantID].handle(ctx, msg)
+	})
+	for _, id := range []string{"i1", "i2", "e1"} {
+		clients[id] = &client{t: t, id: id, room: r, heard: make(map[string]time.Time)}
+	}
+	cleanupCtx := context.WithoutCancel(ctx)
+	t.Cleanup(func() {
+		for _, c := range clients {
+			c.leave(cleanupCtx)
+		}
+	})
+
+	r.SetGroups(ctx, map[string]string{"i1": "interviewer", "i2": "interviewer", "e1": ""})
+	start := time.Now()
+	for _, c := range clients {
+		c.join(ctx)
+	}
+	interviewers := map[string]*client{"i1": clients["i1"], "i2": clients["i2"]}
+	if err := waitHearing(interviewers, start); err != nil {
+		t.Fatalf("during WAITING isolation, %v", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if clients["e1"].hearsSince(start, []string{"i1"}) || clients["e1"].hearsSince(start, []string{"i2"}) {
+		t.Error("during WAITING isolation, e1 heard an interviewer")
+	}
+	if clients["i1"].hearsSince(start, []string{"e1"}) || clients["i2"].hearsSince(start, []string{"e1"}) {
+		t.Error("during WAITING isolation, an interviewer heard e1")
+	}
+
+	expanded := time.Now()
+	r.SetGroups(ctx, map[string]string{"i1": "all", "i2": "all", "e1": "all"})
+	if err := waitHearing(clients, expanded); err != nil {
+		t.Fatalf("after expanding to all, %v", err)
 	}
 }

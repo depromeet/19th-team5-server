@@ -59,6 +59,11 @@ func (h *roomHarness) receive(ctx context.Context, participantID, data string) {
 	synctest.Wait()
 }
 
+func (h *roomHarness) setGroups(ctx context.Context, groups map[string]string) {
+	h.r.SetGroups(ctx, groups)
+	synctest.Wait()
+}
+
 func message(t *testing.T, participantID string, msg protocol.ServerMessage) sentMessage {
 	t.Helper()
 	data, err := protocol.Marshal(msg)
@@ -221,6 +226,7 @@ func TestRoomJoinAndLeaveRenegotiateOthers(t *testing.T) {
 		// subscribeErr only drives the warning log path.
 		p1, p2 := &fakeDriver{subscribeErr: errFake}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
+		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
 		h.receive(ctx, "p1", `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
 
@@ -255,6 +261,7 @@ func TestRoomJoinSkipsClosedNegotiation(t *testing.T) {
 		ctx := eventContext(t)
 		p1, p2 := &fakeDriver{answerErr: errFake}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
+		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
 		h.receive(ctx, "p1", `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
 
@@ -271,6 +278,7 @@ func TestRoomSetMuted(t *testing.T) {
 		ctx := eventContext(t)
 		p1, p2 := &fakeDriver{}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
+		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
 		h.receive(ctx, "p2", `{"type":"voice.join"}`)
 
@@ -310,6 +318,7 @@ func TestRoomJoinSendsMutedStates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := eventContext(t)
 		h := newMultiRoomHarness(fakeDrivers{"p1": {}, "p2": {}, "p3": {}})
+		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all", "p3": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
 		h.receive(ctx, "p2", `{"type":"voice.join"}`)
 		h.receive(ctx, "p1", `{"type":"voice.setMuted","payload":{"muted":true}}`)
@@ -336,6 +345,7 @@ func TestRoomLeaveUnmutes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := eventContext(t)
 		h := newMultiRoomHarness(fakeDrivers{"p1": {}, "p2": {}})
+		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
 		h.receive(ctx, "p2", `{"type":"voice.join"}`)
 		h.receive(ctx, "p1", `{"type":"voice.setMuted","payload":{"muted":true}}`)
@@ -389,6 +399,7 @@ func TestRoomDisconnectReconnectAndLeave(t *testing.T) {
 		ctx := eventContext(t)
 		p1, p2 := &fakeDriver{}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
+		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
 		h.receive(ctx, "p2", `{"type":"voice.join"}`)
 		h.receive(ctx, "p2", `{"type":"voice.setMuted","payload":{"muted":true}}`)
@@ -429,6 +440,7 @@ func TestRoomCloseClosesEveryConnectionWithoutRenegotiating(t *testing.T) {
 		ctx := eventContext(t)
 		p1, p2 := &fakeDriver{}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
+		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
 		h.receive(ctx, "p2", `{"type":"voice.join"}`)
 		h.receive(ctx, "p1", `{"type":"voice.setMuted","payload":{"muted":true}}`)
@@ -441,6 +453,127 @@ func TestRoomCloseClosesEveryConnectionWithoutRenegotiating(t *testing.T) {
 		}
 		if diff := cmp.Diff([]sentMessage{}, h.sent[sent:]); diff != "" {
 			t.Errorf("Close() sent messages diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestRoomGroupIsolationAndExpansion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := eventContext(t)
+		p1, p2, p3, p4 := &fakeDriver{}, &fakeDriver{}, &fakeDriver{}, &fakeDriver{answerErr: errFake}
+		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2, "p3": p3, "p4": p4})
+
+		// p1 and p2 share the "interviewer" group; p3 has "" (isolated); p4 will close.
+		groups := map[string]string{"p1": "interviewer", "p2": "interviewer", "p3": "", "p4": ""}
+		h.r.SetGroups(ctx, groups)
+		// Mutating the caller's map after SetGroups must not affect the room.
+		groups["p3"] = "interviewer"
+		synctest.Wait()
+
+		h.receive(ctx, "p1", `{"type":"voice.join"}`)
+		h.receive(ctx, "p1", `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
+		h.receive(ctx, "p2", `{"type":"voice.join"}`)
+		h.receive(ctx, "p1", `{"type":"voice.answer","payload":{"sdp":"answer","offerId":2}}`)
+		h.receive(ctx, "p2", `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
+		h.receive(ctx, "p3", `{"type":"voice.join"}`)
+		h.receive(ctx, "p3", `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
+		h.receive(ctx, "p4", `{"type":"voice.join"}`)
+		h.receive(ctx, "p4", `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
+
+		sameConn := cmp.Comparer(func(a, b media.Conn) bool { return a == b })
+		if diff := cmp.Diff([]media.Conn{p2}, p1.publishers, sameConn); diff != "" {
+			t.Fatalf("during isolation, p1 publishers diff (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]media.Conn{p1}, p2.publishers, sameConn); diff != "" {
+			t.Fatalf("during isolation, p2 publishers diff (-want +got):\n%s", diff)
+		}
+		if len(p3.publishers) != 0 {
+			t.Fatalf("during isolation, p3 subscribed to %v, want none", p3.publishers)
+		}
+
+		// Mute p1 and p3: p1's mute reaches only p2; p3's mute reaches no one.
+		h.sent = nil
+		h.receive(ctx, "p1", `{"type":"voice.setMuted","payload":{"muted":true}}`)
+		h.receive(ctx, "p3", `{"type":"voice.setMuted","payload":{"muted":true}}`)
+		wantMuted := []sentMessage{
+			message(t, "p2", protocol.Muted{ParticipantID: "p1", Muted: true}),
+		}
+		if diff := cmp.Diff(wantMuted, h.sent); diff != "" {
+			t.Fatalf("during isolation, setMuted sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// Reconnecting p2 syncs only p1's mute state, not p3's.
+		h.sent = nil
+		h.r.Disconnect(ctx, "p2")
+		synctest.Wait()
+		h.r.Reconnect(ctx, "p2")
+		synctest.Wait()
+		if diff := cmp.Diff(wantMuted, h.sent); diff != "" {
+			t.Fatalf("during isolation, Reconnect(p2) sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// Leaving and rejoining preserves p3's isolated group and does not notify p1/p2.
+		h.sent = nil
+		h.receive(ctx, "p3", `{"type":"voice.leave"}`)
+		if diff := cmp.Diff([]sentMessage(nil), h.sent); diff != "" {
+			t.Fatalf("isolated p3 leave sent messages diff (-want +got):\n%s", diff)
+		}
+		h.receive(ctx, "p3", `{"type":"voice.join"}`)
+		h.receive(ctx, "p3", `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
+		h.receive(ctx, "p3", `{"type":"voice.setMuted","payload":{"muted":true}}`)
+		if len(p3.publishers) != 0 {
+			t.Fatalf("after isolated p3 rejoin, p3 subscribed to %v, want none", p3.publishers)
+		}
+
+		// Re-applying isolated groups while negotiations exist must keep p3 isolated
+		// and send no extra offers (covers !sameGroup inside setGroups).
+		h.sent = nil
+		h.setGroups(ctx, map[string]string{"p1": "interviewer", "p2": "interviewer", "p3": "", "p4": ""})
+		if diff := cmp.Diff([]sentMessage(nil), h.sent); diff != "" {
+			t.Fatalf("re-applying isolated groups sent messages diff (-want +got):\n%s", diff)
+		}
+		if len(p3.publishers) != 0 {
+			t.Fatalf("after re-applying isolated groups, p3 subscribed to %v, want none", p3.publishers)
+		}
+
+		// Expanding to "all" subscribes p3 <-> p1 and p3 <-> p2 without duplicating
+		// p1 <-> p2, skips closed p4, syncs muted states, and sends one offer each.
+		h.sent = nil
+		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all", "p3": "all", "p4": "all"})
+
+		if diff := cmp.Diff([]media.Conn{p2, p3}, p1.publishers, sameConn); diff != "" {
+			t.Errorf("after expansion, p1 publishers diff (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]media.Conn{p1, p3}, p2.publishers, sameConn); diff != "" {
+			t.Errorf("after expansion, p2 publishers diff (-want +got):\n%s", diff)
+		}
+		if len(p3.publishers) != 2 {
+			t.Errorf("after expansion, p3 subscribed to %d publishers, want 2", len(p3.publishers))
+		}
+		if len(p4.publishers) != 0 {
+			t.Errorf("after expansion, closed p4 subscribed to %v, want none", p4.publishers)
+		}
+
+		gotByParticipant := make(map[string][]string)
+		for _, m := range h.sent {
+			gotByParticipant[m.ParticipantID] = append(gotByParticipant[m.ParticipantID], m.Data)
+		}
+		wantByParticipant := map[string][]string{
+			"p1": {
+				message(t, "p1", protocol.Muted{ParticipantID: "p3", Muted: true}).Data,
+				message(t, "p1", protocol.Offer{SDP: "sdp3", OfferID: 3}).Data,
+			},
+			"p2": {
+				message(t, "p2", protocol.Muted{ParticipantID: "p3", Muted: true}).Data,
+				message(t, "p2", protocol.Offer{SDP: "sdp2", OfferID: 2}).Data,
+			},
+			"p3": {
+				message(t, "p3", protocol.Muted{ParticipantID: "p1", Muted: true}).Data,
+				message(t, "p3", protocol.Offer{SDP: "sdp3", OfferID: 2}).Data,
+			},
+		}
+		if diff := cmp.Diff(wantByParticipant, gotByParticipant); diff != "" {
+			t.Errorf("after expansion, sent messages by participant diff (-want +got):\n%s", diff)
 		}
 	})
 }

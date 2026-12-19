@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"sync"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media"
@@ -45,8 +46,12 @@ type Room struct {
 	queue []func()
 	busy  bool
 
-	// negotiations is keyed by participant ID. Only the room goroutine uses it.
+	// negotiations and groups are keyed by participant ID. Only the room
+	// goroutine uses them. Participants with the same non-empty group
+	// subscribe to each other; participants with an empty group subscribe to
+	// no one.
 	negotiations map[string]*negotiation
+	groups       map[string]string
 }
 
 // Receive handles a client message on the room goroutine. It takes ownership
@@ -81,6 +86,17 @@ func (r *Room) Disconnect(_ context.Context, participantID string) {
 func (r *Room) Reconnect(ctx context.Context, participantID string) {
 	ctx = context.WithoutCancel(ctx)
 	r.post(func() { r.reconnect(ctx, participantID) })
+}
+
+// SetGroups replaces the room's participant subscription groups with groups.
+// Participants with the same non-empty group subscribe to each other and
+// exchange voice.muted; participants with an empty group subscribe to no one.
+// Because media.Conn has no Unsubscribe, SetGroups only adds new subscriptions
+// (monotonic expansion) and does not remove existing ones.
+func (r *Room) SetGroups(ctx context.Context, groups map[string]string) {
+	ctx = context.WithoutCancel(ctx)
+	cloned := maps.Clone(groups)
+	r.post(func() { r.setGroups(ctx, cloned) })
 }
 
 // Close closes every voice connection in the room and returns after they are
@@ -182,11 +198,13 @@ func (r *Room) join(ctx context.Context, participantID string) {
 		logger,
 	)
 	for otherID, other := range r.negotiations {
-		if other.state == stateClosed {
+		if other.state == stateClosed || !r.sameGroup(participantID, otherID) {
 			continue
 		}
 		subscribe(ctx, n, other)
+		n.subscribed[otherID] = struct{}{}
 		subscribe(ctx, other, n)
+		other.subscribed[participantID] = struct{}{}
 		other.renegotiationNeeded(ctx)
 		// A new participant takes the others to be unmuted.
 		if other.muted {
@@ -195,6 +213,44 @@ func (r *Room) join(ctx context.Context, participantID string) {
 	}
 	r.negotiations[participantID] = n
 	n.renegotiationNeeded(ctx)
+}
+
+func (r *Room) setGroups(ctx context.Context, groups map[string]string) {
+	r.groups = groups
+	renegotiate := make(map[string]*negotiation)
+	for id, n := range r.negotiations {
+		if n.state == stateClosed {
+			continue
+		}
+		for otherID, other := range r.negotiations {
+			if otherID <= id || other.state == stateClosed || !r.sameGroup(id, otherID) {
+				continue
+			}
+			if _, ok := n.subscribed[otherID]; ok {
+				continue
+			}
+			subscribe(ctx, n, other)
+			n.subscribed[otherID] = struct{}{}
+			subscribe(ctx, other, n)
+			other.subscribed[id] = struct{}{}
+			if other.muted {
+				r.sendMessage(ctx, id, protocol.Muted{ParticipantID: otherID, Muted: true})
+			}
+			if n.muted {
+				r.sendMessage(ctx, otherID, protocol.Muted{ParticipantID: id, Muted: true})
+			}
+			renegotiate[id] = n
+			renegotiate[otherID] = other
+		}
+	}
+	for _, n := range renegotiate {
+		n.renegotiationNeeded(ctx)
+	}
+}
+
+func (r *Room) sameGroup(a, b string) bool {
+	g := r.groups[a]
+	return g != "" && g == r.groups[b]
 }
 
 func subscribe(ctx context.Context, subscriber, publisher *negotiation) {
@@ -210,11 +266,15 @@ func (r *Room) leave(ctx context.Context, participantID string) {
 	}
 	n.leave(ctx)
 	delete(r.negotiations, participantID)
-	if n.muted {
-		// The participant is unmuted when they join again.
-		r.sendOthers(ctx, participantID, protocol.Muted{ParticipantID: participantID, Muted: false})
-	}
-	for _, other := range r.negotiations {
+	for otherID, other := range r.negotiations {
+		if _, ok := other.subscribed[participantID]; !ok {
+			continue
+		}
+		delete(other.subscribed, participantID)
+		if n.muted {
+			// The participant is unmuted when they join again.
+			r.sendMessage(ctx, otherID, protocol.Muted{ParticipantID: participantID, Muted: false})
+		}
 		other.renegotiationNeeded(ctx)
 	}
 }
@@ -226,15 +286,15 @@ func (r *Room) reconnect(ctx context.Context, participantID string) {
 	}
 	n.reconnect(ctx)
 	for otherID, other := range r.negotiations {
-		if otherID == participantID || other.state == stateClosed {
+		if otherID == participantID || other.state == stateClosed || !r.sameGroup(participantID, otherID) {
 			continue
 		}
 		r.sendMessage(ctx, participantID, protocol.Muted{ParticipantID: otherID, Muted: other.muted})
 	}
 }
 
-// setMuted mutes or unmutes the participant's voice, and tells the others if
-// that changes it.
+// setMuted mutes or unmutes the participant's voice, and tells the others in
+// the same group if that changes it.
 func (r *Room) setMuted(ctx context.Context, participantID string, muted bool) {
 	n, ok := r.negotiations[participantID]
 	// A closed connection must not be used.
@@ -243,14 +303,9 @@ func (r *Room) setMuted(ctx context.Context, participantID string, muted bool) {
 	}
 	n.conn.SetMuted(muted)
 	n.muted = muted
-	r.sendOthers(ctx, participantID, protocol.Muted{ParticipantID: participantID, Muted: muted})
-}
-
-// sendOthers sends msg to every participant but participantID.
-func (r *Room) sendOthers(ctx context.Context, participantID string, msg protocol.ServerMessage) {
 	for id := range r.negotiations {
-		if id != participantID {
-			r.sendMessage(ctx, id, msg)
+		if id != participantID && r.sameGroup(participantID, id) {
+			r.sendMessage(ctx, id, protocol.Muted{ParticipantID: participantID, Muted: muted})
 		}
 	}
 }
