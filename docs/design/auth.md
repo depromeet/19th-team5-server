@@ -288,7 +288,7 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 
 - 한도는 이메일 기준으로만 센다. IP 기준은 두지 않고 위 「비밀번호와 요청 제한」의 IP별 요청 제한으로 다룬다
 - 만료된 코드와 토큰 행은 주기적으로 지운다 (`global/schedule` 스케줄러)
-- 검증 토큰을 쓰는 이유와 코드·토큰을 해시로 저장하는 이유는 [ADR-0054](../adr/0054-auth-pass-email-verification-by-token.md), 계정 존재 여부를 숨기는 이유는 [ADR-0055](../adr/0055-auth-hide-account-existence-in-email-verification.md)에 있다
+- 검증 토큰을 쓰는 이유와 코드·토큰을 해시로 저장하는 이유는 [ADR-0055](../adr/0055-auth-pass-email-verification-by-token.md), 계정 존재 여부를 숨기는 이유는 [ADR-0056](../adr/0056-auth-hide-account-existence-in-email-verification.md)에 있다
 
 **계정 존재 여부는 드러내지 않는다.** 발송 API는 그 이메일이 가입돼 있든 아니든 같은 204를 준다. 용도와 가입 여부가 맞지 않으면(가입된 이메일로 `SIGNUP`, 가입되지 않은 이메일로 `PASSWORD_RESET`) 메일만 보내지 않고 코드 기록은 똑같이 남긴다. 메일 발송은 응답과 분리해서 하므로 응답 시간으로도 구분되지 않는다. 그래서 쿨타임, 일일 한도, 오입력 횟수가 모두 같게 보이고, 메일을 받지 못해 코드를 모를 뿐이다.
 - `SIGNUP` 검증을 마친 뒤 `signup`에서 이미 가입된 이메일이면 `409 DUPLICATE_EMAIL`이다. 코드를 받은 사람(이메일 소유자)에게만 알리므로 존재 여부가 새지 않는다
@@ -380,5 +380,5 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 - [ADR-0012: 비밀번호 해시 앞에 알고리즘 이름표를 붙인다](../adr/0012-auth-prefix-password-hash.md)
 - [ADR-0013: 비밀번호 해싱 동시 처리 제한은 측정한 뒤 넣는다](../adr/0013-auth-limit-hashing-concurrency.md)
 - [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
-- [ADR-0054: 이메일 인증 결과는 일회용 검증 토큰으로 넘기고 코드와 토큰은 해시로 저장한다](../adr/0054-auth-pass-email-verification-by-token.md)
-- [ADR-0055: 이메일 인증 발송은 계정 존재 여부와 관계없이 같은 응답을 준다](../adr/0055-auth-hide-account-existence-in-email-verification.md)
+- [ADR-0055: 이메일 인증 결과는 일회용 검증 토큰으로 넘기고 코드와 토큰은 해시로 저장한다](../adr/0055-auth-pass-email-verification-by-token.md)
+- [ADR-0056: 이메일 인증 발송은 계정 존재 여부와 관계없이 같은 응답을 준다](../adr/0056-auth-hide-account-existence-in-email-verification.md)

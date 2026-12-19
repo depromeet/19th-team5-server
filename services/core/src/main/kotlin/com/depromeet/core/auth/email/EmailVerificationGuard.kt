@@ -6,7 +6,7 @@ import org.springframework.core.env.Environment
 import org.springframework.stereotype.Component
 
 /**
- * 이메일 인증 설정이 안전하지 않으면 `local` 밖에서 켜지는 것을 막는다 (ADR-0054).
+ * 이메일 인증 설정이 안전하지 않으면 `local` 밖에서 켜지는 것을 막는다 (ADR-0055).
  *
  * - 코드 HMAC 비밀값이 비어 있거나 공개 레포의 로컬 기본값이면 거부한다. 알려진 값이면 DB만 읽어도 코드를 복원할 수 있다
  * - 고정 코드(`auth.email.fixed-code`)는 `dev` 프로필에서만 허용한다. 운영에 남아 있으면 누구나 인증을 통과한다

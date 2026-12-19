@@ -29,7 +29,7 @@ data class VerificationToken(
 )
 
 /**
- * 이메일 인증코드 발송·확인과 검증 토큰 소비 (docs/design/auth.md 「이메일 인증」, ADR-0054, ADR-0055).
+ * 이메일 인증코드 발송·확인과 검증 토큰 소비 (docs/design/auth.md 「이메일 인증」, ADR-0055, ADR-0056).
  * 같은 이메일·용도의 요청은 행을 잠그고 줄을 세운다. 쿨타임, 일일 한도, 오입력 횟수가 동시 요청에도 지켜진다.
  */
 @Service
@@ -165,7 +165,7 @@ class EmailVerificationService(
 
     private fun newToken(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(TOKEN_BYTES).also(random::nextBytes))
 
-    /** 6자리는 경우의 수가 100만 개뿐이라 단순 해시는 바로 역산된다. 서버 비밀값을 섞은 HMAC으로 저장한다 (ADR-0054) */
+    /** 6자리는 경우의 수가 100만 개뿐이라 단순 해시는 바로 역산된다. 서버 비밀값을 섞은 HMAC으로 저장한다 (ADR-0055) */
     private fun codeHash(
         email: String,
         purpose: EmailVerificationPurpose,
