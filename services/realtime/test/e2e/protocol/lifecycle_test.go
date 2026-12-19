@@ -80,7 +80,7 @@ func TestInterviewLifecycle(t *testing.T) {
 			s.reserveNewMember(ctx, t, roomID, "INTERVIEWER"),
 			s.reserveNewMember(ctx, t, roomID, "INTERVIEWER"),
 		}
-		interviewee, dropout, interviewer := members[0], members[1], members[2]
+		interviewee, dropout, interviewer1, interviewer2 := members[0], members[1], members[2], members[3]
 		opensAt := s.openSoonBeforeNoShow(ctx, t, roomID)
 
 		clients := make([]*stackClient, len(members))
@@ -108,6 +108,20 @@ func TestInterviewLifecycle(t *testing.T) {
 		if err := clients[2].waitStage(ctx, "INTERVIEWING"); err != nil {
 			t.Fatalf("%s waitStage(INTERVIEWING): %v", clients[2].name, err)
 		}
+		const askedText = "가장 어려웠던 장애 대응 경험을 설명해 주세요."
+		if err := clients[2].write(ctx, "interview.askQuestion", map[string]string{
+			"targetParticipantId": clients[0].pid,
+			"text":                askedText,
+		}); err != nil {
+			t.Fatalf("%s write(interview.askQuestion): %v", clients[2].name, err)
+		}
+		questionID, err := clients[0].waitQuestionID(ctx, askedText)
+		if err != nil {
+			t.Fatalf("%s waitQuestionID: %v", clients[0].name, err)
+		}
+		if questionID == "" {
+			t.Fatalf("non-demo interview.askQuestion returned empty questionId")
+		}
 		if err := clients[1].write(ctx, "room.leave", nil); err != nil {
 			t.Fatalf("%s write(room.leave): %v", clients[1].name, err)
 		}
@@ -133,17 +147,43 @@ func TestInterviewLifecycle(t *testing.T) {
 				IntervieweeID int64 `json:"intervieweeId"`
 			} `json:"interviewees"`
 		}
-		doJSON(ctx, t, http.MethodGet, evaluations, interviewer.token, nil, &status)
+		doJSON(ctx, t, http.MethodGet, evaluations, interviewer1.token, nil, &status)
 		if len(status.Interviewees) != 1 {
 			t.Fatalf("GET evaluations interviewees = %v, want only the one who stayed", status.Interviewees)
 		}
-		doJSON(ctx, t, http.MethodPost, evaluations, interviewer.token, map[string]any{
-			"intervieweeId":       status.Interviewees[0].IntervieweeID,
-			"goodKeywords":        []string{"SPECIFIC_EXAMPLE"},
-			"improvementKeywords": []string{"LACKS_EVIDENCE"},
-		}, nil)
+		intervieweeReservationID := status.Interviewees[0].IntervieweeID
+		for _, iv := range []*member{interviewer1, interviewer2} {
+			doJSON(ctx, t, http.MethodPost, evaluations, iv.token, map[string]any{
+				"intervieweeId":       intervieweeReservationID,
+				"goodKeywords":        []string{"SPECIFIC_EXAMPLE"},
+				"improvementKeywords": []string{"LACKS_EVIDENCE"},
+			}, nil)
+		}
 		if err := s.waitValue(ctx, t, time.Second, interviewee.status(roomID), "ATTENDED"); err != nil {
 			t.Fatal(err)
+		}
+		// Both interviewers submitted, so the result envelope opens immediately (EVL-03).
+		var result struct {
+			Questions []struct {
+				QuestionID string `json:"questionId"`
+				Text       string `json:"text"`
+				AskedAt    string `json:"askedAt"`
+			} `json:"questions"`
+		}
+		resultURL := fmt.Sprintf("%s/api/v1/reservations/%d/result", s.coreURL, intervieweeReservationID)
+		doJSON(ctx, t, http.MethodGet, resultURL, interviewee.token, nil, &result)
+		if len(result.Questions) != 1 {
+			t.Fatalf("GET %s questions = %+v (len %d), want 1 question", resultURL, result.Questions, len(result.Questions))
+		}
+		got := result.Questions[0]
+		if got.QuestionID != questionID {
+			t.Errorf("GET %s questions[0].questionId = %q, want %q", resultURL, got.QuestionID, questionID)
+		}
+		if got.Text != askedText {
+			t.Errorf("GET %s questions[0].text = %q, want %q", resultURL, got.Text, askedText)
+		}
+		if got.AskedAt == "" {
+			t.Errorf("GET %s questions[0].askedAt = %q, want non-empty timestamp", resultURL, got.AskedAt)
 		}
 	})
 }
