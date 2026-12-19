@@ -9,9 +9,10 @@
 방의 `startsAt`은 **예약 시각이자 대기실이 열리는 시각**입니다(`RSV-05`). 방은 시작 시각부터 **50분**(대기실 20분 + 면접 30분)을 씁니다.
 
 ```
-startsAt-1h      startsAt            startsAt+20분        startsAt+50분
-   │  OPEN         │  LOCKED (잠김)     │  WAITING (대기실)   │ IN_PROGRESS (면접)  │ FINISHED
-   └───────────────┴───────────────────┴────────────────────┴─────────────────────┴──────→
+            startsAt-1h      startsAt            startsAt+20분        startsAt+50분
+   ──────────────┤                 │                    │                     │
+      OPEN       │  LOCKED (잠김)   │  WAITING (대기실)   │  IN_PROGRESS (면접)  │  FINISHED
+   ──────────────┴─────────────────┴────────────────────┴─────────────────────┴──────→
 ```
 
 | `status` | 구간 | 설명 |
@@ -20,10 +21,12 @@ startsAt-1h      startsAt            startsAt+20분        startsAt+50분
 | `LOCKED` | 시작 1시간 전 ~ 시작 | 예약·취소 불가 |
 | `WAITING` | 시작 ~ +20분 | 대기실 |
 | `IN_PROGRESS` | +20분 ~ +50분 | 면접 진행 |
-| `FINISHED` | +50분 이후 | 조기 종료되면 앞당겨질 수 있다 |
+| `FINISHED` | +50분 이후 | 조기 종료돼도 이 값은 `startsAt` + 50분 뒤에야 바뀐다 |
 | `CANCELED` | | 운영자 취소 또는 인원 미달 자동 취소 |
 
 `status`는 저장하지 않고 **요청 시각으로 계산**합니다. 경계 시각은 뒤 상태에 속합니다(시작 1시간 전 정각부터 `LOCKED`).
+
+> 이 응답은 **조기 종료를 알려 주지 않습니다.** 면접이 조기 종료돼도 `endsAt`은 그대로고 `status`는 예정 종료 시각 전까지 `IN_PROGRESS`입니다. 종료는 실시간 API의 종료 통지로 받습니다.
 
 ---
 
@@ -37,7 +40,7 @@ startsAt-1h      startsAt            startsAt+20분        startsAt+50분
 | `title` | string | |
 | `roomType` | string | `PERSONALITY` |
 | `startsAt` | string | 시작(대기실 오픈) 시각 |
-| `endsAt` | string | `startsAt` + 50분. 조기 종료되면 앞당겨질 수 있다 |
+| `endsAt` | string | 항상 `startsAt` + 50분. 조기 종료돼도 바뀌지 않는다 |
 | `status` | string | 위 표 |
 | `seats.INTERVIEWEE` | `{ total, remaining }` | 면접자 자리. `remaining`은 정원에서 취소되지 않은 예약을 뺀 값(0 이상) |
 | `seats.INTERVIEWER` | `{ total, remaining }` | 면접관 자리 |

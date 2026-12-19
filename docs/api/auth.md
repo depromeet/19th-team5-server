@@ -216,7 +216,7 @@ API가 401 `TOKEN_EXPIRED`를 주면 `POST /auth/reissue`로 재발급받고 원
 { "verificationToken": "eyJ...", "newPassword": "newpass1234" }
 ```
 
-그 회원의 모든 기기가 로그아웃되므로 성공하면 로그인 화면으로 보내 다시 로그인하게 합니다. 가입하지 않은 이메일의 토큰이어도 같은 204입니다.
+서버는 그 회원의 **리프레시 토큰을 모두 폐기**합니다. 다른 기기가 이미 받은 액세스 토큰은 만료(30분)까지 유효하고, 그 뒤 재발급이 막혀 로그아웃됩니다. 성공하면 이 기기는 로그인 화면으로 보내 다시 로그인하게 합니다. 가입하지 않은 이메일의 토큰이어도 같은 204입니다.
 
 **에러**: `INVALID_REQUEST`, `INVALID_PASSWORD_FORMAT`, `VERIFICATION_TOKEN_INVALID`
 

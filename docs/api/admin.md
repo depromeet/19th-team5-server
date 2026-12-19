@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | `title` | string | O | 보이는 글자 1~30자 |
 | `roomType` | string | O | `PERSONALITY` |
-| `startsAt` | string | O | 지금보다 뒤 |
+| `startsAt` | string | O | 지금보다 뒤이고 **한국 시각 09·10·11·14·15·16·19·20·21시 정각**(고정 편성 9개)만 가능. 그 밖의 시각은 미래여도 400 `INVALID_REQUEST` |
 | `intervieweeSeats` | number | O | 1~2 |
 | `interviewerSeats` | number | O | 1~2 |
 | `opensAt` | string | | 목록 공개 시각. `startsAt`보다 앞. 지난 시각이면 바로 공개. 없으면 시작 날 한국 시각 00:00 |

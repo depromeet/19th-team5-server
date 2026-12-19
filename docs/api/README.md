@@ -103,10 +103,10 @@ Authorization: Bearer eyJhbGciOi...
 | `code` | 에러 코드. 아래 표 |
 | `detail` | 사람이 읽는 메시지. 화면에 그대로 보여 줄 수 있다 |
 | `status` | HTTP 상태 |
-| `invalidParams` | 입력 검증 실패(400 `INVALID_REQUEST`)일 때만. `[{ "name": "필드명", "reason": "이유" }]` |
+| `invalidParams` | 필드 형식 검증(Bean Validation)에 걸린 400 `INVALID_REQUEST`일 때만. `[{ "name": "필드명", "reason": "이유" }]`. **같은 `INVALID_REQUEST`여도 없을 수 있다**(예: 바꿀 값이 하나도 없는 프로필 PATCH, 서버 규칙 검사에 걸린 요청). 배열이 없으면 `detail`만 보여 준다 |
 | `requiredOneOf` | 409 `PROFILE_INCOMPLETE`일 때만. 등록할 수 있는 서류 종류 배열 |
 
-입력 검증 실패(400)는 틀린 칸을 `invalidParams`로 알려 줍니다.
+필드 형식 검증에 걸린 400은 틀린 칸을 `invalidParams`로 알려 줍니다.
 
 ```json
 {
@@ -120,7 +120,7 @@ Authorization: Bearer eyJhbGciOi...
 }
 ```
 
-429 응답에는 `Retry-After`(초) 헤더가 함께 옵니다. `invalidParams[].reason`은 서버 검증 메시지라 화면 문구로 쓰지 말고 칸 표시에만 씁니다.
+`Retry-After`(초) 헤더는 429 중 **인증코드 재발송 쿨타임(`EMAIL_CODE_COOLDOWN`)에만** 옵니다. 일일 한도 초과(`EMAIL_CODE_DAILY_LIMIT`)에는 없으니, 헤더가 없으면 "내일 다시 시도"로 안내합니다. `invalidParams[].reason`은 서버 검증 메시지라 화면 문구로 쓰지 말고 칸 표시에만 씁니다.
 
 ### 에러 코드 표
 
@@ -174,7 +174,7 @@ Authorization: Bearer eyJhbGciOi...
 | `EVALUATION_CLOSED` | 409 | 평가표를 낼 수 있는 시간이 아님(면접 종료 전, 마감 후) | 마감 안내 |
 | `ALREADY_EVALUATED` | 409 | 이미 평가표를 낸 면접자 | 제출 완료로 표시 |
 | `RESULT_NOT_READY` | 409 | 결과가 아직 공개되지 않음 | "전원 제출 시 또는 오늘 24시에 공개" 안내 |
-| `DOCUMENTS_NOT_OPEN` | 409 | 서류 열람 구간(시작 1시간 전 ~ 평가 마감)이 아님 | 열람 불가 안내 |
+| `DOCUMENTS_NOT_OPEN` | 409 | 서류 열람 구간(시작 ~ 평가 마감)이 아님 | 열람 불가 안내 |
 | `ROOM_REQUEST_LIMIT_EXCEEDED` | 409 | 이번 주 개설 요청 한도(주 2회) 소진 | 초기화 시각(`resetsAt`) 안내 |
 | `ROOM_REQUEST_ALREADY_OPENED` | 409 | (운영자) 이미 방이 열린 개설 요청 | 운영자 화면에서 안내 |
 
