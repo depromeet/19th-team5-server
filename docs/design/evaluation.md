@@ -138,8 +138,8 @@ CREATE TABLE evaluation_keyword (
 - **권한**: 방 면접관 확인은 `evaluation:read`(`ROOM_INTERVIEWER`)로 하고, 면접자마다 `resume:read`를 한 번 더 거친다. 면접자가 한 명도 없어도 면접관이 아닌 사람이 200을 받지 않게 앞의 확인이 필요하다
 - **판정 시각**: 서비스가 요청 처음에 시각을 한 번 읽고, 구간 확인과 권한 검사(`AuthorizationService.check(..., now)`)에 같은 값을 쓴다. 따로 읽으면 마감 정각에 걸린 요청이 403으로 바뀔 수 있다. 평가 제출도 같은 방식이다
 - **대상**: 취소·노쇼가 아니고 탈퇴하지 않은 면접자 예약 전부를 예약 ID 순으로 준다. 평가 대상과 같은 기준이다
-- **응답**: `intervieweeId`는 면접자 예약 ID(평가표 제출의 `intervieweeId`와 같다)이고 회원 ID와 이메일은 내려주지 않는다. 닉네임, 경력 구분, 면접자 참여 횟수(`intervieweeCount`)와 면접관 참여 횟수(`interviewerCount`, [참여 횟수](participation-count.md)), 경험, 자기소개서(내용)를 준다(`MEM-07`). 서류가 없으면 빈 배열이다
-- **빠진 것**: `portfolios`는 항상 빈 배열(포트폴리오 API 이후). 자기소개서는 `content`만 준다(제목 없음)
+- **응답**: `intervieweeId`는 면접자 예약 ID(평가표 제출의 `intervieweeId`와 같다)이고 회원 ID와 이메일은 내려주지 않는다. 닉네임, 경력 구분, 면접자 참여 횟수(`intervieweeCount`)와 면접관 참여 횟수(`interviewerCount`, [참여 횟수](participation-count.md)), 경험, 자기소개서(내용), 완료된 포트폴리오(`fileName`, `sizeBytes`, 읽기 링크 `url`과 `expiresAt`)를 준다(`MEM-07`). 서류가 없으면 빈 배열이다
+- **빠진 것**: `portfolios`는 `COMPLETE`만 나중에 올린 것 먼저 담고 업로드 중(`PENDING`)은 뺀다. `url`은 5분짜리 읽기 링크라 로그에 남기지 않고, 포트폴리오 `id`는 내려주지 않는다. 면접자 수와 관계없이 한 쿼리로 읽는다. 자기소개서는 `content`만 준다(제목 없음)
 - 경험과 자기소개서는 면접자마다 따로 읽는다. 면접자가 최대 2명이라 쿼리 수가 문제 되지 않는다
 
 ## API

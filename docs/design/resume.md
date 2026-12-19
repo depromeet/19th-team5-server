@@ -223,6 +223,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 - `expires_at`이 지난 `PENDING`에는 완료를 받지 않고 404로 끝낸다. 객체는 다음 시작 요청이 지운다
 - 삭제 `DELETE /portfolios/{id}`: `COMPLETE`와 `PENDING` 모두 지울 수 있다. 행을 지운 뒤 객체를 지운다(실패하면 로그). 남의 것이거나 없으면 404
 - 읽기 링크 `GET /portfolios/{id}/file`: `COMPLETE`만. 5분짜리 presigned GET을 공개 주소로 서명한다. `response-content-disposition`에 `file_name`을 UTF-8 인코딩으로 넣는다
+- 면접관 열람: 면접자 서류 목록(`GET /interview-rooms/{roomId}/interviewees`, [서류 열람](evaluation.md))의 `portfolios`가 같은 `COMPLETE`를 읽어 읽기 링크와 함께 준다. 열람 구간과 같은 방 면접관 검사는 서류 목록 쪽 규칙이다
 - 목록 `GET /portfolios`: `COMPLETE`만, 나중에 올린 것(`completed_at`) 먼저
 - 탈퇴: 같은 트랜잭션에서 그 회원의 `object_key`를 읽어 두고 행을 모두 지운다(`PENDING` 포함). 커밋 뒤 객체를 지운다. 객체 삭제가 실패하면 로그를 남기고 넘어간다
 

@@ -143,6 +143,16 @@ class PortfolioService(
     /** 면접관이 면접자 서류를 볼 때. 권한은 부르는 쪽이 이미 확인했다 */
     fun findAllOf(memberId: Long): List<Portfolio> = portfolioRepository.findCompleteOf(memberId)
 
+    /** 면접관이 면접자 서류를 볼 때. 회원마다 완료된 것만, 나중에 올린 것 먼저. 권한은 부르는 쪽이 이미 확인했다 */
+    fun findAllOf(memberIds: Collection<Long>): Map<Long, List<Portfolio>> =
+        if (memberIds.isEmpty()) emptyMap() else portfolioRepository.findCompleteOfAll(memberIds).groupBy { it.memberId }
+
+    /** 완료된 포트폴리오의 읽기 링크. 권한은 부르는 쪽이 이미 확인했다. 링크는 로그에 남기지 않는다 */
+    fun fileLinkOf(portfolio: Portfolio): PresignedDownload {
+        check(portfolio.isComplete) { "완료되지 않은 포트폴리오" }
+        return storage.presignDownload(portfolio.objectKey, portfolio.fileName)
+    }
+
     /** 완료된 것만 읽을 수 있다. 읽기 URL은 5분짜리다 */
     fun fileLink(
         memberId: Long,

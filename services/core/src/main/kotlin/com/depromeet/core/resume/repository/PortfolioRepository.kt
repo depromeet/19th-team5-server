@@ -17,6 +17,10 @@ interface PortfolioRepository : JpaRepository<Portfolio, Long> {
     @Query("select p from Portfolio p where p.memberId = :memberId and p.status = 'COMPLETE' order by p.completedAt desc, p.id desc")
     fun findCompleteOf(memberId: Long): List<Portfolio>
 
+    /** 여러 회원의 완료된 것을 한 번에. 면접관이 면접자 서류를 볼 때 면접자 수만큼 쿼리가 늘지 않게 한다 */
+    @Query("select p from Portfolio p where p.memberId in :memberIds and p.status = 'COMPLETE' order by p.completedAt desc, p.id desc")
+    fun findCompleteOfAll(memberIds: Collection<Long>): List<Portfolio>
+
     @Query("select p from Portfolio p where p.memberId = :memberId and p.status = 'PENDING' and p.expiresAt <= :now")
     fun findExpiredPending(
         memberId: Long,

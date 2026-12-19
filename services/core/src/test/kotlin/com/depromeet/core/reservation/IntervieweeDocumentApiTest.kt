@@ -43,7 +43,7 @@ class IntervieweeDocumentApiTest {
     @BeforeEach
     fun setUp() {
         jdbc.execute(
-            "TRUNCATE cover_letter, experience, evaluation_keyword, evaluation, reservation, interview_room, refresh_token, " +
+            "TRUNCATE portfolio, cover_letter, experience, evaluation_keyword, evaluation, reservation, interview_room, refresh_token, " +
                 "refresh_token_family, member RESTART IDENTITY CASCADE",
         )
         interviewerToken = signup("interviewer@example.com")
@@ -86,6 +86,42 @@ class IntervieweeDocumentApiTest {
                 jsonPath("$.items[1].experiences.length()") { value(0) }
                 jsonPath("$.items[1].coverLetters.length()") { value(0) }
             }
+    }
+
+    @Test
+    fun `완료된 포트폴리오만 나중에 올린 것 먼저 파일 이름과 크기와 읽기 링크로 나온다`() {
+        val a = memberId("a@example.com")
+        portfolio(a, "old.pdf", 100, "COMPLETE", Instant.now().minus(Duration.ofDays(2)))
+        portfolio(a, "new.pdf", 200, "COMPLETE", Instant.now().minus(Duration.ofDays(1)))
+        portfolio(a, "uploading.pdf", 300, "PENDING", null)
+
+        val body =
+            mockMvc
+                .get(path(room)) { bearer(interviewerToken) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.items[0].portfolios.length()") { value(2) }
+                    jsonPath("$.items[0].portfolios[0].fileName") { value("new.pdf") }
+                    jsonPath("$.items[0].portfolios[0].sizeBytes") { value(200) }
+                    jsonPath("$.items[0].portfolios[0].url") { isNotEmpty() }
+                    jsonPath("$.items[0].portfolios[0].expiresAt") { isNotEmpty() }
+                    jsonPath("$.items[0].portfolios[0].id") { doesNotExist() }
+                    jsonPath("$.items[0].portfolios[1].fileName") { value("old.pdf") }
+                    // 포트폴리오가 없는 면접자는 빈 배열이다
+                    jsonPath("$.items[1].portfolios.length()") { value(0) }
+                }.andReturn()
+                .response.contentAsString
+
+        assertThat(body).doesNotContain("uploading.pdf")
+    }
+
+    @Test
+    fun `업로드 중인 포트폴리오만 있으면 빈 배열이다`() {
+        portfolio(memberId("a@example.com"), "uploading.pdf", 300, "PENDING", null)
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect { jsonPath("$.items[0].portfolios.length()") { value(0) } }
     }
 
     @Test
@@ -233,6 +269,25 @@ class IntervieweeDocumentApiTest {
             description,
             start,
             end,
+        )
+    }
+
+    private fun portfolio(
+        memberId: Long,
+        fileName: String,
+        sizeBytes: Long,
+        status: String,
+        completedAt: Instant?,
+    ) {
+        jdbc.update(
+            "INSERT INTO portfolio (member_id, file_name, size_bytes, object_key, status, expires_at, created_at, completed_at) " +
+                "VALUES (?, ?, ?, ?, ?, now() + interval '1 day', now(), ?)",
+            memberId,
+            fileName,
+            sizeBytes,
+            "portfolios/$memberId/${java.util.UUID.randomUUID()}.pdf",
+            status,
+            completedAt?.let { Timestamp.from(it) },
         )
     }
 

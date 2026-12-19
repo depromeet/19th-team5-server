@@ -18,8 +18,10 @@ import com.depromeet.core.resume.domain.CoverLetter
 import com.depromeet.core.resume.domain.Experience
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
+import com.depromeet.core.resume.service.PortfolioService
 import org.springframework.stereotype.Service
 import java.time.Clock
+import java.time.Instant
 
 /** 면접관이 보는 면접자 한 명의 서류. [reservationId]는 면접자 예약 ID라서 회원 ID가 나가지 않는다 */
 data class IntervieweeDocuments(
@@ -29,6 +31,15 @@ data class IntervieweeDocuments(
     val participation: ParticipationCounts,
     val coverLetters: List<CoverLetter>,
     val experiences: List<Experience>,
+    val portfolios: List<PortfolioDocument>,
+)
+
+/** 면접관이 보는 포트폴리오. 읽기 링크([url])는 서명이 들어 있어 로그에 남기지 않는다 */
+data class PortfolioDocument(
+    val fileName: String,
+    val sizeBytes: Long,
+    val url: String,
+    val expiresAt: Instant,
 )
 
 /**
@@ -43,6 +54,7 @@ class IntervieweeDocumentService(
     private val roomRepository: InterviewRoomRepository,
     private val experienceService: ExperienceService,
     private val coverLetterService: CoverLetterService,
+    private val portfolioService: PortfolioService,
     private val memberService: MemberService,
     private val participationService: ParticipationService,
     private val authorizationService: AuthorizationService,
@@ -67,12 +79,16 @@ class IntervieweeDocumentService(
 
         val profiles = reservationRepository.findIntervieweeProfiles(checkNotNull(room.id))
         val participations = participationService.ofAll(profiles.map { it.memberId })
-        return profiles.map {
+        // 권한 검사를 모두 통과한 뒤에만 포트폴리오를 읽는다. 면접자 수와 상관없이 쿼리 한 번이다
+        profiles.forEach {
             authorizationService.check(
                 Permission.RESUME_READ,
                 AuthorizationContext(memberId, roles, AuthorizationResource.Resume(it.memberId, facts, it.memberId)),
                 now,
             )
+        }
+        val portfolios = portfolioService.findAllOf(profiles.map { it.memberId })
+        return profiles.map {
             IntervieweeDocuments(
                 reservationId = it.reservationId,
                 nickname = checkNotNull(it.nickname),
@@ -80,6 +96,11 @@ class IntervieweeDocumentService(
                 participation = participations.getValue(it.memberId),
                 coverLetters = coverLetterService.findAllOf(it.memberId),
                 experiences = experienceService.findAllOf(it.memberId),
+                portfolios =
+                    portfolios[it.memberId].orEmpty().map { portfolio ->
+                        val link = portfolioService.fileLinkOf(portfolio)
+                        PortfolioDocument(portfolio.fileName, portfolio.sizeBytes, link.url, link.expiresAt)
+                    },
             )
         }
     }
