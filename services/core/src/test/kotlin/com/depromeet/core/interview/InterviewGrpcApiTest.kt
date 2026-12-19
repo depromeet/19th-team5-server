@@ -11,6 +11,7 @@ import com.depromeet.core.interview.grpc.v1.InterviewServiceGrpc
 import com.depromeet.core.interview.grpc.v1.Participant
 import com.depromeet.core.interview.grpc.v1.RecordAttendanceRequest
 import com.depromeet.core.interview.grpc.v1.ReportDropoutRequest
+import com.depromeet.core.member.domain.Avatar
 import io.grpc.ManagedChannel
 import io.grpc.Metadata
 import io.grpc.Status
@@ -150,7 +151,7 @@ class InterviewGrpcApiTest {
         val first = insertMember("a@example.com", "첫째", 1)
         val second = insertMember("b@example.com", "둘째", 2)
         insertReservation(room, first, "INTERVIEWEE")
-        insertReservation(room, interviewer, "INTERVIEWER")
+        val interviewerReservation = insertReservation(room, interviewer, "INTERVIEWER")
         insertReservation(room, second, "INTERVIEWEE")
 
         val interview = get("interviews/$room")
@@ -163,7 +164,68 @@ class InterviewGrpcApiTest {
         assertThat(interview.participantsList.map { it.role })
             .containsExactly(Participant.Role.INTERVIEWEE, Participant.Role.INTERVIEWER, Participant.Role.INTERVIEWEE)
         assertThat(interview.participantsList.map { it.nickname }).containsExactly("첫째", "면접관", "둘째")
-        assertThat(interview.participantsList.map { it.avatarId }).containsExactly(1, 2, 2)
+        assertThat(interview.participantsList.map { it.avatarId })
+            .containsExactly(1, Avatar.forInterviewer(interviewerReservation), 2)
+    }
+
+    @Test
+    fun `면접관 아바타는 예약 ID로 정해지고 재조회해도 같으며 회원 아바타는 바꾸지 않는다`() {
+        val room = insertRoom()
+        val iv1 = insertMember("iv1@example.com", "면접관1", 2)
+        val iv2 = insertMember("iv2@example.com", "면접관2", 2)
+        val res1 = insertReservation(room, iv1, "INTERVIEWER")
+        val res2 = insertReservation(room, iv2, "INTERVIEWER")
+
+        val first = get("interviews/$room")
+        val second = get("interviews/$room")
+
+        assertThat(first.participantsList.map { it.avatarId })
+            .containsExactly(Avatar.forInterviewer(res1), Avatar.forInterviewer(res2))
+            .allMatch { it in Avatar.IDS }
+        assertThat(second.participantsList.map { it.avatarId }).isEqualTo(first.participantsList.map { it.avatarId })
+        assertThat(jdbc.queryForObject("SELECT avatar_id FROM member WHERE id = ?", Int::class.java, iv1)).isEqualTo(2)
+        assertThat(jdbc.queryForObject("SELECT avatar_id FROM member WHERE id = ?", Int::class.java, iv2)).isEqualTo(2)
+    }
+
+    @Test
+    fun `참가자의 경력 구분과 끝난 출석 면접의 역할별 참여 횟수를 함께 준다`() {
+        val targetRoom = insertRoom()
+        val m1 = insertMember("m1@example.com", "일", 1, careerLevel = "UNDER_1Y")
+        val m2 = insertMember("m2@example.com", "이", 2, careerLevel = "Y1_TO_3")
+        val m3 = insertMember("m3@example.com", "삼", 1, careerLevel = "OVER_3Y")
+        val m4 = insertMember("m4@example.com", "사", 2, careerLevel = null)
+
+        val ended1 = insertRoom(startsAt = Instant.now().minus(Duration.ofHours(4)))
+        val ended2 = insertRoom(startsAt = Instant.now().minus(Duration.ofHours(3)))
+        val ended3 = insertRoom(startsAt = Instant.now().minus(Duration.ofHours(2)))
+        val ended4 = insertRoom(startsAt = Instant.now().minus(Duration.ofHours(5)))
+        val ended5 = insertRoom(startsAt = Instant.now().minus(Duration.ofHours(6)))
+        val ongoing = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(10)))
+        insertReservation(ended1, m1, "INTERVIEWEE", status = "ATTENDED")
+        insertReservation(ended2, m1, "INTERVIEWER", status = "ATTENDED")
+        insertReservation(ended3, m1, "INTERVIEWER", status = "ATTENDED")
+        // 노쇼·취소·진행 중 방은 참여 횟수에서 빠진다
+        insertReservation(ended4, m1, "INTERVIEWEE", status = "NO_SHOW")
+        insertReservation(ended5, m1, "INTERVIEWER", status = "CANCELED", cancelReason = "MEMBER")
+        insertReservation(ongoing, m1, "INTERVIEWEE", status = "ATTENDED")
+
+        insertReservation(targetRoom, m1, "INTERVIEWEE")
+        insertReservation(targetRoom, m2, "INTERVIEWEE")
+        insertReservation(targetRoom, m3, "INTERVIEWER")
+        insertReservation(targetRoom, m4, "INTERVIEWER")
+
+        val participants = get("interviews/$targetRoom").participantsList
+
+        assertThat(participants.map { it.careerLevel }).containsExactly(
+            Participant.CareerLevel.UNDER_1Y,
+            Participant.CareerLevel.Y1_TO_3,
+            Participant.CareerLevel.OVER_3Y,
+            Participant.CareerLevel.CAREER_LEVEL_UNSPECIFIED,
+        )
+        assertThat(participants[0].intervieweeCount).isEqualTo(1)
+        assertThat(participants[0].interviewerCount).isEqualTo(2)
+        assertThat(participants[3].intervieweeCount).isEqualTo(0)
+        assertThat(participants[3].interviewerCount).isEqualTo(0)
     }
 
     @Test
@@ -454,14 +516,16 @@ class InterviewGrpcApiTest {
         email: String,
         nickname: String,
         avatarId: Int,
+        careerLevel: String? = "Y1_TO_3",
     ): Long =
         jdbc.queryForObject(
             "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, career_level, created_at, updated_at) " +
-                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', ?, ?, 'Y1_TO_3', now(), now()) RETURNING id",
+                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', ?, ?, ?, now(), now()) RETURNING id",
             Long::class.java,
             email,
             nickname,
             avatarId,
+            careerLevel,
         )!!
 
     private fun insertRoom(
@@ -481,13 +545,17 @@ class InterviewGrpcApiTest {
         roomId: Long,
         memberId: Long,
         role: String,
+        status: String = "RESERVED",
+        cancelReason: String? = null,
     ): Long =
         jdbc.queryForObject(
-            "INSERT INTO reservation (room_id, member_id, role, status, created_at, updated_at) " +
-                "VALUES (?, ?, ?, 'RESERVED', now(), now()) RETURNING id",
+            "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, created_at, updated_at) " +
+                "VALUES (?, ?, ?, ?, ?, now(), now()) RETURNING id",
             Long::class.java,
             roomId,
             memberId,
             role,
+            status,
+            cancelReason,
         )!!
 }
