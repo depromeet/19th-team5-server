@@ -213,6 +213,9 @@ type Options struct {
 	// WAITING, stays there until an interviewer advances the stage, and
 	// counts Schedule.Duration from when SEATING begins. Demo rooms use it.
 	ManualStart bool
+	// OnStageChange is called on the room goroutine whenever the interview
+	// enters a stage. It must not block.
+	OnStageChange func(ctx context.Context, stage string)
 }
 
 // Room runs the interview stage of one interview room. All methods return
@@ -225,6 +228,7 @@ type Room struct {
 	schedule             Schedule
 	expectedInterviewees int
 	manualStart          bool
+	onStageChange        func(ctx context.Context, stage string)
 
 	mu    sync.Mutex
 	queue []func()
@@ -250,6 +254,7 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), o
 		schedule:             opts.Schedule,
 		expectedInterviewees: opts.ExpectedInterviewees,
 		manualStart:          opts.ManualStart,
+		onStageChange:        opts.OnStageChange,
 		roles:                make(map[string]string),
 		seated:               make(map[string]struct{}),
 	}
@@ -450,6 +455,9 @@ func (r *Room) enter(ctx context.Context, stage string) {
 	r.stageStart = now
 	r.stageEnd = time.Time{}
 	r.question = question{}
+	if r.onStageChange != nil {
+		r.onStageChange(ctx, stage)
+	}
 
 	var d time.Duration
 	switch stage {
