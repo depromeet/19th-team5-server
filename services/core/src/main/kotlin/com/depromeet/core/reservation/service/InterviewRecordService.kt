@@ -57,17 +57,23 @@ class InterviewRecordService(
 
         val ids = attended.map { checkNotNull(it.reservation.id) }
         val keywordRows = evaluationRepository.findKeywordRowsByReservations(ids)
+        val receivedBy = keywordRows.groupBy { it.intervieweeReservationId }
+        val givenBy = keywordRows.groupBy { it.interviewerReservationId }
         val questionCounts = askedQuestionRepository.countByReservations(ids).associate { it.reservationId to it.count.toInt() }
         val intervieweeRoomIds =
             attended.filter { it.reservation.role == ReservationRole.INTERVIEWEE }.map { it.reservation.roomId }.distinct()
         val interviewersByRoom =
-            if (intervieweeRoomIds.isEmpty()) emptyMap() else evaluationRepository.findRoomInterviewersByRooms(intervieweeRoomIds).groupBy { it.roomId }
+            if (intervieweeRoomIds.isEmpty()) {
+                emptyMap()
+            } else {
+                evaluationRepository.findRoomInterviewersByRooms(intervieweeRoomIds).groupBy { it.roomId }
+            }
 
         return attended.map { found ->
             val reservation = found.reservation
             val id = checkNotNull(reservation.id)
             val isInterviewee = reservation.role == ReservationRole.INTERVIEWEE
-            val rows = keywordRows.filter { (if (isInterviewee) it.intervieweeReservationId else it.interviewerReservationId) == id }
+            val rows = (if (isInterviewee) receivedBy else givenBy)[id].orEmpty()
             val open =
                 !isInterviewee ||
                     resultService.isOpen(
