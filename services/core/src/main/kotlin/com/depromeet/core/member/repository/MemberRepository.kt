@@ -14,6 +14,15 @@ import java.time.Instant
 interface MemberRepository : JpaRepository<Member, Long> {
     fun findByEmail(email: String): Member?
 
+    /**
+     * 이메일로 찾으면서 바로 잠근다 (비밀번호 재설정). 먼저 일반 조회로 읽고 id로 다시 잠그면, 잠금 조회는 이미 읽은 엔티티를
+     * 새로고침하지 않아 그 사이 탈퇴해도 옛 상태가 남고, 저장할 때 탈퇴로 지운 이메일과 상태가 되살아난다.
+     * 기다렸다가 풀리면 WHERE가 다시 평가되므로 그 사이 탈퇴해 이메일이 지워졌으면 null이다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Member m where m.email = :email")
+    fun findByEmailForUpdate(email: String): Member?
+
     /** 비밀번호 변경·탈퇴·로그인 발급(ADR-0027)이 겹칠 때 해시 확인용. 재발급은 회원 행을 잠그지 않는다 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from Member m where m.id = :id")

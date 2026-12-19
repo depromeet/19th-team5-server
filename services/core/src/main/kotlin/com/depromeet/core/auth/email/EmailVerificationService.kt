@@ -65,10 +65,11 @@ class EmailVerificationService(
     ) {
         val email = Member.normalizeEmail(rawEmail)
         transaction.executeWithoutResult {
-            val now = clock.instant()
-            val today = LocalDate.ofInstant(now, KST)
             repository.insertBlankIfAbsent(email, purpose.name)
             val verification = checkNotNull(repository.findForUpdate(email, purpose))
+            // 시각은 행을 잠근 뒤에 잡는다. 잠금을 기다리는 사이 먼저 처리된 요청의 발송 시각보다 앞선 시각으로 쿨타임을 계산하지 않게 한다
+            val now = clock.instant()
+            val today = LocalDate.ofInstant(now, KST)
 
             val cooldownEnds = verification.lastSentAt.plus(properties.cooldown)
             if (now.isBefore(cooldownEnds)) {
@@ -104,8 +105,8 @@ class EmailVerificationService(
         val outcome =
             checkNotNull(
                 transaction.execute {
-                    val now = clock.instant()
                     val verification = repository.findForUpdate(email, purpose)
+                    val now = clock.instant()
                     when {
                         verification == null ||
                             !now.isBefore(verification.codeExpiresAt) ||

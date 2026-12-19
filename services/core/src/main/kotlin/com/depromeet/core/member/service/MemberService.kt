@@ -197,8 +197,7 @@ class MemberService(
         email: String,
         newHash: String,
     ): Long? {
-        val id = memberRepository.findByEmail(email)?.id ?: return null
-        val member = memberRepository.findByIdForUpdate(id)?.takeIf { it.status != MemberStatus.WITHDRAWN } ?: return null
+        val member = memberRepository.findByEmailForUpdate(email)?.takeIf { it.status != MemberStatus.WITHDRAWN } ?: return null
         member.changePasswordHash(newHash, clock.instant())
         return member.id
     }

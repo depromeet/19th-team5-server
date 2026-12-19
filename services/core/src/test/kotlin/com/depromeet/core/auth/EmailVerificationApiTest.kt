@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** 메일 대신 코드를 모아 두는 테스트용 발송기. 메일은 커밋 뒤 다른 스레드에서 나가므로 기다려서 읽는다 */
 class CapturingMailer : EmailCodeMailer {
     private val sent = ConcurrentHashMap<String, String>()
+    private val total = java.util.concurrent.atomic.AtomicInteger()
 
     override fun send(
         email: String,
@@ -33,9 +34,19 @@ class CapturingMailer : EmailCodeMailer {
         code: String,
     ) {
         sent["$email|$purpose"] = code
+        total.incrementAndGet()
     }
 
-    fun clear() = sent.clear()
+    fun clear() {
+        sent.clear()
+        total.set(0)
+    }
+
+    /** 지금까지 나간 메일 수. 메일은 커밋 뒤 다른 스레드에서 나가므로 잠깐 기다려 센다 */
+    fun sentCount(): Int {
+        Thread.sleep(500)
+        return total.get()
+    }
 
     fun codeFor(
         email: String,
@@ -124,6 +135,36 @@ class EmailVerificationApiTest {
                 .getHeader(HttpHeaders.RETRY_AFTER)!!
                 .toLong()
         assertThat(retryAfter).isBetween(1L, 60L)
+    }
+
+    @Test
+    fun `같은 이메일로 동시에 10번 보내도 쿨타임 때문에 한 번만 성공하고 메일도 한 통이다`() {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(10)
+        val ready = java.util.concurrent.CountDownLatch(10)
+        val go = java.util.concurrent.CountDownLatch(1)
+        val statuses =
+            try {
+                val futures =
+                    (1..10).map {
+                        pool.submit(
+                            java.util.concurrent.Callable {
+                                ready.countDown()
+                                go.await()
+                                send("user@example.com", "SIGNUP").andReturn().response.status
+                            },
+                        )
+                    }
+                ready.await()
+                go.countDown()
+                futures.map { it.get() }
+            } finally {
+                pool.shutdownNow()
+            }
+
+        assertThat(statuses.count { it == 204 }).isEqualTo(1)
+        assertThat(statuses.count { it == 429 }).isEqualTo(9)
+        assertThat(jdbc.queryForObject("SELECT send_count_today FROM email_verification", Int::class.java)).isEqualTo(1)
+        assertThat(mailer.sentCount()).isEqualTo(1)
     }
 
     @Test
