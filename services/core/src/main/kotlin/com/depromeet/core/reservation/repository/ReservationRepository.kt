@@ -85,8 +85,8 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
     fun ticketBalance(memberId: Long): Long
 
     /**
-     * 시작 시각이 (from, to) 안에 있는 방에 이 회원의 취소되지 않은 예약이 있는지. 면접은 모두 30분이라
-     * 시작 시각 차이가 30분보다 작으면 겹친다. 같은 방은 차이가 0이라 같은 쿼리가 잡는다.
+     * 시작 시각이 (from, to) 안에 있는 방에 이 회원의 취소되지 않은 예약이 있는지. 방이 쓰는 구간은 모두 50분(대기실 20분 + 면접 30분)이라
+     * 시작 시각 차이가 50분보다 작으면 겹친다. 끝 시각 정각에 시작하는 방은 겹치지 않는다. 같은 방은 차이가 0이라 같은 쿼리가 잡는다.
      */
     @Query(
         value =

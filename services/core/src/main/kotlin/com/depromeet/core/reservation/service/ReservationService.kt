@@ -74,7 +74,7 @@ class ReservationService(
                 val roomStatus = room.status(now)
                 if (roomStatus != RoomStatus.OPEN) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
 
-                val length = RoomStatus.INTERVIEW_LENGTH
+                val length = RoomStatus.SLOT_LENGTH
                 if (reservationRepository.existsOverlapping(memberId, room.startsAt - length, room.startsAt + length)) {
                     throw BusinessException(ErrorCode.ALREADY_RESERVED)
                 }

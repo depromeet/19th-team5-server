@@ -20,7 +20,7 @@ object EvaluationPolicy {
     /** 서류는 면접 시작 이 시간 전부터 열린다 */
     val DOCUMENTS_LEAD: Duration = Duration.ofHours(1)
 
-    fun interviewEndsAt(startsAt: Instant): Instant = startsAt + RoomStatus.INTERVIEW_LENGTH
+    fun interviewEndsAt(startsAt: Instant): Instant = startsAt + RoomStatus.SLOT_LENGTH
 
     /**
      * 면접이 끝난 날(한국 시각)의 23:59:59. 자정을 걸친 면접도 끝난 날에 마감해 마감이 면접 종료보다 앞서지 않는다.

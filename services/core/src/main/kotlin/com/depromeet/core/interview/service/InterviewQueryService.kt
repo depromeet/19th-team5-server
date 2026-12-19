@@ -62,11 +62,12 @@ class InterviewQueryService(
                     InterviewParticipant(p.memberId, nickname, avatarId.toInt(), p.role)
                 }
             }
-        return InterviewLookup.Found(InterviewInfo(roomId, room.startsAt, INTERVIEW_LENGTH, participants))
+        return InterviewLookup.Found(InterviewInfo(roomId, room.startsAt + PREPARATION_LENGTH, INTERVIEW_LENGTH, participants))
     }
 
     private companion object {
         val INTERVIEW_LENGTH: Duration = com.depromeet.core.reservation.domain.RoomStatus.INTERVIEW_LENGTH
+        val PREPARATION_LENGTH: Duration = com.depromeet.core.reservation.domain.RoomStatus.PREPARATION_LENGTH
         val log = LoggerFactory.getLogger(InterviewQueryService::class.java)
     }
 }
