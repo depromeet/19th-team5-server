@@ -467,6 +467,24 @@ class ReservationApiTest {
     }
 
     @Test
+    fun `내 예약의 방에 역할별 자리가 정원과 남은 자리로 나온다`() {
+        val room = insertRoom(interviewee = 2, interviewer = 2)
+        val mine = reserve(ready, room, "INTERVIEWER")
+
+        mockMvc.get("$RESERVATIONS/$mine") { bearer(ready) }.andExpect {
+            status { isOk() }
+            jsonPath("$.room.interviewerSeats.total") { value(2) }
+            jsonPath("$.room.interviewerSeats.remaining") { value(1) }
+            jsonPath("$.room.intervieweeSeats.total") { value(2) }
+            jsonPath("$.room.intervieweeSeats.remaining") { value(2) }
+        }
+        mockMvc.get(RESERVATIONS) { bearer(ready) }.andExpect {
+            jsonPath("$.items[0].room.interviewerSeats.total") { value(2) }
+            jsonPath("$.items[0].room.interviewerSeats.remaining") { value(1) }
+        }
+    }
+
+    @Test
     fun `예약이 없으면 빈 목록이고 남의 예약은 보이지 않는다`() {
         val other = signup("other@example.com")
         onboard(other, nickname = "남")
