@@ -37,18 +37,20 @@ data class ResultInterviewerResponse(
     val comment: String?,
 )
 
-@Schema(description = "면접에서 다룬 질문 기록")
+@Schema(description = "면접 중 실시간으로 받은 질문 하나. questionId는 실시간 interview.state.currentQuestion.questionId와 같다")
 data class ResultQuestionResponse(
-    val question: String,
-    val intent: String,
-    val answerGuide: String?,
+    @field:Schema(description = "실시간 질문 ID (답변 녹음 매칭용 문자열)", example = "123")
+    val questionId: String,
+    @field:Schema(description = "질문 문구", example = "가장 어려웠던 장애 대응 경험을 설명해 주세요.")
+    val text: String,
+    val askedAt: Instant,
 )
 
 @Schema(description = "결과 봉투. 평가표를 낸 면접관만 interviewers에 담는다. 평가가 하나도 없으면 빈 배열이다")
 data class ResultResponse(
     val room: ResultRoomResponse,
     val interviewers: List<ResultInterviewerResponse>,
-    @field:Schema(description = "질문 기록. 준비 질문 API가 생기기 전까지 항상 빈 배열이다(개발 임시값)")
+    @field:Schema(description = "면접 중 내가 받은 실시간 질문 목록 (출제 시각 순)")
     val questions: List<ResultQuestionResponse>,
     @field:Schema(description = "내가 면접자로 참여한 횟수", example = "3")
     val intervieweeCount: Int,
@@ -72,7 +74,14 @@ data class ResultResponse(
                             comment = interviewer.comment,
                         )
                     },
-                questions = emptyList(),
+                questions =
+                    result.questions.map {
+                        ResultQuestionResponse(
+                            questionId = it.questionId.toString(),
+                            text = it.text,
+                            askedAt = it.askedAt,
+                        )
+                    },
                 intervieweeCount = result.participation.interviewee,
                 interviewerCount = result.participation.interviewer,
                 ticketBalance = result.ticketBalance,
