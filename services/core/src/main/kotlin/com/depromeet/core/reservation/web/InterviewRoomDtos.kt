@@ -67,7 +67,7 @@ data class InterviewRoomResponse(
     val roomType: RoomType,
     @field:Schema(example = "2026-12-03T11:00:00Z")
     val startsAt: Instant,
-    @field:Schema(description = "시작 시각 + 50분(대기실 20분 + 면접 30분). 조기 종료가 생기면 앞당겨질 수 있다", example = "2026-12-03T11:30:00Z")
+    @field:Schema(description = "시작 시각 + 50분(대기실 20분 + 면접 30분). 조기 종료가 생기면 앞당겨질 수 있다", example = "2026-12-03T11:50:00Z")
     val endsAt: Instant,
     @field:Schema(
         description =

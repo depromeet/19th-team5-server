@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component
 import java.time.Clock
 
 /**
- * 하루 9개 방 자동 생성 (ADR-0049). `room-generation.enabled=false`면 켜지지 않는다.
+ * 하루 9개 방 자동 생성 (ADR-0050). `room-generation.enabled=false`면 켜지지 않는다.
  * 이미 만든 날은 건너뛰므로 자주 돌아도 된다. 서버를 늦게 켜도 다음 주기에 오늘 남은 슬롯과 내일 방을 만든다.
  */
 @Component

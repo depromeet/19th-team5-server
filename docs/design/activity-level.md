@@ -1,5 +1,7 @@
 # 활동 레벨
 
+담당: 노을 | 최종 갱신: 2026-12-19
+
 정책 ONB-11. 저장하지 않고 면접 횟수로 계산한다.
 
 - 응답: `GET /api/v1/members/me`(`activityLevel`, `interviewCount`), 면접자 서류 목록의 각 면접자, 결과 봉투. 모양은 `{current, name, next, interviewsToNext}`이고 최고 레벨이면 `next`·`interviewsToNext`는 null이다

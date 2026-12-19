@@ -1,6 +1,6 @@
 # 예약 설계
 
-담당: 노을 | 최종 갱신: 2026-12-08
+담당: 노을 | 최종 갱신: 2026-12-19
 
 ## 개요
 
@@ -373,7 +373,7 @@ CREATE INDEX idx_room_request_created ON room_request (created_at, id);
 
 | 정한 것 | 내용 | ADR |
 | --- | --- | --- |
-| 잠금 순서 | 회원 행(`FOR NO KEY UPDATE`) → 방 행(`FOR UPDATE`). 회원 취소는 잠그지 않고 조건부 `UPDATE` | [ADR-0036](../adr/0036-reservation-lock-member-then-room.md) |
+| 잠금 순서 | 회원 행(`FOR NO KEY UPDATE`) → 방 행(`FOR UPDATE`). 회원 취소는 회원 행을 잠그지 않고 방 행만 `FOR UPDATE`로 잠근 뒤 조건부 `UPDATE` | [ADR-0036](../adr/0036-reservation-lock-member-then-room.md), [ADR-0049](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md) |
 | 면접권 | 컬럼도 내역 테이블도 두지 않고 예약 행에서 계산한다 | [ADR-0037](../adr/0037-reservation-derive-ticket-balance-from-reservations.md) |
 | 탈퇴 | 예약을 건드리지 않고, 자리 셈과 참가자 목록에서 탈퇴 회원을 뺀다 (순서 1의 `seatCounts`가 이미 한다) | [ADR-0038](../adr/0038-reservation-skip-withdrawn-members-instead-of-canceling.md) |
 | 방 상태 | 저장하지 않고 시각으로 계산한다 (순서 1의 `RoomStatus.of`가 이미 한다) | [ADR-0039](../adr/0039-reservation-derive-room-status-from-time.md) |
@@ -435,7 +435,7 @@ FROM reservation WHERE member_id = :memberId;
 ```sql
 SELECT 1 FROM reservation v JOIN interview_room r ON r.id = v.room_id
 WHERE v.member_id = :memberId AND v.status <> 'CANCELED'
-  AND r.starts_at > :startsAt - interval '30 minutes' AND r.starts_at < :startsAt + interval '30 minutes'
+  AND r.starts_at > :startsAt - interval '50 minutes' AND r.starts_at < :startsAt + interval '50 minutes'
 LIMIT 1;
 ```
 
@@ -457,7 +457,7 @@ LIMIT 1;
 
 - 환불에 쓰는 쓰기는 없다. 잔액이 예약 행에서 계산되므로 d가 곧 환불이다
 - d가 0행이면 그 사이 운영자가 방을 취소한 것이다. 이미 취소된 것이므로 204다
-- 회원 행도 방 행도 잠그지 않는다 ([ADR-0036](../adr/0036-reservation-lock-member-then-room.md)). 취소는 자리와 잔액을 늘리기만 한다
+- 회원 행은 잠그지 않고 방 행만 `FOR UPDATE`로 잠근 뒤 현재 시각으로 마감을 확인한다. 마감 뒤 인원 검사(아래 「인원 미달 자동 취소」)와 같은 잠금이라, 검사가 인원을 센 뒤에 커밋되는 취소가 없다 ([ADR-0049](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md)). 잠금을 기다리다 마감이 지나면 409다
 - 같은 방을 다시 예약하면 새 행이다. 옛 행은 `CANCELED`로 남는다
 
 ### 방 취소 연결 (2b)
@@ -555,7 +555,7 @@ LIMIT 1;
 
 ## 인원 미달 자동 취소 (정책 INT-04, TKT-02)
 
-예약 마감(시작 1시간 전) 뒤에 면접자 또는 면접관이 0명이거나 1:1인 방을 자동으로 취소한다. 1:2, 2:1, 2:2는 진행한다 (`RoomCapacityPolicy`). 결정 이유는 [ADR-0048](../adr/0048-reservation-cancel-understaffed-rooms-with-scheduler.md).
+예약 마감(시작 1시간 전) 뒤에 면접자 또는 면접관이 0명이거나 1:1인 방을 자동으로 취소한다. 1:2, 2:1, 2:2는 진행한다 (`RoomCapacityPolicy`). 결정 이유는 [ADR-0049](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md).
 
 ### 데이터 (Flyway V15)
 
@@ -564,13 +564,13 @@ LIMIT 1;
 
 ### 흐름
 
-1. 스케줄러(`room-capacity.interval`, 기본 1분)가 `starts_at <= now + 1시간 - 5초`인 미검사·미취소 방의 ID를 시작 시각 순으로 50개씩 읽는다
+1. 스케줄러(`room-capacity.interval`, 기본 1분)가 `starts_at <= now + 1시간`인 미검사·미취소 방을 (시작 시각, ID) 순으로 50개씩 읽는다. 앞 방이 계속 실패해도 뒤 방으로 넘어가도록 마지막으로 읽은 방을 커서로 넘긴다
 2. 방마다 새 트랜잭션에서 방 행을 `FOR UPDATE`로 잠그고 취소·검사 여부와 마감 여부를 다시 확인한다. 이미 처리된 방이면 건너뛴다
 3. 취소되지 않은 예약을 역할별로 센다. 탈퇴한 회원은 뺀다(`countTaken`, MEM-14). `ATTENDED`·`NO_SHOW`도 센다
 4. `capacity_checked_at`을 채우고, 인원이 모자라면 `canceled_at`을 채우고 그 방의 `RESERVED` 예약을 모두 `CANCELED`/`ROOM_CANCELED`로 바꾼다(`cancelAllOfRoom`, 운영자 방 취소와 같다)
 
 - 환불은 따로 하지 않는다. 면접권은 예약 행에서 계산하므로(ADR-0037) 면접자 예약이 `CANCELED`가 되면 1장이 돌아온다. 면접관은 보상(`rewarded_at`)을 받기 전이라 바뀌는 것이 없다
-- 한 방이 실패해도 나머지는 계속하고, 다음 주기에 다시 시도한다
+- 한 방이 실패해도 나머지는 계속하고, 실패한 방은 검사하지 않은 채 남아 다음 주기에 다시 시도한다
 - `room-capacity.enabled=false`면 스케줄러가 켜지지 않는다. 테스트는 `RoomCapacityService`를 직접 부른다
 - 지금은 알림(`NTF-02`)을 보내지 않는다. 노쇼 판정 시점의 인원 미달 취소도 아직 없다 (입장 기록 계약 필요)
 
@@ -582,14 +582,17 @@ LIMIT 1;
 | 1:2, 2:1, 2:2 | 진행, 예약 그대로, `capacity_checked_at`만 채움 |
 | 탈퇴 회원·취소된 예약 포함 | 세지 않는다 |
 | `ATTENDED`·`NO_SHOW` 포함 | 센다 |
-| 마감 전, 마감 뒤 5초 전 | 건드리지 않음 |
+| 마감 전 | 건드리지 않음 |
+| 마감 정각 (고정 시계) | 검사한다. 마감 1초 전이면 `SKIPPED` |
+| 앞선 방이 계속 실패 | 뒤쪽 방은 검사한다 |
+| 마감 직전 취소가 방 잠금을 기다리는 동안 검사가 먼저 끝남 | 취소는 409, 검사 결과가 유지된다 |
 | 이미 검사한 방, 운영자가 취소한 방, 없는 방 | `SKIPPED` |
 | 같은 방을 8개 스레드가 동시에 검사 | 한 번만 취소 |
 | 마이그레이션 시점에 마감된 방 | 검사한 것으로 표시, 취소하지 않음 |
 
 ## 하루 방 자동 생성 (정책 RSV-04)
 
-하루 9개 고정 방(09·10·11·14·15·16·19·20·21시)을 서버가 매일 만든다. 결정 이유는 [ADR-0049](../adr/0049-reservation-generate-daily-rooms-with-day-record.md).
+하루 9개 고정 방(09·10·11·14·15·16·19·20·21시)을 서버가 매일 만든다. 결정 이유는 [ADR-0050](../adr/0050-reservation-generate-daily-rooms-with-day-record.md).
 
 ### 데이터 (Flyway V16)
 
@@ -626,6 +629,6 @@ LIMIT 1;
 - [ADR-0037: 면접권 잔액은 저장하지 않고 예약 행에서 계산한다](../adr/0037-reservation-derive-ticket-balance-from-reservations.md)
 - [ADR-0038: 탈퇴한 회원의 예약은 취소하지 않고 자리 셈에서 뺀다](../adr/0038-reservation-skip-withdrawn-members-instead-of-canceling.md)
 - [ADR-0039: 면접방 상태는 저장하지 않고 시각으로 계산한다](../adr/0039-reservation-derive-room-status-from-time.md)
-- [ADR-0047: 방의 기준 시각 `starts_at`은 예약 시각(대기실 오픈)이고 방은 50분을 쓴다](../adr/0047-reservation-room-timeline-waiting-20-interview-30.md)
-- [ADR-0048: 인원 미달 방은 스케줄러가 마감 뒤에 한 번 검사해 취소한다](../adr/0048-reservation-cancel-understaffed-rooms-with-scheduler.md)
-- [ADR-0049: 하루 9개 방은 날짜 기록 테이블로 한 번만 만든다](../adr/0049-reservation-generate-daily-rooms-with-day-record.md)
+- [ADR-0048: 방의 기준 시각 `starts_at`은 예약 시각(대기실 오픈)이고 방은 50분을 쓴다](../adr/0048-reservation-room-timeline-waiting-20-interview-30.md)
+- [ADR-0049: 인원 미달 방은 스케줄러가 마감 뒤에 한 번 검사해 취소한다](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md)
+- [ADR-0050: 하루 9개 방은 날짜 기록 테이블로 한 번만 만든다](../adr/0050-reservation-generate-daily-rooms-with-day-record.md)

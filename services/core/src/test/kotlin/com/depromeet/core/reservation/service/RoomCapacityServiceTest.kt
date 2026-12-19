@@ -1,6 +1,10 @@
 package com.depromeet.core.reservation.service
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.global.error.BusinessException
+import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.reservation.repository.InterviewRoomRepository
+import com.depromeet.core.reservation.repository.ReservationRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -8,14 +12,19 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.sql.Timestamp
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
 /**
  * 설계: docs/design/reservation.md 「인원 미달 자동 취소」. 정책 INT-04, TKT-02.
- * 시각은 지금 기준 상대값이다. 마감(시작 1시간 전)에서 5초 지난 방부터 검사한다.
+ * 시각은 지금 기준 상대값이다. 마감(시작 1시간 전) 정각 경계는 고정 시계로 확인한다.
  */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
@@ -28,6 +37,15 @@ class RoomCapacityServiceTest {
 
     @Autowired
     lateinit var jdbc: JdbcTemplate
+
+    @Autowired
+    lateinit var roomRepository: InterviewRoomRepository
+
+    @Autowired
+    lateinit var reservationRepository: ReservationRepository
+
+    @Autowired
+    lateinit var transactionManager: PlatformTransactionManager
 
     @BeforeEach
     fun setUp() {
@@ -125,15 +143,69 @@ class RoomCapacityServiceTest {
     @Test
     fun `마감 전인 방은 건드리지 않는다`() {
         val beforeLock = insertRoom(Instant.now().plus(Duration.ofMinutes(61)))
-        val justLocked = insertRoom(Instant.now().plus(Duration.ofMinutes(60)).minusSeconds(1)) // 마감 뒤 5초가 안 지났다
 
         assertThat(service.checkDueRooms()).isZero()
 
         assertThat(service.check(beforeLock)).isEqualTo(CapacityCheckResult.SKIPPED)
-        assertThat(service.check(justLocked)).isEqualTo(CapacityCheckResult.SKIPPED)
         assertThat(canceledAt(beforeLock)).isNull()
         assertThat(capacityCheckedAt(beforeLock)).isNull()
-        assertThat(canceledAt(justLocked)).isNull()
+    }
+
+    @Test
+    fun `마감 정각부터 검사하고 마감 1초 전에는 검사하지 않는다`() {
+        val now = Instant.parse("2026-12-10T10:00:00Z")
+        val fixed = RoomCapacityService(roomRepository, reservationRepository, Clock.fixed(now, ZoneOffset.UTC), transactionManager)
+        val atLock = insertRoom(now.plus(Duration.ofHours(1)))
+        val secondBefore = insertRoom(now.plus(Duration.ofHours(1)).plusSeconds(1))
+
+        assertThat(fixed.check(secondBefore)).isEqualTo(CapacityCheckResult.SKIPPED)
+        assertThat(fixed.check(atLock)).isEqualTo(CapacityCheckResult.CANCELED)
+        assertThat(canceledAt(secondBefore)).isNull()
+    }
+
+    @Test
+    fun `앞선 방의 검사가 계속 실패해도 뒤쪽 방은 검사한다`() {
+        val failing = lockedRoom()
+        val second = lockedRoom()
+        val third = lockedRoom()
+        // 한 번에 한 방씩 읽고 맨 앞 방은 늘 실패한다
+        val flaky =
+            object : RoomCapacityService(roomRepository, reservationRepository, Clock.systemUTC(), transactionManager) {
+                override val batchSize: Int get() = 1
+
+                override fun check(roomId: Long): CapacityCheckResult = if (roomId == failing) error("검사 실패") else super.check(roomId)
+            }
+
+        assertThat(flaky.checkDueRooms()).isEqualTo(2)
+
+        assertThat(capacityCheckedAt(failing)).isNull()
+        assertThat(canceledAt(second)).isNotNull()
+        assertThat(canceledAt(third)).isNotNull()
+    }
+
+    @Test
+    fun `방 잠금을 기다리다 마감이 지난 본인 취소는 409이고 예약이 유지된다`() {
+        // 마감까지 2초 남은 방. 잠금을 쥔 동안 마감이 지나면, 취소는 잠금을 얻은 뒤 시각으로 판단해 거절된다
+        val room = insertRoom(Instant.now().plus(Duration.ofHours(1)).plusSeconds(2))
+        val member = reserve(room, "INTERVIEWEE")
+        val reservation = jdbc.queryForObject("SELECT id FROM reservation WHERE member_id = ?", Long::class.java, member)!!
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val canceling =
+                TransactionTemplate(transactionManager).execute {
+                    roomRepository.findByIdForUpdate(room)
+                    val future = pool.submit(Callable<Throwable?> { runCatching { reservationService.cancel(member, reservation) }.exceptionOrNull() })
+                    Thread.sleep(3_000)
+                    future
+                }!!
+
+            val error = canceling.get()
+            assertThat(error).isInstanceOf(BusinessException::class.java)
+            assertThat((error as BusinessException).errorCode).isEqualTo(ErrorCode.RESERVATION_LOCKED)
+            assertThat(reservations(room)).containsExactly("RESERVED/null")
+        } finally {
+            pool.shutdown()
+        }
     }
 
     @Test
@@ -188,8 +260,9 @@ class RoomCapacityServiceTest {
         jdbc.queryForObject(
             "INSERT INTO interview_room " +
                 "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, created_at, updated_at) " +
-                "VALUES ('인원 검사 방', 'PERSONALITY', ?, now() - interval '2 days', 2, 2, now(), now()) RETURNING id",
+                "VALUES ('인원 검사 방', 'PERSONALITY', ?, ?::timestamptz - interval '2 days', 2, 2, now(), now()) RETURNING id",
             Long::class.java,
+            Timestamp.from(startsAt),
             Timestamp.from(startsAt),
         )!!
 

@@ -13,7 +13,7 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * 하루 9개 고정 방 자동 생성 (docs/design/reservation.md 「하루 방 자동 생성」, 정책 RSV-04, ADR-0049).
+ * 하루 9개 고정 방 자동 생성 (docs/design/reservation.md 「하루 방 자동 생성」, 정책 RSV-04, ADR-0050).
  *
  * - 오늘부터 [daysAhead]일 뒤까지, 아직 만들지 않은 날의 방을 만든다. 방은 한국 시각 정각 슬롯 9개이고 공개 시각은 그날 00:00이다
  * - 날짜는 `room_generation_day`에 먼저 넣는다(`ON CONFLICT DO NOTHING`). 넣은 쪽만 방을 만들어서 서버가 여러 대여도 같은 날이 두 번 만들어지지 않는다

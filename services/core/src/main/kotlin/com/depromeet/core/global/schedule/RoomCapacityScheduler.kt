@@ -7,7 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
 /**
- * 예약 마감 뒤 인원 미달 방 취소 (ADR-0048). `room-capacity.enabled=false`면 켜지지 않는다.
+ * 예약 마감 뒤 인원 미달 방 취소 (ADR-0049). `room-capacity.enabled=false`면 켜지지 않는다.
  * 서버가 여러 대여도 안전하다: 작업이 방 행을 잠그고 다시 확인하므로 같은 방이 두 번 처리되지 않는다.
  */
 @Component

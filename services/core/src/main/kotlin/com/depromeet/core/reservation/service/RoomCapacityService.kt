@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
-import java.time.Duration
+import java.time.Instant
 
 /** 한 방을 검사한 결과 */
 enum class CapacityCheckResult {
@@ -31,7 +31,7 @@ enum class CapacityCheckResult {
  * - 마감(시작 1시간 전)이 지난 방을 한 번씩 검사한다. 면접자 또는 면접관이 0명이거나 1:1이면 방을 취소하고 예약을 모두 `ROOM_CANCELED`로 바꾼다
  * - 면접권은 예약 행에서 계산하므로(ADR-0037) 면접자 예약이 `CANCELED`가 되면 그것이 곧 1장 환불이다. 면접관은 보상을 받지 않았으므로 바뀌는 것이 없다
  * - 방 행을 잠그고 판단한다. 운영자 취소와 같은 방을 동시에 처리해도 한 번만 취소된다
- * - 마감 직전에 시작한 본인 취소(잠그지 않고 조건부 `UPDATE`, ADR-0036)가 인원을 센 뒤에 커밋되지 않도록 마감 [GRACE] 뒤부터 검사한다
+ * - 본인 취소도 같은 방 행을 잠근 뒤 마감을 다시 확인한다(ReservationService.cancel). 그래서 검사가 인원을 센 뒤에 커밋되는 취소는 없다
  * - 인원은 탈퇴한 회원을 뺀 [ReservationRepository.countTaken]으로 센다 (MEM-14)
  */
 @Service
@@ -43,21 +43,29 @@ class RoomCapacityService(
 ) {
     private val transaction = TransactionTemplate(transactionManager)
 
-    /** 검사할 방을 [BATCH_SIZE]개씩 처리한다. 한 방이 실패해도 나머지는 계속한다. 취소한 방 수를 준다 */
+    /** 한 번에 읽는 방 수. 테스트에서 줄일 수 있게 열어 둔다 */
+    protected open val batchSize: Int get() = BATCH_SIZE
+
+    /**
+     * 검사할 방을 [batchSize]개씩 처리한다. 한 방이 실패해도 나머지는 계속한다. 취소한 방 수를 준다.
+     * 실패한 방은 검사하지 않은 채로 남아 다음 주기에 다시 시도한다. 이번 실행에서는 마지막으로 본 방을 커서로 넘겨
+     * 실패한 방이 뒤쪽 방의 처리를 막지 못하게 한다.
+     */
     fun checkDueRooms(): Int {
         var canceled = 0
+        var afterStartsAt = Instant.EPOCH
+        var afterId = 0L
         while (true) {
-            val startsBefore = clock.instant() + RoomStatus.LOCK_BEFORE_START - GRACE
-            val ids = roomRepository.findIdsAwaitingCapacityCheck(startsBefore, PageRequest.of(0, BATCH_SIZE))
-            if (ids.isEmpty()) return canceled
-            var progressed = false
-            for (id in ids) {
-                val result = runCatching { check(id) }.onFailure { log.error("방 인원 검사에 실패했다: roomId={}", id, it) }.getOrNull()
+            val startsBefore = clock.instant() + RoomStatus.LOCK_BEFORE_START
+            val rooms = roomRepository.findAwaitingCapacityCheck(startsBefore, afterStartsAt, afterId, PageRequest.of(0, batchSize))
+            if (rooms.isEmpty()) return canceled
+            for (room in rooms) {
+                val result = runCatching { check(room.id) }.onFailure { log.error("방 인원 검사에 실패했다: roomId={}", room.id, it) }.getOrNull()
                 if (result == CapacityCheckResult.CANCELED) canceled++
-                if (result != null) progressed = true
             }
-            // 모두 실패했으면 같은 방을 다시 읽어 무한히 돌지 않도록 끝낸다. 다음 주기에 다시 시도한다
-            if (!progressed || ids.size < BATCH_SIZE) return canceled
+            if (rooms.size < batchSize) return canceled
+            afterStartsAt = rooms.last().startsAt
+            afterId = rooms.last().id
         }
     }
 
@@ -67,7 +75,7 @@ class RoomCapacityService(
                 val room = roomRepository.findByIdForUpdate(roomId) ?: return@execute CapacityCheckResult.SKIPPED
                 val now = clock.instant()
                 if (room.canceledAt != null || room.capacityCheckedAt != null) return@execute CapacityCheckResult.SKIPPED
-                if (now < room.startsAt - RoomStatus.LOCK_BEFORE_START + GRACE) return@execute CapacityCheckResult.SKIPPED
+                if (now < room.startsAt - RoomStatus.LOCK_BEFORE_START) return@execute CapacityCheckResult.SKIPPED
 
                 val interviewees = reservationRepository.countTaken(roomId, ReservationRole.INTERVIEWEE.name).toInt()
                 val interviewers = reservationRepository.countTaken(roomId, ReservationRole.INTERVIEWER.name).toInt()
@@ -84,7 +92,6 @@ class RoomCapacityService(
 
     private companion object {
         const val BATCH_SIZE = 50
-        val GRACE: Duration = Duration.ofSeconds(5)
         val log = LoggerFactory.getLogger(RoomCapacityService::class.java)
     }
 }
