@@ -17,17 +17,16 @@ data class ArchivedQuestionItem(
     val answerGuide: String?,
 )
 
-/** 보관함의 한 묶음: 한 방에서 면접자 한 명을 위해 쓴 질문들 */
+/** 보관함의 한 묶음: 한 방에서 내가 쓴 질문들. 면접자는 구분하지 않는다 */
 data class QuestionArchiveGroup(
     val roomId: Long,
     val startsAt: Instant,
-    val intervieweeLabel: String,
     val questions: List<ArchivedQuestionItem>,
 )
 
 /**
  * 내 질문 보관함 (docs/design/question.md 「내 질문 보관함」).
- * 내가 면접관으로 쓴 질문을 방·면접자별로 묶어 최근 방부터 준다. 직군과 개수 제한은 다루지 않는다.
+ * 내가 면접관으로 쓴 질문을 방별로 묶어 최근 방부터 준다. 직군과 개수 제한은 다루지 않는다.
  */
 @Service
 class QuestionArchiveService(
@@ -50,13 +49,12 @@ class QuestionArchiveService(
                 .toInstant()
         return questionRepository
             .findArchive(memberId, since)
-            .groupBy { it.roomId to it.intervieweeReservationId }
+            .groupBy { it.roomId }
             .map { (_, rows) ->
                 val first = rows.first()
                 QuestionArchiveGroup(
                     roomId = first.roomId,
                     startsAt = first.startsAt,
-                    intervieweeLabel = "면접자 ${'A' + (first.intervieweeOrder.toInt() - 1)}",
                     questions = rows.map { ArchivedQuestionItem(it.question, it.intent, it.answerGuide) },
                 )
             }

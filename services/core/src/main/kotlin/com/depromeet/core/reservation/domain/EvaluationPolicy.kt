@@ -36,15 +36,25 @@ object EvaluationPolicy {
         return if (endsAt > endOfDay) endsAt.truncatedTo(ChronoUnit.SECONDS).plusSeconds(1) else endOfDay
     }
 
+    /** 마감 뒤 결과를 여는 시각: 면접이 끝난 날의 다음 날 00:00(한국 시각) (정책 EVL-03 「면접 당일 24시」) */
+    fun publicationAt(startsAt: Instant): Instant =
+        interviewEndsAt(startsAt)
+            .atZone(InterviewRoomPolicy.ZONE)
+            .toLocalDate()
+            .plusDays(1)
+            .atStartOfDay(InterviewRoomPolicy.ZONE)
+            .toInstant()
+
     /**
-     * 결과 봉투는 면접관이 평가표를 낸 즉시 그 평가부터 열린다 (정책 EVL-03). 평가표가 하나라도 있으면 열려 있고,
-     * 하나도 없으면 평가 마감을 넘긴 순간부터 연다(마감 정각까지는 아직 낼 수 있어 닫혀 있다). 마감 뒤에는 평가가 없었다는 것도 알려 준다.
+     * 결과 봉투는 그 방의 유효한 면접관 전원이 평가표를 내면 즉시, 아니면 [publicationAt]에 열린다 (정책 EVL-03).
+     * 일부만 낸 동안에는 닫혀 있다. 마감 정각까지는 아직 낼 수 있으므로 마감을 넘긴 뒤에만 시각으로 연다
+     * (마감이 늦춰진 방은 마감이 [publicationAt]과 같을 수 있다). 열린 뒤에는 평가가 더 늘지 않는다.
      */
     fun isResultOpenAt(
         startsAt: Instant,
         now: Instant,
-        hasEvaluation: Boolean,
-    ): Boolean = hasEvaluation || now > deadline(startsAt)
+        allInterviewersSubmitted: Boolean,
+    ): Boolean = allInterviewersSubmitted || (now >= publicationAt(startsAt) && now > deadline(startsAt))
 
     /** 면접관이 면접자 서류를 보는 시간: 대기실 오픈(예약 시각, DOC-05)부터 평가 마감 정각까지. 권한 규칙 `RESUME_READ`와 같은 구간이다 */
     fun isDocumentsOpenAt(

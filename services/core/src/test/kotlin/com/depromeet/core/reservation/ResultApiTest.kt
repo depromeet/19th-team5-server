@@ -61,7 +61,7 @@ class ResultApiTest {
     }
 
     @Test
-    fun `키워드는 합쳐서 좋았던 점 먼저, 많이 고른 순으로 준다`() {
+    fun `키워드는 합치지 않고 면접관별로 좋았던 점 먼저 준다`() {
         evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE", "JOB_UNDERSTANDING"), listOf("LACKS_EVIDENCE"), "사례가 구체적이었어요.")
         evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("TOO_FAST", "LACKS_EVIDENCE"), null)
 
@@ -70,46 +70,72 @@ class ResultApiTest {
             .andExpect {
                 status { isOk() }
                 jsonPath("$.room.title") { value("인성면접 A룸") }
-                jsonPath("$.keywords.length()") { value(4) }
-                jsonPath("$.keywords[0].code") { value("SPECIFIC_EXAMPLE") }
-                jsonPath("$.keywords[0].label") { value("구체적인 사례") }
-                jsonPath("$.keywords[0].type") { value("GOOD") }
-                jsonPath("$.keywords[0].count") { value(2) }
-                jsonPath("$.keywords[1].code") { value("JOB_UNDERSTANDING") }
-                jsonPath("$.keywords[1].count") { value(1) }
-                jsonPath("$.keywords[2].code") { value("LACKS_EVIDENCE") }
-                jsonPath("$.keywords[2].type") { value("IMPROVEMENT") }
-                jsonPath("$.keywords[2].count") { value(2) }
-                jsonPath("$.keywords[3].code") { value("TOO_FAST") }
-                jsonPath("$.keywords[3].count") { value(1) }
+                jsonPath("$.keywords") { doesNotExist() }
+                jsonPath("$.comments") { doesNotExist() }
+                jsonPath("$.interviewers.length()") { value(2) }
+                jsonPath("$.interviewers[0].label") { doesNotExist() }
+                jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
+                jsonPath("$.interviewers[0].keywords.length()") { value(3) }
+                jsonPath("$.interviewers[0].keywords[0].code") { value("SPECIFIC_EXAMPLE") }
+                jsonPath("$.interviewers[0].keywords[0].label") { value("구체적인 사례") }
+                jsonPath("$.interviewers[0].keywords[0].type") { value("GOOD") }
+                jsonPath("$.interviewers[0].keywords[0].count") { doesNotExist() }
+                jsonPath("$.interviewers[0].keywords[1].code") { value("JOB_UNDERSTANDING") }
+                jsonPath("$.interviewers[0].keywords[2].code") { value("LACKS_EVIDENCE") }
+                jsonPath("$.interviewers[0].keywords[2].type") { value("IMPROVEMENT") }
+                jsonPath("$.interviewers[1].nickname") { value("둘째 면접관") }
+                jsonPath("$.interviewers[1].keywords.length()") { value(3) }
+                jsonPath("$.interviewers[1].keywords[0].code") { value("SPECIFIC_EXAMPLE") }
+                jsonPath("$.interviewers[1].keywords[1].code") { value("LACKS_EVIDENCE") }
+                jsonPath("$.interviewers[1].keywords[2].code") { value("TOO_FAST") }
             }
     }
 
     @Test
-    fun `한 줄 평은 면접관 번호로만 보이고 한 줄 평이 없는 면접관도 번호를 센다`() {
+    fun `한 줄 평은 그 면접관 아래에 있고 없으면 null이다`() {
         evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), null)
         evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "구조만 다듬으면 좋겠어요.")
 
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
-                jsonPath("$.comments.length()") { value(1) }
-                jsonPath("$.comments[0].interviewerLabel") { value("면접관 2") }
-                jsonPath("$.comments[0].text") { value("구조만 다듬으면 좋겠어요.") }
+                jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
+                jsonPath("$.interviewers[0].comment") { value(null) }
+                jsonPath("$.interviewers[1].nickname") { value("둘째 면접관") }
+                jsonPath("$.interviewers[1].comment") { value("구조만 다듬으면 좋겠어요.") }
             }
     }
 
     @Test
-    fun `응답에 면접관의 닉네임이나 ID나 예약 ID가 없다`() {
+    fun `면접관의 닉네임과 아바타는 보이지만 이메일과 회원 ID와 예약 ID는 없다`() {
         evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "좋아요")
+        evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), null)
 
         val body =
             mockMvc
                 .get(result(interviewee)) { bearer(intervieweeToken) }
-                .andReturn()
+                .andExpect {
+                    jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
+                    jsonPath("$.interviewers[0].avatarId") { value(1) }
+                }.andReturn()
                 .response.contentAsString
 
-        assertThat(body).doesNotContain("첫째 면접관", "둘째 면접관", "i1@example.com", "interviewerReservationId", "memberId")
+        assertThat(body).doesNotContain("i1@example.com", "interviewerReservationId", "reservationId", "memberId")
+    }
+
+    @Test
+    fun `탈퇴한 면접관은 닉네임과 아바타가 null이다`() {
+        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "남긴 한 줄 평")
+        jdbc.update("UPDATE member SET status = 'WITHDRAWN', nickname = NULL, avatar_id = NULL WHERE email = 'i1@example.com'")
+
+        mockMvc
+            .get(result(interviewee)) { bearer(intervieweeToken) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.interviewers[0].nickname") { value(null) }
+                jsonPath("$.interviewers[0].avatarId") { value(null) }
+                jsonPath("$.interviewers[0].comment") { value("남긴 한 줄 평") }
+            }
     }
 
     @Test
@@ -118,8 +144,7 @@ class ResultApiTest {
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
                 status { isOk() }
-                jsonPath("$.keywords.length()") { value(0) }
-                jsonPath("$.comments.length()") { value(0) }
+                jsonPath("$.interviewers.length()") { value(0) }
             }
     }
 
@@ -164,8 +189,7 @@ class ResultApiTest {
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
-                jsonPath("$.keywords.length()") { value(0) }
-                jsonPath("$.comments.length()") { value(0) }
+                jsonPath("$.interviewers.length()") { value(0) }
             }
     }
 
@@ -186,21 +210,15 @@ class ResultApiTest {
     }
 
     @Test
-    fun `평가 마감 전이어도 면접관이 평가표를 내면 그 평가부터 바로 보인다`() {
-        jdbc.update(
-            "UPDATE interview_room SET starts_at = ? WHERE id = ?",
-            Timestamp.from(EvaluationTestTimes.startOfRoomEndedToday()),
-            room,
-        )
+    fun `면접관이 일부만 냈으면 공개 시각 전에는 409이고 전원이 내면 바로 열린다`() {
+        endRoomToday()
         evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "첫 평가")
 
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
-                status { isOk() }
-                jsonPath("$.keywords.length()") { value(2) }
-                jsonPath("$.comments.length()") { value(1) }
-                jsonPath("$.comments[0].interviewerLabel") { value("면접관 1") }
+                status { isConflict() }
+                jsonPath("$.code") { value("RESULT_NOT_READY") }
             }
 
         evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("TOO_FAST"), "둘째 평가")
@@ -209,8 +227,38 @@ class ResultApiTest {
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
                 status { isOk() }
-                jsonPath("$.keywords[0].count") { value(2) }
-                jsonPath("$.comments.length()") { value(2) }
+                jsonPath("$.interviewers.length()") { value(2) }
+            }
+    }
+
+    @Test
+    fun `면접관 순서는 제출 순서와 상관없이 방의 면접관 순서로 고정이다`() {
+        endRoomToday()
+        evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("TOO_FAST"), "둘째가 먼저")
+        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "첫째가 나중")
+
+        mockMvc
+            .get(result(interviewee)) { bearer(intervieweeToken) }
+            .andExpect {
+                jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
+                jsonPath("$.interviewers[0].comment") { value("첫째가 나중") }
+                jsonPath("$.interviewers[1].nickname") { value("둘째 면접관") }
+                jsonPath("$.interviewers[1].comment") { value("둘째가 먼저") }
+            }
+    }
+
+    @Test
+    fun `노쇼한 면접관은 기다리지 않고 나머지가 다 내면 바로 열린다`() {
+        endRoomToday()
+        jdbc.update("UPDATE reservation SET status = 'NO_SHOW' WHERE id = ?", interviewer2)
+        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "혼자 평가")
+
+        mockMvc
+            .get(result(interviewee)) { bearer(intervieweeToken) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.interviewers.length()") { value(1) }
+                jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
             }
     }
 
@@ -239,6 +287,14 @@ class ResultApiTest {
         jdbc.update("UPDATE reservation SET status = 'CANCELED', cancel_reason = 'ROOM_CANCELED' WHERE id = ?", interviewee)
 
         mockMvc.get(result(interviewee)) { bearer(intervieweeToken) }.andExpect { status { isNotFound() } }
+    }
+
+    private fun endRoomToday() {
+        jdbc.update(
+            "UPDATE interview_room SET starts_at = ? WHERE id = ?",
+            Timestamp.from(EvaluationTestTimes.startOfRoomEndedToday()),
+            room,
+        )
     }
 
     private fun evaluate(

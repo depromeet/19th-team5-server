@@ -12,7 +12,30 @@ interface EvaluationTarget {
     val submitted: Boolean
 }
 
+/** 결과 봉투가 읽는 방의 면접관 한 명. [withdrawn]이면 닉네임과 아바타는 이미 지워져 있다 (ACC-13) */
+interface RoomInterviewer {
+    val reservationId: Long
+    val nickname: String?
+    val avatarId: Int?
+    val status: String
+    val withdrawn: Boolean
+}
+
 interface EvaluationRepository : JpaRepository<Evaluation, Long> {
+    /** 이 방의 면접관 예약 전부를 예약 ID 순으로. 결과 봉투의 면접관 번호와 공개 조건이 이 순서와 목록을 쓴다 */
+    @Query(
+        value =
+            """
+            SELECT r.id AS reservationId, m.nickname AS nickname, m.avatar_id AS avatarId, r.status AS status,
+                   (m.status = 'WITHDRAWN') AS withdrawn
+            FROM reservation r JOIN member m ON m.id = r.member_id
+            WHERE r.room_id = :roomId AND r.role = 'INTERVIEWER'
+            ORDER BY r.id
+            """,
+        nativeQuery = true,
+    )
+    fun findRoomInterviewers(roomId: Long): List<RoomInterviewer>
+
     fun existsByInterviewerReservationIdAndIntervieweeReservationId(
         interviewerReservationId: Long,
         intervieweeReservationId: Long,

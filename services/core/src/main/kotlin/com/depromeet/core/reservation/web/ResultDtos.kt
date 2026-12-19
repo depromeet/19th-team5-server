@@ -11,7 +11,7 @@ data class ResultRoomResponse(
     val startsAt: Instant,
 )
 
-@Schema(description = "받은 키워드와 횟수. 한 번이라도 받은 키워드만 담는다")
+@Schema(description = "면접관이 고른 키워드 하나")
 data class ResultKeywordResponse(
     @field:Schema(example = "SPECIFIC_EXAMPLE")
     val code: String,
@@ -19,16 +19,18 @@ data class ResultKeywordResponse(
     val label: String,
     @field:Schema(description = "GOOD(좋았던 점) 또는 IMPROVEMENT(개선점)", example = "GOOD")
     val type: String,
-    @field:Schema(description = "이 키워드를 고른 면접관 수", example = "2")
-    val count: Int,
 )
 
-@Schema(description = "면접관이 남긴 한 줄 평. 면접관은 번호로만 구분한다")
-data class ResultCommentResponse(
-    @field:Schema(example = "면접관 1")
-    val interviewerLabel: String,
-    @field:Schema(example = "사례를 구체적으로 설명했어요.")
-    val text: String,
+@Schema(description = "면접관 한 명이 낸 평가. 면접관은 닉네임·아바타로 보이고 회원 ID와 예약 ID는 없다")
+data class ResultInterviewerResponse(
+    @field:Schema(description = "탈퇴한 면접관이면 null", example = "단단한 곰")
+    val nickname: String?,
+    @field:Schema(description = "탈퇴한 면접관이면 null", example = "1")
+    val avatarId: Int?,
+    @field:Schema(description = "이 면접관이 고른 키워드. 좋았던 점 먼저, 목록 순서")
+    val keywords: List<ResultKeywordResponse>,
+    @field:Schema(description = "한 줄 평. 쓰지 않았으면 null", example = "사례를 구체적으로 설명했어요.")
+    val comment: String?,
 )
 
 @Schema(description = "면접에서 다룬 질문 기록")
@@ -38,11 +40,10 @@ data class ResultQuestionResponse(
     val answerGuide: String?,
 )
 
-@Schema(description = "결과 봉투. 평가가 하나도 없으면 keywords와 comments가 빈 배열이다")
+@Schema(description = "결과 봉투. 평가표를 낸 면접관만 interviewers에 담는다. 평가가 하나도 없으면 빈 배열이다")
 data class ResultResponse(
     val room: ResultRoomResponse,
-    val keywords: List<ResultKeywordResponse>,
-    val comments: List<ResultCommentResponse>,
+    val interviewers: List<ResultInterviewerResponse>,
     @field:Schema(description = "질문 기록. 준비 질문 API가 생기기 전까지 항상 빈 배열이다(개발 임시값)")
     val questions: List<ResultQuestionResponse>,
     @field:Schema(description = "내가 면접자로 참여한 횟수", example = "3")
@@ -56,11 +57,15 @@ data class ResultResponse(
         fun from(result: FeedbackResult): ResultResponse =
             ResultResponse(
                 room = ResultRoomResponse(result.room.title, result.room.startsAt),
-                keywords =
-                    result.keywords.map {
-                        ResultKeywordResponse(it.keyword.name, it.keyword.label, it.keyword.group.name, it.count)
+                interviewers =
+                    result.interviewers.map { interviewer ->
+                        ResultInterviewerResponse(
+                            nickname = interviewer.nickname,
+                            avatarId = interviewer.avatarId,
+                            keywords = interviewer.keywords.map { ResultKeywordResponse(it.name, it.label, it.group.name) },
+                            comment = interviewer.comment,
+                        )
                     },
-                comments = result.comments.map { ResultCommentResponse(it.interviewerLabel, it.text) },
                 questions = emptyList(),
                 intervieweeCount = result.participation.interviewee,
                 interviewerCount = result.participation.interviewer,

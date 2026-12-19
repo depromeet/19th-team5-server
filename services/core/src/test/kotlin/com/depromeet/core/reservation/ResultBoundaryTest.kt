@@ -28,7 +28,7 @@ import java.time.ZoneOffset
 
 /**
  * 시각을 고정해 결과 공개 경계를 정확히 본다. 설계: docs/design/evaluation.md 「결과 봉투」.
- * 평가표가 하나라도 제출됐으면 바로 열리고(정책 EVL-03), 하나도 없으면 평가 마감 정각까지 닫혀 있다가 마감을 1마이크로초 넘긴 순간부터 열린다.
+ * 유효한 면접관 전원이 평가표를 냈으면 바로 열리고(정책 EVL-03), 아니면 면접 당일 24시(다음 날 00:00 KST) 정각부터 열린다.
  */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
@@ -46,6 +46,8 @@ class ResultBoundaryTest {
     private var intervieweeId = 0L
     private var reservation = 0L
     private var room = 0L
+    private var interviewer1 = 0L
+    private var interviewer2 = 0L
 
     @BeforeEach
     fun setUp() {
@@ -56,41 +58,78 @@ class ResultBoundaryTest {
         intervieweeId = insertMember("me@example.com")
         room = insertRoom(START)
         reservation = insertReservation(room, intervieweeId, "INTERVIEWEE")
+        interviewer1 = insertReservation(room, insertMember("i1@example.com"), "INTERVIEWER")
+        interviewer2 = insertReservation(room, insertMember("i2@example.com"), "INTERVIEWER")
     }
 
     @Test
-    fun `평가표가 제출되면 마감 전이어도 바로 열린다`() {
-        val interviewer = insertReservation(room, insertMember("i@example.com"), "INTERVIEWER")
-        jdbc.update(
-            "INSERT INTO evaluation (interviewer_reservation_id, interviewee_reservation_id, created_at) VALUES (?, ?, now())",
-            interviewer,
-            reservation,
-        )
+    fun `면접관 전원이 평가표를 내면 마감 전이어도 바로 열린다`() {
+        submit(interviewer1)
+        submit(interviewer2)
 
         assertThatCode { resultAt(ENDS) }.doesNotThrowAnyException()
         assertThatCode { resultAt(DEADLINE) }.doesNotThrowAnyException()
     }
 
     @Test
-    fun `평가표가 없으면 마감 정각에는 아직 닫혀 있다`() {
-        assertThatThrownBy { resultAt(DEADLINE) }
-            .isInstanceOfSatisfying(BusinessException::class.java) { assertThat(it.errorCode).isEqualTo(ErrorCode.RESULT_NOT_READY) }
-    }
+    fun `일부만 냈으면 마감 정각과 마감 직후에도 닫혀 있고 24시 정각부터 열린다`() {
+        submit(interviewer1)
 
-    @Test
-    fun `평가표가 없어도 마감을 1마이크로초 넘긴 순간부터 열린다`() {
-        assertThatCode { resultAt(DEADLINE.plus(MICRO)) }.doesNotThrowAnyException()
-    }
-
-    @Test
-    fun `평가표가 없으면 면접이 끝나는 순간과 마감 직전에도 닫혀 있다`() {
         assertThatThrownBy { resultAt(ENDS) }.isInstanceOf(BusinessException::class.java)
-        assertThatThrownBy { resultAt(DEADLINE.minus(MICRO)) }.isInstanceOf(BusinessException::class.java)
+        assertThatThrownBy { resultAt(DEADLINE) }.isInstanceOf(BusinessException::class.java)
+        assertThatThrownBy { resultAt(DEADLINE.plus(MICRO)) }.isInstanceOf(BusinessException::class.java)
+        assertThatThrownBy { resultAt(MIDNIGHT.minus(MICRO)) }
+            .isInstanceOfSatisfying(BusinessException::class.java) { assertThat(it.errorCode).isEqualTo(ErrorCode.RESULT_NOT_READY) }
+        assertThatCode { resultAt(MIDNIGHT) }.doesNotThrowAnyException()
     }
 
     @Test
-    fun `마감이 지나면 며칠이 지나도 볼 수 있다`() {
-        assertThatCode { resultAt(DEADLINE.plus(Duration.ofDays(30))) }.doesNotThrowAnyException()
+    fun `평가표가 하나도 없어도 24시 정각부터 열린다`() {
+        assertThatThrownBy { resultAt(MIDNIGHT.minus(MICRO)) }.isInstanceOf(BusinessException::class.java)
+        assertThatCode { resultAt(MIDNIGHT) }.doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `취소하거나 노쇼한 면접관은 기다리지 않는다`() {
+        jdbc.update("UPDATE reservation SET status = 'CANCELED', cancel_reason = 'MEMBER' WHERE id = ?", interviewer2)
+        submit(interviewer1)
+
+        assertThatCode { resultAt(ENDS) }.doesNotThrowAnyException()
+
+        jdbc.update("UPDATE reservation SET status = 'RESERVED', cancel_reason = NULL WHERE id = ?", interviewer2)
+        jdbc.update("UPDATE reservation SET status = 'NO_SHOW' WHERE id = ?", interviewer2)
+
+        assertThatCode { resultAt(ENDS) }.doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `자정을 걸쳐 마감이 늦춰진 방은 마감 정각에는 아직 닫혀 있고 그 뒤부터 열린다`() {
+        // 시작 23:09:59.500 KST → 종료 23:59:59.500. 마감은 종료의 다음 정각 초인 00:00:00이고 공개 시각과 같다
+        val lateStart = Instant.parse("2026-12-10T14:09:59.500Z")
+        val lateRoom = insertRoom(lateStart)
+        val lateReservation = insertReservation(lateRoom, intervieweeId, "INTERVIEWEE")
+        insertReservation(lateRoom, insertMember("late@example.com"), "INTERVIEWER")
+        val midnight = Instant.parse("2026-12-10T15:00:00Z")
+
+        assertThatThrownBy {
+            serviceAt(
+                midnight,
+            ).result(intervieweeId, MEMBER, lateReservation)
+        }.isInstanceOf(BusinessException::class.java)
+        assertThatCode { serviceAt(midnight.plus(MICRO)).result(intervieweeId, MEMBER, lateReservation) }.doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `공개 시각이 지나면 며칠이 지나도 볼 수 있다`() {
+        assertThatCode { resultAt(MIDNIGHT.plus(Duration.ofDays(30))) }.doesNotThrowAnyException()
+    }
+
+    private fun submit(interviewer: Long) {
+        jdbc.update(
+            "INSERT INTO evaluation (interviewer_reservation_id, interviewee_reservation_id, created_at) VALUES (?, ?, now())",
+            interviewer,
+            reservation,
+        )
     }
 
     private fun resultAt(now: Instant) = serviceAt(now).result(intervieweeId, MEMBER, reservation)
@@ -147,6 +186,9 @@ class ResultBoundaryTest {
 
         // 면접 당일 23:59:59 KST (START는 20:00 KST)
         val DEADLINE: Instant = Instant.parse("2026-12-10T14:59:59Z")
+
+        // 면접 당일 24시 = 다음 날 00:00 KST
+        val MIDNIGHT: Instant = Instant.parse("2026-12-10T15:00:00Z")
         val MICRO: Duration = Duration.ofNanos(1000)
     }
 }

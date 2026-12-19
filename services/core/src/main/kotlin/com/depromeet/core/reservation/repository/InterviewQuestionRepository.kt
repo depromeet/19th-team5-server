@@ -6,12 +6,11 @@ import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import java.time.Instant
 
-/** 내 질문 보관함의 질문 한 줄. [intervieweeOrder]는 이 방 면접자(취소·탈퇴 제외)를 예약 ID 순으로 센 1부터의 순번이다 */
+/** 내 질문 보관함의 질문 한 줄 */
 interface ArchivedQuestion {
     val roomId: Long
     val startsAt: Instant
     val intervieweeReservationId: Long
-    val intervieweeOrder: Long
     val question: String
     val intent: String
     val answerGuide: String?
@@ -36,16 +35,13 @@ interface InterviewQuestionRepository : JpaRepository<InterviewQuestion, Long> {
     ): Int
 
     /**
-     * 내가 면접관으로 쓴 질문 전체. 방 시작이 [since] 이후인 것만, 최근 방부터, 같은 방에서는 면접자 순서와 화면 순서대로.
+     * 내가 면접관으로 쓴 질문 전체. 방 시작이 [since] 이후인 것만, 최근 방부터, 같은 방에서는 면접자 예약 순서, 그 안에서는 화면 순서대로.
      * 취소된 방·취소한 예약·취소하거나 탈퇴한 면접자의 질문은 뺀다. 질문 쓰기 API가 그 대상을 404로 막는 것과 같은 기준이다.
      */
     @Query(
         value =
             """
             SELECT r.room_id AS roomId, ir.starts_at AS startsAt, q.interviewee_reservation_id AS intervieweeReservationId,
-                   (SELECT count(*) FROM reservation t2 JOIN member m2 ON m2.id = t2.member_id
-                    WHERE t2.room_id = r.room_id AND t2.role = 'INTERVIEWEE' AND t2.status <> 'CANCELED'
-                      AND m2.status <> 'WITHDRAWN' AND t2.id <= t.id) AS intervieweeOrder,
                    q.question AS question, q.intent AS intent, q.answer_guide AS answerGuide
             FROM interview_question q
             JOIN reservation r ON r.id = q.interviewer_reservation_id
