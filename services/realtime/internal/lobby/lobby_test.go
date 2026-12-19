@@ -297,7 +297,7 @@ func TestServeHTTPAutoJoinAndErrors(t *testing.T) {
 }
 
 func TestHubChannelAssignmentSortingAndRemoval(t *testing.T) {
-	h := newHub(nil, time.Second)
+	h := newHub(nil, nil, time.Second, nil)
 	defer h.shutdown()
 	ctx := t.Context()
 
@@ -392,7 +392,7 @@ func TestHubDuplicateJoinInPlaceAndImmediateLeave(t *testing.T) {
 	h := newHub(func(send func(ctx context.Context, participantID string, msg []byte)) SpaceRoom {
 		createdSpace = &fakeSpaceRoom{send: send}
 		return createdSpace
-	}, time.Second)
+	}, nil, time.Second, nil)
 	defer h.shutdown()
 	ctx := t.Context()
 
@@ -464,7 +464,7 @@ func TestHubDuplicateJoinInPlaceAndImmediateLeave(t *testing.T) {
 
 func TestHubPresenceDebounce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h := newHub(nil, time.Second)
+		h := newHub(nil, nil, time.Second, nil)
 		defer h.shutdown()
 		ctx := t.Context()
 
@@ -529,7 +529,7 @@ func TestHubEnvelopeErrorsAndSpaceRouting(t *testing.T) {
 	h := newHub(func(send func(ctx context.Context, participantID string, msg []byte)) SpaceRoom {
 		createdSpace = &fakeSpaceRoom{send: send}
 		return createdSpace
-	}, time.Second)
+	}, nil, time.Second, nil)
 	defer h.shutdown()
 	ctx := t.Context()
 

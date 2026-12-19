@@ -66,7 +66,36 @@ sequenceDiagram
 - **중복 접속 (`4009 REPLACED`)**: 같은 계정이 `/ws/lobby`에 새로 접속하면 기존 연결을 `4009 REPLACED`로 닫고, 기존 채널 안에서 같은 `participantId`와 입장 순번을 유지한 채 최신 `GetMember` 프로필과 새 연결로 제자리 교체한다. 새 연결에는 `lobby.joined`·`lobby.participants`·`space.state`·`lobby.presence`를 보내고, 같은 채널에는 갱신된 `lobby.participants`를 1회 브로드캐스트한다. 교체된 이전 연결의 뒤늦은 종료 이벤트는 무시한다.
 - **즉시 퇴장**: 면접방과 달리 5분 재접속 유예를 두지 않는다. `lobby.leave`를 받으면 즉시 채널·공간 동기화에서 제거하고 남은 참가자에게 `lobby.participants`를 브로드캐스트한 뒤 `1000`으로 연결을 닫는다. 네트워크 끊김 시에도 즉시 퇴장 처리한다.
 - **접속자 수 (`lobby.presence`)**: 입장한 본인에게는 즉시 현재 `onlineCount`를 단건 전송한다. 전체 인원 수가 변하면 1초 디바운스 타이머로 묶어 마지막 브로드캐스트 값과 다를 때 전체 로비에 브로드캐스트한다.
-- **서버 종료 (`Shutdown`)**: 진행 중인 `GetMember` 호출을 즉시 취소하고 모든 활성 연결에 `1001 Going Away`를 보낸 뒤 종료를 기다리며 `presence` 타이머를 정지한다.
+- **서버 종료 (`Shutdown`)**: 진행 중인 `GetMember`·`CreateChatMessage` 호출을 즉시 취소하고 모든 활성 연결에 `1001 Going Away`를 보낸 뒤 종료를 기다리며 `presence` 타이머를 정지한다.
+
+### 전체 통합 월드 채팅 (`LOB-04` ~ `LOB-07`, `COM-02`, `MEM-13`)
+
+```mermaid
+sequenceDiagram
+    participant C as 브라우저 (발신자)
+    participant R as realtime (/ws/lobby)
+    participant S as core (LobbyService)
+    participant A as 전체 로비 접속자
+
+    C->>R: chat.send { text, replyTargetMessageId? }
+    Note over R: 빠른 검증(공백만·제어 문자·2,000 코드 포인트·ID 형식) → 초당 1회 제한
+    R->>S: CreateChatMessage (request_id UUID)
+    alt 입력 오류 / 금칙어 / 답장 원본 없음 / 일시 장애
+        S-->>R: INVALID_ARGUMENT / ErrorInfo / NOT_FOUND / UNAVAILABLE
+        R-->>C: chat.error (단건)
+    else 접속 중 탈퇴
+        S-->>R: PERMISSION_DENIED
+        R-->>C: 즉시 퇴장 + WebSocket Close 4003 FORBIDDEN
+    else 성공
+        S-->>R: ChatMessage (message_id, sender_nickname, text, create_time, reply_target?)
+        R-->>A: chat.message (전체 로비 브로드캐스트)
+    end
+```
+
+- **검증 책임 분담 ([ADR-0059](../adr/0059-lobby-world-chat-validation-and-broadcast.md))**:
+  - realtime은 gRPC 호출 전 빠른 차단만 수행한다 — 빈 문자열(`missing-field`), 공백만·제어 문자(`unicode.IsControl`, `\n`·`\r`·`\t` 포함)·2,000 코드 포인트 초과(core `VisibleText` 상한 `200 × 10`과 일치), 선택 필드 `replyTargetMessageId` 양의 정수 1~19자리 형식(`^[1-9][0-9]{0,18}$`), 참가자당 1초당 1회 토큰 버킷 제한(중복 접속 `4009` 제자리 교체 시에도 기존 제한기 인계).
+  - core(`LobbyService.CreateChatMessage`)는 확장 자소 클러스터 1~200자(`COM-02`, `VisibleText`), 공용 금칙어 사전 차단, 답장 원본 조회, DB 저장을 단일 지점에서 수행한다.
+- **비동기 호출과 전체 브로드캐스트**: `CreateChatMessage`는 read loop를 막지 않도록 고루틴에서 연결 취소를 끊은 5초 타임아웃 컨텍스트로 호출한다. 저장에 성공하면 발신자가 그사이 퇴장·교체되었더라도 현재 접속 중인 전체 로비에 `chat.message`를 브로드캐스트한다. 실패(`chat.error` 또는 `4003` 탈퇴 종료)는 발신 세션이 아직 활성일 때만 적용한다.
 
 ### 공간 동기화와의 경계
 
@@ -90,6 +119,9 @@ sequenceDiagram
 | `lobby.participants` | 서버 → 클라이언트 | `participants` | 같은 채널 참가자 전체 목록(입장 순 정렬, 입·퇴장·교체 시 브로드캐스트) |
 | `lobby.presence` | 서버 → 클라이언트 | `onlineCount` | 전체 로비 접속 로그인 회원 수(`LOB-04`) |
 | `lobby.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 봉투 오류 및 처리하지 못한 `lobby.*` 메시지 |
+| `chat.send` | 클라이언트 → 서버 | `text`, `replyTargetMessageId`? | 전체 통합 월드 채팅 전송 (`LOB-04` ~ `LOB-07`) |
+| `chat.message` | 서버 → 클라이언트 | `messageId`, `senderNickname`, `text`, `createTime`, `replyTarget`? | 전체 로비 브로드캐스트 (`createTime`은 RFC 3339 UTC 밀리초 3자리 고정) |
+| `chat.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 월드 채팅 입력·빈도·금칙어·답장·장애 단건 오류 |
 
 `participants` 항목 필드(`MEM-07`):
 
@@ -112,6 +144,19 @@ sequenceDiagram
 | `type` 필드 타입 오류 | `wrong-field-type` | `/type` |
 | 알 수 없는 메시지 타입 | `unknown-type` | `/type` |
 
+`chat.error` (AIP-193, `field`는 `INVALID_MESSAGE`일 때만 포함):
+
+| `reason` | `cause` | `field` | 언제 |
+| --- | --- | --- | --- |
+| `INVALID_MESSAGE` | `unknown-type` | `/type` | 처리하지 않는 `chat.*` 타입 |
+| `INVALID_MESSAGE` | `wrong-field-type` | `/payload`, `/payload/...` | 필드 타입 오류 |
+| `INVALID_MESSAGE` | `missing-field` | `/payload/text` | `text` 누락 또는 빈 문자열 |
+| `INVALID_MESSAGE` | `invalid-field-value` | `/payload/text`, `/payload/replyTargetMessageId` | 공백만·제어 문자·글자 수 초과·잘못된 답장 대상 ID |
+| `RESOURCE_EXHAUSTED` | `rate-limited` | (없음) | 1초당 1회 전송 빈도 초과 |
+| `PROFANITY_DETECTED` | `profanity` | (없음) | 공용 금칙어 사전 비속어 포함 |
+| `FAILED_PRECONDITION` | `reply-target-not-found` | (없음) | 답장 원본 미존재 또는 30일 보관 만료 |
+| `UNAVAILABLE` | `core-unavailable` | (없음) | core `CreateChatMessage` 일시 장애·타임아웃·응답 계약 위반 |
+
 ### WebSocket Close Code
 
 | 코드 | 언제 | 재연결 |
@@ -120,13 +165,13 @@ sequenceDiagram
 | `1001` | 서버 종료 | 허용 |
 | `1009` | 메시지 32,768B 초과 | 안 함 |
 | `1013` | core `GetMember` 일시 장애·계약 위반 | 허용 |
-| `4003` | 온보딩 전·탈퇴·미존재·잘못된 회원 ID | 차단 |
+| `4003` | 온보딩 전·탈퇴·미존재·잘못된 회원 ID (입장 또는 채팅 전송 중 탈퇴) | 차단 |
 | `4009` | 같은 계정 중복 접속으로 기존 연결 교체 (`REPLACED`) | 차단 |
 
 ### gRPC (`proto/depromeet/lobby/v1/lobby.proto`)
 
 - `LobbyService.GetMember`: `members/{member}`로 회원 공개 프로필 조회. 상세 계약과 응답 유효성 규칙은 [core gRPC 설계](core-grpc.md)를 따른다.
-- `LobbyService.CreateChatMessage`: 월드 채팅 검증·저장·답장 원본 조회(월드 채팅 실시간 처리 및 core 구현은 후속 PR).
+- `LobbyService.CreateChatMessage`: 월드 채팅 검증·저장·답장 원본 조회. realtime은 금칙어 차단을 `INVALID_ARGUMENT` + `google.rpc.ErrorInfo(reason = "PROFANITY_DETECTED", domain = "depromeet.lobby.v1")`로 구분하고 응답 유효성을 검증한다(core 서버 구현은 후속 PR).
 
 ## 관련 결정
 
@@ -134,3 +179,4 @@ sequenceDiagram
 - [ADR-0018: 음성 시그널링은 서버만 offer를 만들고 W3C 이름과 AIP-193 에러 형식을 쓴다](../adr/0018-voice-signaling.md)
 - [ADR-0030: 면접방 예약 조회에 gRPC를 쓰고 core 응답을 계약으로 검증한다](../adr/0030-room-get-interview-over-grpc.md)
 - [ADR-0058: 로비는 전용 /ws/lobby 엔드포인트에서 업그레이드 직후 자동 입장하고 10명 채널에 빈자리 최소 우선으로 배정한다](../adr/0058-lobby-endpoint-and-channel-sync.md)
+- [ADR-0059: 월드 채팅은 realtime에서 빠른 차단과 초당 1회 제한만 맡고 core 저장 뒤 전체 로비에 브로드캐스트한다](../adr/0059-lobby-world-chat-validation-and-broadcast.md)

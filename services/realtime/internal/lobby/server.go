@@ -31,6 +31,9 @@ type Options struct {
 	// NewSpaceRoom creates a space room for each lobby channel. If nil,
 	// space.* messages are rejected as unknown-type.
 	NewSpaceRoom SpaceRoomFactory
+	// ChatStore validates and persists world chat messages. If nil, chat.*
+	// messages are rejected as unknown-type.
+	ChatStore ChatStore
 	// PingInterval is how often the server sends WebSocket pings. Defaults to 10s.
 	PingInterval time.Duration
 	// PresenceInterval is the debounce interval for broadcasting
@@ -68,7 +71,7 @@ func NewServer(verifier TicketVerifier, store MemberStore, opts Options) *Server
 	if presenceInterval <= 0 {
 		presenceInterval = defaultPresenceInterval
 	}
-	h := newHub(opts.NewSpaceRoom, presenceInterval)
+	h := newHub(opts.NewSpaceRoom, opts.ChatStore, presenceInterval, logger)
 	return &Server{
 		verifier:       verifier,
 		store:          store,
@@ -251,6 +254,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	for _, cancel := range cancels {
 		cancel()
 	}
+	s.hub.cancelChats()
 	// Send 1001 Going Away before cancelling connCtx so the close frame can be
 	// written on the socket.
 	for _, wc := range conns {

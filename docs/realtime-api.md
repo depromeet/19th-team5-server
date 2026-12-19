@@ -443,7 +443,6 @@ Wi-Fi ↔ LTE 전환 등으로 미디어 경로를 잃었을 때는 기존 트�
 - `voice.probe`: 면접 전 네트워크·마이크 점검용 연결 요청
 - `voice.offer`의 `iceServers`: TURN over TLS 도입 시 임시 자격 증명 전달
 - `voice.error`(`NETWORK_BLOCKED`): UDP·TCP가 모두 막힌 네트워크 감지 알림
-- `chat.send` / `chat.message` / `chat.error`: 로비 전체 통합 월드 채팅
 
 ## 6. 3D 로비 (`/ws/lobby`)
 
@@ -457,7 +456,7 @@ Wi-Fi ↔ LTE 전환 등으로 미디어 경로를 잃었을 때는 기존 트�
 - 같은 계정이 중복 접속하면 기존 연결을 `4009 REPLACED`로 닫고 기존 채널 안에서 같은 `participantId`로 제자리 교체합니다. `4009`를 받은 기존 탭은 재연결하지 마세요.
 - 면접방과 달리 5분 재접속 유예가 없습니다. `lobby.leave`를 보내거나 연결이 끊기면 즉시 채널에서 퇴장 처리됩니다.
 - 아바타 이동·자세 동기화는 면접방과 동일한 `space.move`, `space.moved`, `space.state`, `space.error` 메시지를 사용합니다(같은 채널 접속자끼리만 전달).
-- Close Code: `1000`(`lobby.leave`), `1001`(서버 종료, 재연결 허용), `1009`(32,768B 초과), `1013`(core 일시 장애, 재연결 허용), `4003`(온보딩 전·탈퇴·미존재, 재연결 차단), `4009`(중복 접속 교체, 재연결 차단).
+- Close Code: `1000`(`lobby.leave`), `1001`(서버 종료, 재연결 허용), `1009`(32,768B 초과), `1013`(core 일시 장애, 재연결 허용), `4003`(온보딩 전·탈퇴·미존재 또는 채팅 전송 중 탈퇴, 재연결 차단), `4009`(중복 접속 교체, 재연결 차단).
 
 | 타입 | 방향 | payload | 용도 |
 | --- | --- | --- | --- |
@@ -466,3 +465,41 @@ Wi-Fi ↔ LTE 전환 등으로 미디어 경로를 잃었을 때는 기존 트�
 | `lobby.participants` | 서버 → 클라이언트 | `participants` | 같은 채널 참가자 전체(`participantId`, `nickname`, `avatar`, 선택 `careerLevel`, `intervieweeCount`, `interviewerCount`) |
 | `lobby.presence` | 서버 → 클라이언트 | `onlineCount` | 전체 로비 접속 로그인 회원 수(입장 즉시 단건 전송, 변동 시 1초 디바운스 전체 브로드캐스트) |
 | `lobby.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 봉투 파싱 오류 및 알 수 없는 메시지 (`INVALID_MESSAGE`) |
+| `chat.send` | 클라이언트 → 서버 | `text`, `replyTargetMessageId`? | 전체 통합 월드 채팅 전송(1~200자, 한 줄, 1초당 1회 제한) |
+| `chat.message` | 서버 → 클라이언트 | `messageId`, `senderNickname`, `text`, `createTime`, `replyTarget`? | 전체 로비 접속자에게 브로드캐스트(`createTime`은 UTC 밀리초 3자리 RFC 3339) |
+| `chat.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 채팅 입력·빈도·금칙어·답장·장애 단건 에러 |
+
+### 월드 채팅 (`chat.*`)
+
+월드 채팅은 10명 채널과 무관하게 로비에 접속 중인 모든 로그인 회원이 공유합니다(최근 50건 초기 이력은 core REST API로 조회).
+
+```json
+// 클라이언트 → 서버 (일반 전송 / 답장 시 replyTargetMessageId 포함)
+{"type": "chat.send", "payload": {"text": "안녕하세요!", "replyTargetMessageId": "42"}}
+
+// 서버 → 전체 로비 (일반 메시지는 replyTarget 키 생략)
+{
+  "type": "chat.message",
+  "payload": {
+    "messageId": "43",
+    "senderNickname": "모잉",
+    "text": "안녕하세요!",
+    "createTime": "2026-12-20T12:34:56.789Z",
+    "replyTarget": {
+      "messageId": "42",
+      "senderNickname": "면접러",
+      "text": "반갑습니다"
+    }
+  }
+}
+```
+
+`chat.error` 코드:
+
+| `reason` | `metadata.cause` | `metadata.field` | 언제 |
+| --- | --- | --- | --- |
+| `INVALID_MESSAGE` | `unknown-type`, `wrong-field-type`, `missing-field`, `invalid-field-value` | `/type`, `/payload/text`, `/payload/replyTargetMessageId` 등 | 빈 값·공백만·개행 등 제어 문자·200자 초과·잘못된 `replyTargetMessageId` |
+| `RESOURCE_EXHAUSTED` | `rate-limited` | (없음) | 1초당 1회 전송 빈도 초과 |
+| `PROFANITY_DETECTED` | `profanity` | (없음) | 공용 금칙어 사전 비속어 포함 |
+| `FAILED_PRECONDITION` | `reply-target-not-found` | (없음) | 답장 원본이 없거나 30일 보관 만료로 삭제됨 |
+| `UNAVAILABLE` | `core-unavailable` | (없음) | core 저장 일시 장애·타임아웃 |

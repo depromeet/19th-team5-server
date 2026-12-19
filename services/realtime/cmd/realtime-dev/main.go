@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -87,6 +89,7 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 	lobbySrv := lobby.NewServer(devTicketVerifier{}, devMemberStore{}, lobby.Options{
 		Logger:         logger,
 		OriginPatterns: originPatterns,
+		ChatStore:      newDevChatStore(),
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) lobby.SpaceRoom {
 			return space.NewRoom(send)
 		},
@@ -187,6 +190,46 @@ func (devMemberStore) Member(_ context.Context, memberID string) (lobby.Member, 
 		IntervieweeCount: 1,
 		InterviewerCount: 2,
 	}, nil
+}
+
+type devChatStore struct {
+	mu       sync.Mutex
+	nextID   int
+	messages map[string]lobby.ChatMessage
+}
+
+func newDevChatStore() *devChatStore {
+	return &devChatStore{
+		messages: make(map[string]lobby.ChatMessage),
+	}
+}
+
+func (s *devChatStore) CreateChatMessage(_ context.Context, in lobby.ChatMessageInput) (lobby.ChatMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var replyTarget *lobby.ChatReply
+	if in.ReplyTargetMessageID != "" {
+		orig, ok := s.messages[in.ReplyTargetMessageID]
+		if !ok {
+			return lobby.ChatMessage{}, lobby.ErrReplyTargetNotFound
+		}
+		replyTarget = &lobby.ChatReply{
+			MessageID:      orig.MessageID,
+			SenderNickname: orig.SenderNickname,
+			Text:           orig.Text,
+		}
+	}
+	s.nextID++
+	msg := lobby.ChatMessage{
+		MessageID:      strconv.Itoa(s.nextID),
+		SenderNickname: "로비_" + in.MemberID,
+		Text:           in.Text,
+		CreateTime:     time.Now(),
+		ReplyTarget:    replyTarget,
+	}
+	s.messages[msg.MessageID] = msg
+	return msg, nil
 }
 
 // newInterviewRoom starts each room's interview with its reserved timetable

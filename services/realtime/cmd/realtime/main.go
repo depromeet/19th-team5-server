@@ -36,6 +36,7 @@ import (
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobbypb"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -182,6 +183,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	lobbySrv := lobby.NewServer(verifier, lobbyCore, lobby.Options{
 		Logger:         logger,
 		OriginPatterns: cfg.originPatterns,
+		ChatStore:      lobbyCore,
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) lobby.SpaceRoom {
 			return space.NewRoom(send)
 		},
@@ -598,4 +600,93 @@ func memberFromProto(memberID string, in *lobbypb.Member) (lobby.Member, error) 
 		IntervieweeCount: int(in.GetIntervieweeCount()),
 		InterviewerCount: int(in.GetInterviewerCount()),
 	}, nil
+}
+
+const (
+	lobbyErrorDomain     = "depromeet.lobby.v1"
+	profanityErrorReason = "PROFANITY_DETECTED"
+)
+
+// CreateChatMessage validates and persists a world chat message via core. It
+// maps INVALID_ARGUMENT with ErrorInfo(PROFANITY_DETECTED, depromeet.lobby.v1)
+// to [lobby.ErrProfanity], other INVALID_ARGUMENT errors to
+// [lobby.ErrInvalidChatText], NOT_FOUND to [lobby.ErrReplyTargetNotFound], and
+// PERMISSION_DENIED to [lobby.ErrForbidden] (RFC-0003).
+func (c lobbyClient) CreateChatMessage(ctx context.Context, in lobby.ChatMessageInput) (lobby.ChatMessage, error) {
+	resp, err := c.core.CreateChatMessage(ctx, &lobbypb.CreateChatMessageRequest{
+		ChatMessage: &lobbypb.ChatMessage{
+			MemberId:             in.MemberID,
+			Text:                 in.Text,
+			ReplyTargetMessageId: in.ReplyTargetMessageID,
+		},
+		RequestId: uuid.New().String(),
+	})
+	if err != nil {
+		switch status.Code(err) {
+		case codes.InvalidArgument:
+			if isProfanityError(err) {
+				return lobby.ChatMessage{}, fmt.Errorf("%w: %w", lobby.ErrProfanity, err)
+			}
+			return lobby.ChatMessage{}, fmt.Errorf("%w: %w", lobby.ErrInvalidChatText, err)
+		case codes.NotFound:
+			return lobby.ChatMessage{}, fmt.Errorf("%w: %w", lobby.ErrReplyTargetNotFound, err)
+		case codes.PermissionDenied:
+			return lobby.ChatMessage{}, fmt.Errorf("%w: %w", lobby.ErrForbidden, err)
+		}
+		return lobby.ChatMessage{}, err
+	}
+	return chatMessageFromProto(resp, in.ReplyTargetMessageID != "")
+}
+
+func isProfanityError(err error) bool {
+	for _, detail := range status.Convert(err).Details() {
+		if info, ok := detail.(*errdetails.ErrorInfo); ok {
+			if info.GetReason() == profanityErrorReason && info.GetDomain() == lobbyErrorDomain {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func chatMessageFromProto(in *lobbypb.ChatMessage, wantReply bool) (lobby.ChatMessage, error) {
+	switch {
+	case in.GetName() == "":
+		return lobby.ChatMessage{}, errors.New("chat message has empty name")
+	case in.GetMessageId() == "":
+		return lobby.ChatMessage{}, errors.New("chat message has empty message_id")
+	case in.GetSenderNickname() == "":
+		return lobby.ChatMessage{}, errors.New("chat message has empty sender_nickname")
+	case in.GetText() == "":
+		return lobby.ChatMessage{}, errors.New("chat message has empty text")
+	}
+	if err := in.GetCreateTime().CheckValid(); err != nil {
+		return lobby.ChatMessage{}, fmt.Errorf("invalid create_time: %w", err)
+	}
+	out := lobby.ChatMessage{
+		MessageID:      in.GetMessageId(),
+		SenderNickname: in.GetSenderNickname(),
+		Text:           in.GetText(),
+		CreateTime:     in.GetCreateTime().AsTime(),
+	}
+	rt := in.GetReplyTarget()
+	if wantReply && rt == nil {
+		return lobby.ChatMessage{}, errors.New("chat reply response missing reply_target")
+	}
+	if rt != nil {
+		switch {
+		case rt.GetMessageId() == "":
+			return lobby.ChatMessage{}, errors.New("reply_target has empty message_id")
+		case rt.GetSenderNickname() == "":
+			return lobby.ChatMessage{}, errors.New("reply_target has empty sender_nickname")
+		case rt.GetText() == "":
+			return lobby.ChatMessage{}, errors.New("reply_target has empty text")
+		}
+		out.ReplyTarget = &lobby.ChatReply{
+			MessageID:      rt.GetMessageId(),
+			SenderNickname: rt.GetSenderNickname(),
+			Text:           rt.GetText(),
+		}
+	}
+	return out, nil
 }
