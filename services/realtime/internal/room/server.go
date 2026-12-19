@@ -40,13 +40,17 @@ type Options struct {
 	// interview room before room.joined is sent. If nil, attendance recording
 	// is skipped.
 	AttendanceRecorder AttendanceRecorder
+	// DropoutReporter reports that a participant's grace period expired during
+	// SEATING or INTERVIEWING. If nil, dropout reporting is skipped.
+	DropoutReporter DropoutReporter
 	// DemoInterviewIDs are interview IDs exempt from waiting-room timeline
-	// blocking, no-show blocking, and attendance recording.
+	// blocking, no-show blocking, attendance recording, dropout reporting, and
+	// room lifetime retention.
 	DemoInterviewIDs []string
 	// PingInterval is how often the server sends WebSocket pings. Defaults to 10s.
 	PingInterval time.Duration
-	// GracePeriod is how long a disconnected participant stays in RECONNECTING
-	// before leaving. Defaults to 30s.
+	// GracePeriod is how long a disconnected or away participant has to rejoin
+	// before leaving or dropping out. Defaults to 5m.
 	GracePeriod time.Duration
 }
 
@@ -72,6 +76,7 @@ func NewServer(verifier TicketVerifier, store ReservationStore, opts Options) *S
 	}
 	h := newHub(store, logger)
 	h.attendanceRecorder = opts.AttendanceRecorder
+	h.dropoutReporter = opts.DropoutReporter
 	h.demoInterviewIDs = slices.Clone(opts.DemoInterviewIDs)
 	h.newVoiceRoom = opts.NewVoiceRoom
 	h.newSpaceRoom = opts.NewSpaceRoom

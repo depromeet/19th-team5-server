@@ -61,6 +61,7 @@ type wsVoiceClient struct {
 	pid          string
 	participants []wsParticipant
 	stage        string
+	cancelReason string
 	pc           *webrtc.PeerConnection
 	mic          *webrtc.TrackLocalStaticRTP
 	micOn        bool
@@ -201,13 +202,15 @@ func (c *wsVoiceClient) readLoop(ctx context.Context, ws *websocket.Conn, joined
 			c.handleOffer(ctx, env.Payload)
 		case "interview.state":
 			var p struct {
-				Stage string `json:"stage"`
+				Stage        string `json:"stage"`
+				CancelReason string `json:"cancelReason"`
 			}
 			if err := json.Unmarshal(env.Payload, &p); err != nil {
 				continue
 			}
 			c.mu.Lock()
 			c.stage = p.Stage
+			c.cancelReason = p.CancelReason
 			c.mu.Unlock()
 		}
 	}
@@ -855,5 +858,145 @@ func TestRoomNoShowCancelClosesVoice(t *testing.T) {
 	}
 	if err := c2.waitStage("CANCELED"); err != nil {
 		t.Fatalf("c2 waitStage(CANCELED): %v", err)
+	}
+}
+
+type integrationDropoutReporter struct {
+	mu      sync.Mutex
+	members []string
+}
+
+func (r *integrationDropoutReporter) ReportDropout(_ context.Context, _, memberID string, _ time.Time) error {
+	r.mu.Lock()
+	r.members = append(r.members, memberID)
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *integrationDropoutReporter) snapshot() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, len(r.members))
+	copy(out, r.members)
+	return out
+}
+
+func TestRoomDropoutRoleEmptyCancelsAndClosesVoice(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	var lc net.ListenConfig
+	udp, err := lc.ListenPacket(ctx, "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ListenPacket() failed: %v", err)
+	}
+	tcp, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		if closeErr := udp.Close(); closeErr != nil {
+			t.Errorf("udp.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
+	driver := pion.NewDriver(udp, tcp, pion.Options{})
+	t.Cleanup(func() {
+		t.Helper()
+		if err := driver.Close(); err != nil {
+			t.Errorf("Driver.Close() failed: %v", err)
+		}
+	})
+
+	rep := &integrationDropoutReporter{}
+	voiceSrv := signaling.NewServer(driver, slog.New(slog.DiscardHandler))
+	roomSrv := room.NewServer(
+		mapVerifier{"t1": "m1", "t2": "m2"},
+		staticStore{
+			{MemberID: "m1", Nickname: "I1", Role: room.RoleInterviewer, Avatar: "1"},
+			{MemberID: "m2", Nickname: "E1", Role: room.RoleInterviewee, Avatar: "1"},
+		},
+		room.Options{
+			Logger:          slog.New(slog.DiscardHandler),
+			GracePeriod:     150 * time.Millisecond,
+			DropoutReporter: rep,
+			NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
+				return voiceSrv.NewRoom(send)
+			},
+			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), _ string, _ room.Reservation) room.InterviewRoom {
+				return interview.NewRoom(send, interview.Options{
+					Schedule: interview.Schedule{
+						StartTime: time.Now(),
+						Duration:  30 * time.Minute,
+					},
+					ExpectedInterviewees: 1,
+					OnStageChange:        onStageChange,
+				})
+			},
+		},
+	)
+	ts := httptest.NewServer(roomSrv)
+	t.Cleanup(func() {
+		t.Helper()
+		// Best-effort server shutdown during test cleanup.
+		_ = roomSrv.Shutdown(context.WithoutCancel(ctx))
+		ts.Close()
+	})
+
+	c1 := newWSVoiceClient(t, ts.URL, "t1")
+	c2 := newWSVoiceClient(t, ts.URL, "t2")
+	t.Cleanup(func() {
+		t.Helper()
+		c1.close()
+		c2.close()
+	})
+
+	pid1, err := c1.connectAndJoinRoom(ctx, "interview-dropout")
+	if err != nil {
+		t.Fatalf("c1 join room failed: %v", err)
+	}
+	pid2, err := c2.connectAndJoinRoom(ctx, "interview-dropout")
+	if err != nil {
+		t.Fatalf("c2 join room failed: %v", err)
+	}
+	if err := c2.sendJSON(ctx, "interview.sit", nil); err != nil {
+		t.Fatalf("c2 sit failed: %v", err)
+	}
+	if err := c1.waitStage("INTERVIEWING"); err != nil {
+		t.Fatalf("c1 waitStage(INTERVIEWING): %v", err)
+	}
+
+	start := time.Now()
+	if err := c1.joinVoice(ctx); err != nil {
+		t.Fatalf("c1 join voice failed: %v", err)
+	}
+	if err := c2.joinVoice(ctx); err != nil {
+		t.Fatalf("c2 join voice failed: %v", err)
+	}
+	if err := c1.waitHearing(pid2, start); err != nil {
+		t.Fatalf("c1 waitHearing(%s): %v", pid2, err)
+	}
+	if err := c2.waitHearing(pid1, start); err != nil {
+		t.Fatalf("c2 waitHearing(%s): %v", pid1, err)
+	}
+
+	// Sole interviewee leaves; after 150ms grace expires, room cancels with ROLE_EMPTY and closes voice.
+	if err := c2.sendJSON(ctx, "room.leave", nil); err != nil {
+		t.Fatalf("c2 room.leave failed: %v", err)
+	}
+	if err := c1.waitStage("CANCELED"); err != nil {
+		t.Fatalf("c1 waitStage(CANCELED): %v", err)
+	}
+	c1.mu.Lock()
+	gotReason := c1.cancelReason
+	c1.mu.Unlock()
+	if gotReason != "ROLE_EMPTY" {
+		t.Errorf("c1 cancelReason = %q, want ROLE_EMPTY", gotReason)
+	}
+	if diff := cmp.Diff([]string{"m2"}, rep.snapshot()); diff != "" {
+		t.Errorf("ReportDropout members diff (-want +got):\n%s", diff)
+	}
+	time.Sleep(300 * time.Millisecond)
+	canceledAt := time.Now()
+	time.Sleep(200 * time.Millisecond)
+	if c1.heardSince(pid2, canceledAt) {
+		t.Error("after ROLE_EMPTY CANCELED, audio packets continued to arrive")
 	}
 }
