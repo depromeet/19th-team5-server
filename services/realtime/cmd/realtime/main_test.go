@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/testing/protocmp"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -65,7 +66,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 					sent = append(sent, msg)
 					mu.Unlock()
 				}
-				ir := interviewRoomFactory(demoIDs)(send, nil, tt.interviewID, room.Reservation{
+				ir := interviewRoomFactory(demoIDs, nil)(send, nil, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
 						{MemberID: "m2", Role: room.RoleInterviewee},
@@ -304,17 +305,24 @@ func waitListening(ctx context.Context, t *testing.T, addr string) {
 	}
 }
 
-var testStart = time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+var (
+	testStart = time.Date(2026, 12, 4, 10, 20, 0, 0, time.UTC)
+	testOpen  = time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+)
 
 type fakeInterviewServer struct {
 	interviewpb.UnimplementedInterviewServiceServer
 
-	resp *interviewpb.Interview
-	err  error
+	resp      *interviewpb.Interview
+	err       error
+	attendErr error
+	cancelErr error
 
-	mu       sync.Mutex
-	gotName  string
-	gotAuths []string
+	mu            sync.Mutex
+	gotName       string
+	gotAuths      []string
+	gotAttendReqs []*interviewpb.RecordAttendanceRequest
+	gotCancelReqs []*interviewpb.CancelInterviewRequest
 }
 
 func (s *fakeInterviewServer) GetInterview(ctx context.Context, req *interviewpb.GetInterviewRequest) (*interviewpb.Interview, error) {
@@ -326,10 +334,30 @@ func (s *fakeInterviewServer) GetInterview(ctx context.Context, req *interviewpb
 	return s.resp, s.err
 }
 
-// newTestStore serves srv on a loopback TCP port and returns a
-// reservationStore connected to it with dialCore, so the test goes through
-// the same transport as production.
-func newTestStore(ctx context.Context, t *testing.T, srv *fakeInterviewServer) reservationStore {
+func (s *fakeInterviewServer) RecordAttendance(_ context.Context, req *interviewpb.RecordAttendanceRequest) (*interviewpb.RecordAttendanceResponse, error) {
+	s.mu.Lock()
+	s.gotAttendReqs = append(s.gotAttendReqs, req)
+	s.mu.Unlock()
+	if s.attendErr != nil {
+		return nil, s.attendErr
+	}
+	return &interviewpb.RecordAttendanceResponse{}, nil
+}
+
+func (s *fakeInterviewServer) CancelInterview(_ context.Context, req *interviewpb.CancelInterviewRequest) (*interviewpb.CancelInterviewResponse, error) {
+	s.mu.Lock()
+	s.gotCancelReqs = append(s.gotCancelReqs, req)
+	s.mu.Unlock()
+	if s.cancelErr != nil {
+		return nil, s.cancelErr
+	}
+	return &interviewpb.CancelInterviewResponse{}, nil
+}
+
+// newTestStore serves srv on a loopback TCP port and returns a coreClient
+// connected to it with dialCore, so the test goes through the same transport
+// as production.
+func newTestStore(ctx context.Context, t *testing.T, srv *fakeInterviewServer) coreClient {
 	t.Helper()
 	var lc net.ListenConfig
 	lis, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
@@ -353,14 +381,15 @@ func newTestStore(ctx context.Context, t *testing.T, srv *fakeInterviewServer) r
 			t.Errorf("Close() error = %v", err)
 		}
 	})
-	return reservationStore{core: interviewpb.NewInterviewServiceClient(conn)}
+	return coreClient{core: interviewpb.NewInterviewServiceClient(conn)}
 }
 
 func validResponse() *interviewpb.Interview {
 	return &interviewpb.Interview{
-		Name:      "interviews/31",
-		StartTime: timestamppb.New(testStart),
-		Duration:  durationpb.New(30 * time.Minute),
+		Name:                "interviews/31",
+		WaitingRoomOpenTime: timestamppb.New(testOpen),
+		StartTime:           timestamppb.New(testStart),
+		Duration:            durationpb.New(30 * time.Minute),
 		Participants: []*interviewpb.Participant{
 			{MemberId: "m1", Nickname: "면접관", Role: interviewpb.Participant_INTERVIEWER, AvatarId: 1},
 			{MemberId: "m2", Nickname: "면접자", Role: interviewpb.Participant_INTERVIEWEE, AvatarId: 2},
@@ -382,8 +411,9 @@ func TestReservationStore(t *testing.T) {
 			{MemberID: "m2", Nickname: "면접자", Role: room.RoleInterviewee, Avatar: "2"},
 		},
 		Schedule: room.Schedule{
-			StartTime: testStart,
-			Duration:  30 * time.Minute,
+			WaitingRoomOpenTime: testOpen,
+			StartTime:           testStart,
+			Duration:            30 * time.Minute,
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -396,6 +426,18 @@ func TestReservationStore(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"Bearer secret"}, srv.gotAuths); diff != "" {
 		t.Errorf("authorization metadata mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestReservationFromProtoAllowsNilWaitingRoomOpenTime(t *testing.T) {
+	resp := validResponse()
+	resp.WaitingRoomOpenTime = nil
+	got, err := reservationFromProto(resp)
+	if err != nil {
+		t.Fatalf("reservationFromProto(nil waiting_room_open_time) error = %v", err)
+	}
+	if !got.Schedule.WaitingRoomOpenTime.IsZero() {
+		t.Errorf("WaitingRoomOpenTime = %v, want zero", got.Schedule.WaitingRoomOpenTime)
 	}
 }
 
@@ -455,6 +497,14 @@ func TestReservationStoreInvalidResponse(t *testing.T) {
 			name:   "non_positive_avatar_id",
 			modify: func(in *interviewpb.Interview) { in.Participants[0].AvatarId = 0 },
 		},
+		{
+			name:   "invalid_waiting_room_open_time",
+			modify: func(in *interviewpb.Interview) { in.WaitingRoomOpenTime = &timestamppb.Timestamp{Nanos: -1} },
+		},
+		{
+			name:   "waiting_room_open_time_after_start_time",
+			modify: func(in *interviewpb.Interview) { in.WaitingRoomOpenTime = timestamppb.New(testStart.Add(time.Minute)) },
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -485,4 +535,86 @@ func TestParsePublicIP(t *testing.T) {
 			t.Errorf("parsePublicIP(%q) succeeded, want error", input)
 		}
 	}
+}
+
+func TestCoreClientRecordAttendanceAndCancelInterview(t *testing.T) {
+	srv := &fakeInterviewServer{resp: validResponse()}
+	client := newTestStore(t.Context(), t, srv)
+
+	cancelAt := testOpen.Add(10 * time.Minute)
+	if err := client.RecordAttendance(t.Context(), "31", "m1", testOpen); err != nil {
+		t.Fatalf("RecordAttendance() error = %v", err)
+	}
+	if err := client.CancelInterview(t.Context(), "31", "INSUFFICIENT_PARTICIPANTS", cancelAt); err != nil {
+		t.Fatalf("CancelInterview(INSUFFICIENT_PARTICIPANTS) error = %v", err)
+	}
+
+	wantAttend := []*interviewpb.RecordAttendanceRequest{{
+		Name:       "interviews/31",
+		MemberId:   "m1",
+		AttendTime: timestamppb.New(testOpen),
+	}}
+	wantCancel := []*interviewpb.CancelInterviewRequest{{
+		Name:       "interviews/31",
+		Reason:     interviewpb.CancelInterviewRequest_INSUFFICIENT_PARTICIPANTS,
+		CancelTime: timestamppb.New(cancelAt),
+	}}
+	srv.mu.Lock()
+	if diff := cmp.Diff(wantAttend, srv.gotAttendReqs, protocmp.Transform()); diff != "" {
+		t.Errorf("RecordAttendance requests mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantCancel, srv.gotCancelReqs, protocmp.Transform()); diff != "" {
+		t.Errorf("CancelInterview requests mismatch (-want +got):\n%s", diff)
+	}
+	srv.mu.Unlock()
+
+	srvErr := &fakeInterviewServer{attendErr: status.Error(codes.FailedPrecondition, "canceled")}
+	clientErr := newTestStore(t.Context(), t, srvErr)
+	if err := clientErr.RecordAttendance(t.Context(), "31", "m1", testOpen); !errors.Is(err, room.ErrNotOpen) {
+		t.Errorf("RecordAttendance(FailedPrecondition) error = %v, want ErrNotOpen", err)
+	}
+}
+
+func TestInterviewRoomFactoryOnCancelAndAsyncTracker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var canceled []string
+		factory := interviewRoomFactory([]string{"7"}, func(_ context.Context, interviewID, reason string, _ time.Time) {
+			canceled = append(canceled, interviewID+":"+reason)
+		})
+		open := time.Now()
+		res := room.Reservation{
+			Members: []room.Member{{MemberID: "m1", Role: room.RoleInterviewer}},
+			Schedule: room.Schedule{
+				WaitingRoomOpenTime: open,
+				StartTime:           open.Add(20 * time.Minute),
+				Duration:            30 * time.Minute,
+			},
+		}
+		noop := func(context.Context, string, []byte) {}
+		irReal := factory(noop, nil, "31", res)
+		irDemo := factory(noop, nil, "7", res)
+		defer irReal.Close()
+		defer irDemo.Close()
+
+		ctx := context.WithoutCancel(t.Context())
+		irReal.Join(ctx, "p1", string(room.RoleInterviewer))
+		irDemo.Join(ctx, "p1", string(room.RoleInterviewer))
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+
+		if diff := cmp.Diff([]string{"31:INSUFFICIENT_PARTICIPANTS"}, canceled); diff != "" {
+			t.Errorf("onCancel calls diff (-want +got):\n%s", diff)
+		}
+
+		var (
+			tr   asyncTracker
+			runs int
+		)
+		tr.goRun(func() { runs++ })
+		tr.closeAndWait()
+		tr.goRun(func() { runs++ })
+		if runs != 1 {
+			t.Errorf("asyncTracker runs = %d, want 1", runs)
+		}
+	})
 }

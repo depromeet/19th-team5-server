@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -32,11 +33,14 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // coreTokenEnv names the environment variable with the shared gRPC token, so
 // that the token does not show up in the process list.
 const coreTokenEnv = "REALTIME_CORE_TOKEN"
+
+const coreCallTimeout = 5 * time.Second
 
 type config struct {
 	httpAddr       string
@@ -154,17 +158,29 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	}
 	driver := pion.NewDriver(udpConn, tcpListener, pion.Options{PublicIP: cfg.voicePublicIP})
 	voiceSrv := signaling.NewServer(driver, logger)
+	core := coreClient{core: interviewpb.NewInterviewServiceClient(coreConn)}
+	var cancelTracker asyncTracker
 
-	roomSrv := room.NewServer(verifier, reservationStore{core: interviewpb.NewInterviewServiceClient(coreConn)}, room.Options{
-		Logger:         logger,
-		OriginPatterns: cfg.originPatterns,
+	roomSrv := room.NewServer(verifier, core, room.Options{
+		Logger:             logger,
+		OriginPatterns:     cfg.originPatterns,
+		AttendanceRecorder: core,
+		DemoInterviewIDs:   cfg.demoInterviewIDs,
 		NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
 			return voiceSrv.NewRoom(send)
 		},
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
 			return space.NewRoom(send)
 		},
-		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewIDs),
+		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewIDs, func(callCtx context.Context, interviewID, reason string, cancelTime time.Time) {
+			cancelTracker.goRun(func() {
+				rpcCtx, cancel := context.WithTimeout(context.WithoutCancel(callCtx), coreCallTimeout)
+				defer cancel()
+				if err := core.CancelInterview(rpcCtx, interviewID, reason, cancelTime); err != nil {
+					logger.WarnContext(callCtx, "cancel interview RPC failed", "interviewId", interviewID, "reason", reason, "err", err)
+				}
+			})
+		}),
 	})
 
 	mux := http.NewServeMux()
@@ -200,6 +216,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	if err := roomSrv.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("room server shutdown failed", "err", err)
 	}
+	cancelTracker.closeAndWait()
 	if err := driver.Close(); err != nil {
 		logger.Warn("voice driver close failed", "err", err)
 	}
@@ -219,11 +236,40 @@ func parsePublicIP(s string) (netip.Addr, error) {
 	return addr, nil
 }
 
+// asyncTracker tracks asynchronous core RPC goroutines and prevents new ones
+// from starting once closeAndWait begins, avoiding WaitGroup.Add/Wait races.
+type asyncTracker struct {
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
+}
+
+func (t *asyncTracker) goRun(fn func()) {
+	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return
+	}
+	t.wg.Add(1)
+	t.mu.Unlock()
+	go func() {
+		defer t.wg.Done()
+		fn()
+	}()
+}
+
+func (t *asyncTracker) closeAndWait() {
+	t.mu.Lock()
+	t.closed = true
+	t.mu.Unlock()
+	t.wg.Wait()
+}
+
 // interviewRoomFactory returns a factory that starts each room's interview
 // with its reserved timetable and counts the reserved interviewees. Rooms
 // listed in demoInterviewIDs ignore their start time and wait for an
 // interviewer to start them.
-func interviewRoomFactory(demoInterviewIDs []string) room.InterviewRoomFactory {
+func interviewRoomFactory(demoInterviewIDs []string, onCancel func(ctx context.Context, interviewID, reason string, cancelTime time.Time)) room.InterviewRoomFactory {
 	return func(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), interviewID string, res room.Reservation) room.InterviewRoom {
 		var interviewees int
 		for _, m := range res.Members {
@@ -231,12 +277,19 @@ func interviewRoomFactory(demoInterviewIDs []string) room.InterviewRoomFactory {
 				interviewees++
 			}
 		}
-		return interview.NewRoom(send, interview.Options{
+		demo := slices.Contains(demoInterviewIDs, interviewID)
+		opts := interview.Options{
 			Schedule:             interview.Schedule(res.Schedule),
 			ExpectedInterviewees: interviewees,
-			ManualStart:          slices.Contains(demoInterviewIDs, interviewID),
+			ManualStart:          demo,
 			OnStageChange:        onStageChange,
-		})
+		}
+		if !demo && onCancel != nil {
+			opts.OnCancel = func(ctx context.Context, reason string, cancelTime time.Time) {
+				onCancel(ctx, interviewID, reason, cancelTime)
+			}
+		}
+		return interview.NewRoom(send, opts)
 	}
 }
 
@@ -273,31 +326,65 @@ func (bearerToken) RequireTransportSecurity() bool {
 	return false
 }
 
-// reservationStore loads reservations from core's InterviewService.
-type reservationStore struct {
+// coreClient talks to core's InterviewService over gRPC.
+type coreClient struct {
 	core interviewpb.InterviewServiceClient
+}
+
+func mapCoreError(err error) error {
+	switch status.Code(err) {
+	case codes.FailedPrecondition:
+		return fmt.Errorf("%w: %w", room.ErrNotOpen, err)
+	case codes.NotFound, codes.InvalidArgument:
+		return fmt.Errorf("%w: %w", room.ErrNotFound, err)
+	}
+	return err
 }
 
 // Reservation returns the reservation of the interview with interviewID. It
 // maps FAILED_PRECONDITION to [room.ErrNotOpen], NOT_FOUND and
 // INVALID_ARGUMENT to [room.ErrNotFound], and rejects a response that breaks
 // the contract's validity rules (RFC-0001).
-func (s reservationStore) Reservation(ctx context.Context, interviewID string) (room.Reservation, error) {
-	resp, err := s.core.GetInterview(ctx, &interviewpb.GetInterviewRequest{Name: "interviews/" + interviewID})
+func (c coreClient) Reservation(ctx context.Context, interviewID string) (room.Reservation, error) {
+	resp, err := c.core.GetInterview(ctx, &interviewpb.GetInterviewRequest{Name: "interviews/" + interviewID})
 	if err != nil {
-		switch status.Code(err) {
-		case codes.FailedPrecondition:
-			return room.Reservation{}, fmt.Errorf("%w: %w", room.ErrNotOpen, err)
-		case codes.NotFound, codes.InvalidArgument:
-			return room.Reservation{}, fmt.Errorf("%w: %w", room.ErrNotFound, err)
-		}
-		return room.Reservation{}, err
+		return room.Reservation{}, mapCoreError(err)
 	}
 	return reservationFromProto(resp)
 }
 
+// RecordAttendance records a participant's first attendance in the waiting
+// room, using the same gRPC status mapping as [coreClient.Reservation].
+func (c coreClient) RecordAttendance(ctx context.Context, interviewID, memberID string, attendTime time.Time) error {
+	_, err := c.core.RecordAttendance(ctx, &interviewpb.RecordAttendanceRequest{
+		Name:       "interviews/" + interviewID,
+		MemberId:   memberID,
+		AttendTime: timestamppb.New(attendTime),
+	})
+	if err != nil {
+		return mapCoreError(err)
+	}
+	return nil
+}
+
+// CancelInterview reports that an interview was canceled by the realtime server.
+func (c coreClient) CancelInterview(ctx context.Context, interviewID, reason string, cancelTime time.Time) error {
+	var pbReason interviewpb.CancelInterviewRequest_Reason
+	if reason == "INSUFFICIENT_PARTICIPANTS" {
+		pbReason = interviewpb.CancelInterviewRequest_INSUFFICIENT_PARTICIPANTS
+	}
+	_, err := c.core.CancelInterview(ctx, &interviewpb.CancelInterviewRequest{
+		Name:       "interviews/" + interviewID,
+		Reason:     pbReason,
+		CancelTime: timestamppb.New(cancelTime),
+	})
+	return err
+}
+
 // reservationFromProto converts a GetInterview response and rejects one that
-// breaks the contract's validity rules (RFC-0001).
+// breaks the contract's validity rules (RFC-0001, RFC-0002). During the
+// rollout transition before core populates waiting_room_open_time, a nil value
+// is accepted as zero time.
 func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 	if err := in.GetStartTime().CheckValid(); err != nil {
 		return room.Reservation{}, fmt.Errorf("invalid start_time: %w", err)
@@ -309,11 +396,23 @@ func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 	if duration <= 0 {
 		return room.Reservation{}, fmt.Errorf("invalid duration: %v is not positive", duration)
 	}
+	startTime := in.GetStartTime().AsTime()
+	var openTime time.Time
+	if in.GetWaitingRoomOpenTime() != nil {
+		if err := in.GetWaitingRoomOpenTime().CheckValid(); err != nil {
+			return room.Reservation{}, fmt.Errorf("invalid waiting_room_open_time: %w", err)
+		}
+		openTime = in.GetWaitingRoomOpenTime().AsTime()
+		if openTime.After(startTime) {
+			return room.Reservation{}, fmt.Errorf("invalid waiting_room_open_time %v: after start_time %v", openTime, startTime)
+		}
+	}
 	out := room.Reservation{
 		Members: make([]room.Member, 0, len(in.GetParticipants())),
 		Schedule: room.Schedule{
-			StartTime: in.GetStartTime().AsTime(),
-			Duration:  duration,
+			WaitingRoomOpenTime: openTime,
+			StartTime:           startTime,
+			Duration:            duration,
 		},
 	}
 	for _, p := range in.GetParticipants() {

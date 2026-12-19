@@ -1197,3 +1197,303 @@ func TestRoomVoiceGroupsAndCloseOnFinish(t *testing.T) {
 		}
 	})
 }
+
+type fakeAttendanceRecorder struct {
+	mu    sync.Mutex
+	calls []struct {
+		interviewID string
+		memberID    string
+		attendTime  time.Time
+	}
+	fn func(ctx context.Context, interviewID, memberID string, attendTime time.Time) error
+}
+
+func (f *fakeAttendanceRecorder) RecordAttendance(ctx context.Context, interviewID, memberID string, attendTime time.Time) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, struct {
+		interviewID string
+		memberID    string
+		attendTime  time.Time
+	}{interviewID: interviewID, memberID: memberID, attendTime: attendTime})
+	fn := f.fn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, interviewID, memberID, attendTime)
+	}
+	return nil
+}
+
+func (f *fakeAttendanceRecorder) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+func TestRoomTimelineAndNoShowBlocking(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		base := time.Now()
+		open := base.Add(time.Minute)
+		start := open.Add(20 * time.Minute)
+		var (
+			ir *fakeInterviewRoom
+			vr *fakeVoiceRoom
+		)
+		store := &fakeStore{
+			members: defaultMembers(),
+			schedule: Schedule{
+				WaitingRoomOpenTime: open,
+				StartTime:           start,
+				Duration:            30 * time.Minute,
+			},
+		}
+		h := newInterviewHub(store, &ir)
+		h.newVoiceRoom = func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom {
+			vr = &fakeVoiceRoom{send: send}
+			return vr
+		}
+		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+
+		// 1. Before waiting room open -> 4012 ROOM_NOT_OPEN.
+		cEarly := &fakeConn{}
+		h.newSession("m1", cEarly).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, code, reason := cEarly.closeState(); !closed || code != closeRoomNotOpen || reason != "ROOM_NOT_OPEN" {
+			t.Errorf("join before open: closed=(%v,%d,%q), want (true,%d,%q)", closed, code, reason, closeRoomNotOpen, "ROOM_NOT_OPEN")
+		}
+
+		// 2. At waiting room open -> m1 joins and is marked attended.
+		time.Sleep(time.Minute)
+		c1 := &fakeConn{}
+		h.newSession("m1", c1).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, _, _ := c1.closeState(); closed {
+			t.Fatal("m1 join at open closed unexpectedly")
+		}
+		ir.onStageChange(ctx, stageWaiting)
+		synctest.Wait()
+
+		// 3. At no-show deadline (open + 10m):
+		//    - un-attended m2 is rejected with 4010 NO_SHOW
+		//    - attended m1 can rejoin (replacing c1)
+		time.Sleep(noShowDeadline)
+		c2 := &fakeConn{}
+		h.newSession("m2", c2).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, code, reason := c2.closeState(); !closed || code != closeNoShow || reason != "NO_SHOW" {
+			t.Errorf("unattended m2 at no-show deadline: closed=(%v,%d,%q), want (true,%d,%q)", closed, code, reason, closeNoShow, "NO_SHOW")
+		}
+
+		c1New := &fakeConn{}
+		h.newSession("m1", c1New).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, _, _ := c1New.closeState(); closed {
+			t.Error("attended m1 rejoin after no-show deadline closed unexpectedly")
+		}
+
+		// 4. CANCELED closes voice immediately and takes priority (4012) over NO_SHOW (4010).
+		ir.onStageChange(ctx, stageCanceled)
+		synctest.Wait()
+		if diff := cmp.Diff([]string{"reconnect:p1", "close"}, vr.snapshot()); diff != "" {
+			t.Errorf("VoiceRoom calls after CANCELED diff (-want +got):\n%s", diff)
+		}
+		cLateUnattended := &fakeConn{}
+		h.newSession("m2", cLateUnattended).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, code, reason := cLateUnattended.closeState(); !closed || code != closeRoomNotOpen || reason != "ROOM_NOT_OPEN" {
+			t.Errorf("unattended m2 join on CANCELED room: closed=(%v,%d,%q), want (true,%d,%q)", closed, code, reason, closeRoomNotOpen, "ROOM_NOT_OPEN")
+		}
+		h.shutdown(ctx)
+
+		// 5. After start + duration, joining a fresh room returns 4012 ROOM_NOT_OPEN.
+		time.Sleep(40 * time.Minute)
+		hEnded := newInterviewHub(store, &ir)
+		cEnded := &fakeConn{}
+		hEnded.newSession("m1", cEnded).handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if closed, code, reason := cEnded.closeState(); !closed || code != closeRoomNotOpen || reason != "ROOM_NOT_OPEN" {
+			t.Errorf("join after interview ended: closed=(%v,%d,%q), want (true,%d,%q)", closed, code, reason, closeRoomNotOpen, "ROOM_NOT_OPEN")
+		}
+		hEnded.shutdown(ctx)
+	})
+}
+
+func TestRoomDemoExemptFromTimelineAndAttendance(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		rec := &fakeAttendanceRecorder{}
+		store := &fakeStore{
+			members: defaultMembers(),
+			schedule: Schedule{
+				WaitingRoomOpenTime: time.Now().Add(time.Hour),
+				StartTime:           time.Now().Add(80 * time.Minute),
+				Duration:            30 * time.Minute,
+			},
+		}
+		h := newHub(store, slog.New(slog.DiscardHandler))
+		h.attendanceRecorder = rec
+		h.demoInterviewIDs = []string{"demo-1"}
+
+		c := &fakeConn{}
+		h.newSession("m1", c).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"demo-1"}}`))
+		synctest.Wait()
+		if closed, _, _ := c.closeState(); closed {
+			t.Error("demo room join closed unexpectedly")
+		}
+		if rec.count() != 0 {
+			t.Errorf("demo room RecordAttendance calls = %d, want 0", rec.count())
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestRoomRecordAttendance(t *testing.T) {
+	t.Run("deduplicates_concurrent_tabs_and_replaces", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			release := make(chan struct{})
+			rec := &fakeAttendanceRecorder{
+				fn: func(context.Context, string, string, time.Time) error {
+					<-release
+					return nil
+				},
+			}
+			h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+			h.attendanceRecorder = rec
+			joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+
+			c1, c2 := &fakeConn{}, &fakeConn{}
+			h.newSession("m1", c1).handleMessage(ctx, joinMsg)
+			h.newSession("m1", c2).handleMessage(ctx, joinMsg)
+			synctest.Wait()
+			if rec.count() != 1 {
+				t.Fatalf("concurrent tabs RecordAttendance calls = %d, want 1", rec.count())
+			}
+			if len(c1.messages()) != 0 || len(c2.messages()) != 0 {
+				t.Fatal("room.joined sent before RecordAttendance returned")
+			}
+
+			close(release)
+			synctest.Wait()
+			if closed, code, _ := c1.closeState(); !closed || code != closeReplaced {
+				t.Errorf("first tab closed=(%v,%d), want (true,%d)", closed, code, closeReplaced)
+			}
+			if closed, _, _ := c2.closeState(); closed {
+				t.Error("second tab closed unexpectedly")
+			}
+			h.shutdown(ctx)
+		})
+	})
+
+	t.Run("error_mapping", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			err      error
+			wantCode int
+		}{
+			{name: "not_open", err: ErrNotOpen, wantCode: closeRoomNotOpen},
+			{name: "not_found", err: ErrNotFound, wantCode: closeForbidden},
+			{name: "transient", err: errors.New("unavailable"), wantCode: closeTryAgainLater},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ctx := t.Context()
+					rec := &fakeAttendanceRecorder{
+						fn: func(context.Context, string, string, time.Time) error { return tt.err },
+					}
+					h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+					h.attendanceRecorder = rec
+					c := &fakeConn{}
+					h.newSession("m1", c).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+					synctest.Wait()
+					if closed, code, _ := c.closeState(); !closed || code != tt.wantCode {
+						t.Errorf("RecordAttendance(%v): closed=(%v,%d), want (true,%d)", tt.err, closed, code, tt.wantCode)
+					}
+					h.shutdown(ctx)
+				})
+			})
+		}
+	})
+
+	t.Run("disconnect_and_cancel_and_shutdown_during_attendance", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			release1 := make(chan struct{})
+			rec1 := &fakeAttendanceRecorder{
+				fn: func(context.Context, string, string, time.Time) error {
+					<-release1
+					return nil
+				},
+			}
+			h1 := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+			h1.attendanceRecorder = rec1
+			c1 := &fakeConn{}
+			s1 := h1.newSession("m1", c1)
+			s1.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+			synctest.Wait()
+			// Disconnect while RecordAttendance is in flight; room stays until RPC finishes, then is removed.
+			s1.disconnect(ctx)
+			synctest.Wait()
+			close(release1)
+			synctest.Wait()
+			h1.mu.Lock()
+			_, exists := h1.rooms["i1"]
+			h1.mu.Unlock()
+			if exists {
+				t.Error("room still registered after sole attending session disconnected and RPC finished")
+			}
+			h1.shutdown(ctx)
+
+			// Room becomes CANCELED while RecordAttendance is in flight -> closes with 4012.
+			var ir *fakeInterviewRoom
+			release2 := make(chan struct{})
+			rec2 := &fakeAttendanceRecorder{
+				fn: func(context.Context, string, string, time.Time) error {
+					<-release2
+					return nil
+				},
+			}
+			h2 := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+			h2.attendanceRecorder = rec2
+			c2 := &fakeConn{}
+			h2.newSession("m1", c2).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+			synctest.Wait()
+			ir.onStageChange(ctx, stageCanceled)
+			synctest.Wait()
+			close(release2)
+			synctest.Wait()
+			if closed, code, _ := c2.closeState(); !closed || code != closeRoomNotOpen {
+				t.Errorf("cancel during RecordAttendance: closed=(%v,%d), want (true,%d)", closed, code, closeRoomNotOpen)
+			}
+			h2.shutdown(ctx)
+
+			// Server shutdown cancels RecordAttendance ctx and waits for it without calling interview.Join.
+			var (
+				ir3         *fakeInterviewRoom
+				ctxCanceled bool
+			)
+			started := make(chan struct{})
+			rec3 := &fakeAttendanceRecorder{
+				fn: func(callCtx context.Context, _, _ string, _ time.Time) error {
+					close(started)
+					<-callCtx.Done()
+					ctxCanceled = true
+					return nil
+				},
+			}
+			h3 := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir3)
+			h3.attendanceRecorder = rec3
+			c3 := &fakeConn{}
+			h3.newSession("m1", c3).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+			<-started
+			h3.shutdown(ctx)
+			if !ctxCanceled {
+				t.Error("shutdown did not cancel in-flight RecordAttendance context")
+			}
+			if diff := cmp.Diff([]string{"close"}, ir3.snapshot()); diff != "" {
+				t.Errorf("InterviewRoom calls after shutdown during RecordAttendance diff (-want +got):\n%s", diff)
+			}
+		})
+	})
+}

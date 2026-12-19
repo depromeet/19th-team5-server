@@ -149,7 +149,8 @@ func (s devReservationStore) Reservation(_ context.Context, _ string) (room.Rese
 			{MemberID: "m4", Nickname: "면접자2", Role: room.RoleInterviewee, Avatar: "2"},
 		},
 		Schedule: room.Schedule{
-			StartTime: time.Now().Add(s.startDelay),
+			WaitingRoomOpenTime: time.Now(),
+			StartTime:           time.Now().Add(s.startDelay),
 			// One minute of seating and 15 minutes of interviewing.
 			Duration: 16 * time.Minute,
 		},

@@ -19,22 +19,27 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	InterviewService_GetInterview_FullMethodName = "/depromeet.interview.v1.InterviewService/GetInterview"
+	InterviewService_GetInterview_FullMethodName            = "/depromeet.interview.v1.InterviewService/GetInterview"
+	InterviewService_RecordAttendance_FullMethodName        = "/depromeet.interview.v1.InterviewService/RecordAttendance"
+	InterviewService_ReportDropout_FullMethodName           = "/depromeet.interview.v1.InterviewService/ReportDropout"
+	InterviewService_FinishInterview_FullMethodName         = "/depromeet.interview.v1.InterviewService/FinishInterview"
+	InterviewService_CancelInterview_FullMethodName         = "/depromeet.interview.v1.InterviewService/CancelInterview"
+	InterviewService_CreateInterviewQuestion_FullMethodName = "/depromeet.interview.v1.InterviewService/CreateInterviewQuestion"
 )
 
 // InterviewServiceClient is the client API for InterviewService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// Serves interviews to the realtime server, which calls it once when it
-// creates an interview room.
+// Serves interview data to the realtime server and receives room lifecycle
+// events from it.
 // (-- aip.dev/not-precedent: This is internal server-to-server gRPC with a
 //
 //	single client, so there is no HTTP transcoding and no GAPIC client.
 //	Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127),
 //	every resource needs List (AIP-121), and every error needs `ErrorInfo`
-//	in its details (AIP-193). The realtime server needs only Get and tells
-//	errors apart by status code alone, as mapped in ADR-0030. --)
+//	in its details (AIP-193). The realtime server tells errors apart by
+//	status code alone, as mapped in ADR-0030. --)
 type InterviewServiceClient interface {
 	// Gets an interview's timetable and reserved participants. Fails with
 	// `FAILED_PRECONDITION` if the interview was canceled, `NOT_FOUND` if no
@@ -43,6 +48,26 @@ type InterviewServiceClient interface {
 	//     and using them would add the `googleapis` dependency (ADR-0030).
 	//     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
 	GetInterview(ctx context.Context, in *GetInterviewRequest, opts ...grpc.CallOption) (*Interview, error)
+	// Records a participant's first attendance in the waiting room. Idempotent:
+	// succeeds if attendance was already recorded. Fails with
+	// `FAILED_PRECONDITION` if the interview is already canceled or finished,
+	// `NOT_FOUND` if the interview or reservation does not exist, and
+	// `INVALID_ARGUMENT` if any field is malformed.
+	RecordAttendance(ctx context.Context, in *RecordAttendanceRequest, opts ...grpc.CallOption) (*RecordAttendanceResponse, error)
+	// Reports that a participant dropped out after the 5-minute grace period
+	// expired during SEATING or INTERVIEWING.
+	ReportDropout(ctx context.Context, in *ReportDropoutRequest, opts ...grpc.CallOption) (*ReportDropoutResponse, error)
+	// Reports that an interview finished (normally or early) and records the
+	// actual finish time.
+	FinishInterview(ctx context.Context, in *FinishInterviewRequest, opts ...grpc.CallOption) (*FinishInterviewResponse, error)
+	// Reports that an interview was canceled due to insufficient participants
+	// at the no-show deadline or an empty role during the interview.
+	CancelInterview(ctx context.Context, in *CancelInterviewRequest, opts ...grpc.CallOption) (*CancelInterviewResponse, error)
+	// Creates an interview question asked in real time and assigns its ID.
+	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
+	//     and using them would add the `googleapis` dependency (ADR-0030).
+	//     Ordinarily, this needs `google.api.method_signature` (AIP-133). --)
+	CreateInterviewQuestion(ctx context.Context, in *CreateInterviewQuestionRequest, opts ...grpc.CallOption) (*InterviewQuestion, error)
 }
 
 type interviewServiceClient struct {
@@ -63,19 +88,69 @@ func (c *interviewServiceClient) GetInterview(ctx context.Context, in *GetInterv
 	return out, nil
 }
 
+func (c *interviewServiceClient) RecordAttendance(ctx context.Context, in *RecordAttendanceRequest, opts ...grpc.CallOption) (*RecordAttendanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RecordAttendanceResponse)
+	err := c.cc.Invoke(ctx, InterviewService_RecordAttendance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *interviewServiceClient) ReportDropout(ctx context.Context, in *ReportDropoutRequest, opts ...grpc.CallOption) (*ReportDropoutResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportDropoutResponse)
+	err := c.cc.Invoke(ctx, InterviewService_ReportDropout_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *interviewServiceClient) FinishInterview(ctx context.Context, in *FinishInterviewRequest, opts ...grpc.CallOption) (*FinishInterviewResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FinishInterviewResponse)
+	err := c.cc.Invoke(ctx, InterviewService_FinishInterview_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *interviewServiceClient) CancelInterview(ctx context.Context, in *CancelInterviewRequest, opts ...grpc.CallOption) (*CancelInterviewResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelInterviewResponse)
+	err := c.cc.Invoke(ctx, InterviewService_CancelInterview_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *interviewServiceClient) CreateInterviewQuestion(ctx context.Context, in *CreateInterviewQuestionRequest, opts ...grpc.CallOption) (*InterviewQuestion, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InterviewQuestion)
+	err := c.cc.Invoke(ctx, InterviewService_CreateInterviewQuestion_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InterviewServiceServer is the server API for InterviewService service.
 // All implementations must embed UnimplementedInterviewServiceServer
 // for forward compatibility.
 //
-// Serves interviews to the realtime server, which calls it once when it
-// creates an interview room.
+// Serves interview data to the realtime server and receives room lifecycle
+// events from it.
 // (-- aip.dev/not-precedent: This is internal server-to-server gRPC with a
 //
 //	single client, so there is no HTTP transcoding and no GAPIC client.
 //	Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127),
 //	every resource needs List (AIP-121), and every error needs `ErrorInfo`
-//	in its details (AIP-193). The realtime server needs only Get and tells
-//	errors apart by status code alone, as mapped in ADR-0030. --)
+//	in its details (AIP-193). The realtime server tells errors apart by
+//	status code alone, as mapped in ADR-0030. --)
 type InterviewServiceServer interface {
 	// Gets an interview's timetable and reserved participants. Fails with
 	// `FAILED_PRECONDITION` if the interview was canceled, `NOT_FOUND` if no
@@ -84,6 +159,26 @@ type InterviewServiceServer interface {
 	//     and using them would add the `googleapis` dependency (ADR-0030).
 	//     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
 	GetInterview(context.Context, *GetInterviewRequest) (*Interview, error)
+	// Records a participant's first attendance in the waiting room. Idempotent:
+	// succeeds if attendance was already recorded. Fails with
+	// `FAILED_PRECONDITION` if the interview is already canceled or finished,
+	// `NOT_FOUND` if the interview or reservation does not exist, and
+	// `INVALID_ARGUMENT` if any field is malformed.
+	RecordAttendance(context.Context, *RecordAttendanceRequest) (*RecordAttendanceResponse, error)
+	// Reports that a participant dropped out after the 5-minute grace period
+	// expired during SEATING or INTERVIEWING.
+	ReportDropout(context.Context, *ReportDropoutRequest) (*ReportDropoutResponse, error)
+	// Reports that an interview finished (normally or early) and records the
+	// actual finish time.
+	FinishInterview(context.Context, *FinishInterviewRequest) (*FinishInterviewResponse, error)
+	// Reports that an interview was canceled due to insufficient participants
+	// at the no-show deadline or an empty role during the interview.
+	CancelInterview(context.Context, *CancelInterviewRequest) (*CancelInterviewResponse, error)
+	// Creates an interview question asked in real time and assigns its ID.
+	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
+	//     and using them would add the `googleapis` dependency (ADR-0030).
+	//     Ordinarily, this needs `google.api.method_signature` (AIP-133). --)
+	CreateInterviewQuestion(context.Context, *CreateInterviewQuestionRequest) (*InterviewQuestion, error)
 	mustEmbedUnimplementedInterviewServiceServer()
 }
 
@@ -96,6 +191,21 @@ type UnimplementedInterviewServiceServer struct{}
 
 func (UnimplementedInterviewServiceServer) GetInterview(context.Context, *GetInterviewRequest) (*Interview, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetInterview not implemented")
+}
+func (UnimplementedInterviewServiceServer) RecordAttendance(context.Context, *RecordAttendanceRequest) (*RecordAttendanceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RecordAttendance not implemented")
+}
+func (UnimplementedInterviewServiceServer) ReportDropout(context.Context, *ReportDropoutRequest) (*ReportDropoutResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportDropout not implemented")
+}
+func (UnimplementedInterviewServiceServer) FinishInterview(context.Context, *FinishInterviewRequest) (*FinishInterviewResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FinishInterview not implemented")
+}
+func (UnimplementedInterviewServiceServer) CancelInterview(context.Context, *CancelInterviewRequest) (*CancelInterviewResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelInterview not implemented")
+}
+func (UnimplementedInterviewServiceServer) CreateInterviewQuestion(context.Context, *CreateInterviewQuestionRequest) (*InterviewQuestion, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateInterviewQuestion not implemented")
 }
 func (UnimplementedInterviewServiceServer) mustEmbedUnimplementedInterviewServiceServer() {}
 func (UnimplementedInterviewServiceServer) testEmbeddedByValue()                          {}
@@ -136,6 +246,96 @@ func _InterviewService_GetInterview_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InterviewService_RecordAttendance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RecordAttendanceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InterviewServiceServer).RecordAttendance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InterviewService_RecordAttendance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InterviewServiceServer).RecordAttendance(ctx, req.(*RecordAttendanceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InterviewService_ReportDropout_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportDropoutRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InterviewServiceServer).ReportDropout(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InterviewService_ReportDropout_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InterviewServiceServer).ReportDropout(ctx, req.(*ReportDropoutRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InterviewService_FinishInterview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FinishInterviewRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InterviewServiceServer).FinishInterview(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InterviewService_FinishInterview_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InterviewServiceServer).FinishInterview(ctx, req.(*FinishInterviewRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InterviewService_CancelInterview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelInterviewRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InterviewServiceServer).CancelInterview(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InterviewService_CancelInterview_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InterviewServiceServer).CancelInterview(ctx, req.(*CancelInterviewRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InterviewService_CreateInterviewQuestion_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateInterviewQuestionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InterviewServiceServer).CreateInterviewQuestion(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InterviewService_CreateInterviewQuestion_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InterviewServiceServer).CreateInterviewQuestion(ctx, req.(*CreateInterviewQuestionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InterviewService_ServiceDesc is the grpc.ServiceDesc for InterviewService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -146,6 +346,26 @@ var InterviewService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetInterview",
 			Handler:    _InterviewService_GetInterview_Handler,
+		},
+		{
+			MethodName: "RecordAttendance",
+			Handler:    _InterviewService_RecordAttendance_Handler,
+		},
+		{
+			MethodName: "ReportDropout",
+			Handler:    _InterviewService_ReportDropout_Handler,
+		},
+		{
+			MethodName: "FinishInterview",
+			Handler:    _InterviewService_FinishInterview_Handler,
+		},
+		{
+			MethodName: "CancelInterview",
+			Handler:    _InterviewService_CancelInterview_Handler,
+		},
+		{
+			MethodName: "CreateInterviewQuestion",
+			Handler:    _InterviewService_CreateInterviewQuestion_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

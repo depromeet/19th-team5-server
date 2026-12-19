@@ -19,9 +19,12 @@ const (
 	stageSeating      = "SEATING"
 	stageInterviewing = "INTERVIEWING"
 	stageFinished     = "FINISHED"
+	stageCanceled     = "CANCELED"
 )
 
-var stages = []string{stageWaiting, stageSeating, stageInterviewing, stageFinished}
+var stages = []string{stageWaiting, stageSeating, stageInterviewing, stageFinished, stageCanceled}
+
+const cancelReasonInsufficientParticipants = "INSUFFICIENT_PARTICIPANTS"
 
 // nextStage maps each stage to the stage that follows it.
 var nextStage = map[string]string{
@@ -93,6 +96,7 @@ type statePayload struct {
 	SeatedParticipantIDs []string `json:"seatedParticipantIds"`
 	AutoSeated           bool     `json:"autoSeated"`
 	CurrentQuestion      question `json:"currentQuestion,omitzero"`
+	CancelReason         string   `json:"cancelReason,omitzero"`
 }
 
 type question struct {
@@ -188,11 +192,16 @@ func formatTime(t time.Time) string {
 	return t.UTC().Format(timeLayout)
 }
 
-// seatingDuration is a progress rule of the interview, not reservation data.
-const seatingDuration = time.Minute
+// Progress rules of the interview, not reservation data.
+const (
+	seatingDuration = time.Minute
+	noShowDeadline  = 10 * time.Minute
+)
 
 // Schedule is the timetable of one interview.
 type Schedule struct {
+	// WaitingRoomOpenTime is when the waiting room opens.
+	WaitingRoomOpenTime time.Time
 	// StartTime is when SEATING begins.
 	StartTime time.Time
 	// Duration is how long the interview lasts, counted from StartTime.
@@ -216,6 +225,9 @@ type Options struct {
 	// OnStageChange is called on the room goroutine whenever the interview
 	// enters a stage. It must not block.
 	OnStageChange func(ctx context.Context, stage string)
+	// OnCancel is called on the room goroutine when the interview enters
+	// CANCELED. It must not block.
+	OnCancel func(ctx context.Context, reason string, cancelTime time.Time)
 }
 
 // Room runs the interview stage of one interview room. All methods return
@@ -229,21 +241,26 @@ type Room struct {
 	expectedInterviewees int
 	manualStart          bool
 	onStageChange        func(ctx context.Context, stage string)
+	onCancel             func(ctx context.Context, reason string, cancelTime time.Time)
 
 	mu    sync.Mutex
 	queue []func()
 	busy  bool
 
 	// The fields below are accessed only on the room goroutine.
-	roles      map[string]string
-	stage      string
-	stageStart time.Time
-	stageEnd   time.Time
-	seated     map[string]struct{}
-	autoSeated bool
-	question   question
-	timer      *time.Timer
-	timerGen   int
+	roles          map[string]string
+	attended       map[string]string
+	stage          string
+	stageStart     time.Time
+	stageEnd       time.Time
+	seated         map[string]struct{}
+	autoSeated     bool
+	question       question
+	cancelReason   string
+	timer          *time.Timer
+	timerGen       int
+	noShowTimer    *time.Timer
+	noShowTimerGen int
 }
 
 // NewRoom creates a [Room] that delivers outgoing interview.* messages
@@ -255,7 +272,9 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), o
 		expectedInterviewees: opts.ExpectedInterviewees,
 		manualStart:          opts.ManualStart,
 		onStageChange:        opts.OnStageChange,
+		onCancel:             opts.OnCancel,
 		roles:                make(map[string]string),
+		attended:             make(map[string]string),
 		seated:               make(map[string]struct{}),
 	}
 }
@@ -311,6 +330,7 @@ func (r *Room) run() {
 
 func (r *Room) join(ctx context.Context, participantID, role string) {
 	r.roles[participantID] = role
+	r.attended[participantID] = role
 	var changed bool
 	switch {
 	case r.stage == "":
@@ -466,6 +486,15 @@ func (r *Room) enter(ctx context.Context, stage string) {
 			return
 		}
 		d = r.schedule.StartTime.Sub(now)
+		if !r.schedule.WaitingRoomOpenTime.IsZero() {
+			noShowTime := r.schedule.WaitingRoomOpenTime.Add(noShowDeadline)
+			if noShowTime.Before(r.schedule.StartTime) {
+				noShowGen := r.noShowTimerGen
+				r.noShowTimer = time.AfterFunc(max(noShowTime.Sub(now), 0), func() {
+					r.post(func() { r.checkNoShow(ctx, noShowGen) })
+				})
+			}
+		}
 	case stageSeating:
 		if r.manualStart {
 			r.schedule.StartTime = now
@@ -480,6 +509,11 @@ func (r *Room) enter(ctx context.Context, stage string) {
 		d = max(r.schedule.StartTime.Add(r.schedule.Duration).Sub(now), 0)
 	case stageFinished:
 		return
+	case stageCanceled:
+		if r.onCancel != nil {
+			r.onCancel(ctx, r.cancelReason, now)
+		}
+		return
 	}
 	r.stageEnd = now.Add(d)
 	gen := r.timerGen
@@ -488,14 +522,41 @@ func (r *Room) enter(ctx context.Context, stage string) {
 	})
 }
 
-// stopTimer stops the stage timer and invalidates a callback that has already
-// fired.
+func (r *Room) checkNoShow(ctx context.Context, gen int) {
+	if gen != r.noShowTimerGen {
+		return
+	}
+	var interviewers, interviewees int
+	for _, role := range r.attended {
+		switch role {
+		case roleInterviewer:
+			interviewers++
+		case roleInterviewee:
+			interviewees++
+		}
+	}
+	if interviewers == 0 || interviewees == 0 || interviewers+interviewees < 3 {
+		r.cancelReason = cancelReasonInsufficientParticipants
+		r.enter(ctx, stageCanceled)
+		r.broadcastState(ctx)
+		return
+	}
+	r.expectedInterviewees = interviewees
+}
+
+// stopTimer stops the stage and no-show timers and invalidates callbacks that
+// have already fired.
 func (r *Room) stopTimer() {
 	if r.timer != nil {
 		r.timer.Stop()
 		r.timer = nil
 	}
 	r.timerGen++
+	if r.noShowTimer != nil {
+		r.noShowTimer.Stop()
+		r.noShowTimer = nil
+	}
+	r.noShowTimerGen++
 }
 
 func (r *Room) state() statePayload {
@@ -506,6 +567,7 @@ func (r *Room) state() statePayload {
 		SeatedParticipantIDs: slices.Sorted(maps.Keys(r.seated)),
 		AutoSeated:           r.autoSeated,
 		CurrentQuestion:      r.question,
+		CancelReason:         r.cancelReason,
 	}
 	if !r.stageEnd.IsZero() {
 		p.StageEndTime = formatTime(r.stageEnd)

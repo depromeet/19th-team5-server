@@ -52,8 +52,13 @@ sequenceDiagram
 1. 브라우저는 티켓을 받아 WebSocket을 연다(①②). 티켓 검증은 업그레이드 전에 끝난다(인증/인가 설계 "WebSocket 연결 (티켓)").
 2. 연결이 열리면 `room.join`으로 들어갈 방을 고른다(③). 연결 하나는 방 하나에만 들어가고, `room.join`은 연결마다 한 번만 보낸다.
 3. 메모리에 그 방이 없으면 core에서 시간표와 참가자 목록을 받아 방을 만든다(④). 음성·공간·면접 진행 방은 예약을 받은 뒤 만들고, 받지 못하면 만들지 않는다. 면접 진행 방에는 받은 시간표와 면접방 ID를 넘긴다(면접방 ID는 시연방인지 가리는 데 쓴다, [면접 진행 설계](interview.md) "시연방"). 방을 만드는 동안 들어온 다른 `room.join`은 기다렸다가 같은 목록으로 처리한다. 방이 이미 있으면 core에 다시 묻지 않는다.
-4. 목록에 없는 계정이거나 그런 면접이 없으면(`NOT_FOUND`, 형식이 틀린 ID의 `INVALID_ARGUMENT`) 연결을 `4003 FORBIDDEN`으로 닫는다. 면접이 취소됐으면(`FAILED_PRECONDITION`) `4012 ROOM_NOT_OPEN`으로, core가 응답하지 않거나 응답이 계약의 유효성 규칙을 어기면 `1013 Try Again Later`로 닫는다. 상태 코드 대응은 [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절을 따른다.
-5. 들어온 참가자에게 방 참가자 ID를 알리고(⑤), 참가자 목록이 바뀌었으므로 방의 모든 연결에 새 목록을 보낸다(⑥).
+4. 예약자·방 상태·시각 검증을 아래 순서로 수행한다(시연방 `-demo_interview_ids`는 시각 차단과 `RecordAttendance` 호출 예외, [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)).
+   - 목록에 없는 계정이거나 그런 면접이 없으면(`NOT_FOUND`, 형식이 틀린 ID의 `INVALID_ARGUMENT`) `4003 FORBIDDEN`으로 닫는다.
+   - 취소·종료된 방(`FAILED_PRECONDITION`, 방이 이미 `FINISHED` 또는 `CANCELED`, 또는 `now >= start_time + duration`)이거나 대기실 오픈 전(`now < waiting_room_open_time`, `RSV-05`)이면 `4012 ROOM_NOT_OPEN`으로 닫는다. `RSV-05`("취소된 방은 취소 상태 최우선")에 따라 `4012`를 `4010`보다 먼저 검사한다.
+   - 노쇼 판정 시각(`waiting_room_open_time + 10분`, `INT-01`) 이후에 출석 이력이 없는 참가자면 `4010 NO_SHOW`로 닫는다. 판정 전에 한 번이라도 입장해 출석한 참가자는 이후에도 재입장할 수 있다.
+   - core가 응답하지 않거나 응답이 계약의 유효성 규칙을 어기면 `1013 Try Again Later`로 닫는다. 상태 코드 대응은 [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절과 [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)를 따른다.
+5. 비시연방 최초 입장 시 `room.joined` 전송 전에 core의 `RecordAttendance`를 비블로킹으로 호출해 fail-closed로 검증한다(`FAILED_PRECONDITION` → `4012`, `NOT_FOUND`·`INVALID_ARGUMENT` → `4003`, 그 외 → `1013`). 같은 계정이 동시에 여러 탭으로 입장해도 중복 호출하지 않으며, 호출 중 방이 `CANCELED`/`FINISHED`로 바뀌면 `4012`로 닫는다.
+6. 출석 기록이 확인되면 들어온 참가자에게 방 참가자 ID를 알리고(⑤), 참가자 목록이 바뀌었으므로 방의 모든 연결에 새 목록을 보낸다(⑥).
 
 `room.joined`를 받은 뒤에야 다른 기능의 메시지(`voice.join` 등)를 보낼 수 있다. 그 전에 보낸 메시지에는 `room.error`로 답한다.
 
@@ -106,7 +111,7 @@ stateDiagram-v2
 ### 방의 수명
 
 - 첫 `room.join`에서 방을 만들고, 목록에 남은 참가자가 없으면 방을 지운다. 참가자 목록은 방을 만들 때 한 번 받아 방이 지워질 때까지 쓴다.
-- 방이 지워진 뒤 다시 들어오면 core에 목록을 다시 묻는다. 면접이 끝났는지는 core가 아니라 realtime이 `start_time + duration`으로 판단한다. 대기실 오픈 시각이 정해지기 전이라 이 차단은 아직 구현하지 않았다 ([면접 진행 설계](interview.md)).
+- 방이 지워진 뒤 다시 들어오면 core에 목록을 다시 묻는다. 대기실 오픈 전과 면접 종료 뒤 차단은 realtime이 `waiting_room_open_time`·`start_time + duration`으로 판단한다([면접 진행 설계](interview.md)).
 
 ### 방 안 기능과의 경계
 
@@ -114,7 +119,7 @@ stateDiagram-v2
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 실시간 서버 → 음성 서버 | 참가자 구독 그룹 설정(단계·역할 기준, `WAITING` 면접관 분리·`SEATING` 전원 확장), 퇴장(`room.leave`, 유예 만료), 끊김, 다시 붙음, 방 음성 종료(`FINISHED` 진입·서버 종료), 들어온 `voice.*` 메시지(`FINISHED` 뒤에는 무시) |
+| 실시간 서버 → 음성 서버 | 참가자 구독 그룹 설정(단계·역할 기준, `WAITING` 면접관 분리·`SEATING` 전원 확장), 퇴장(`room.leave`, 유예 만료), 끊김, 다시 붙음, 방 음성 종료(`FINISHED`·`CANCELED` 진입·서버 종료), 들어온 `voice.*` 메시지(종료·취소 뒤에는 무시) |
 | 음성 서버 → 실시간 서버 | 참가자 한 명에게 보낼 `voice.*` 메시지 |
 | 실시간 서버 → 공간 동기화 | 입장·재접속(`room.join`), 퇴장(`room.leave`, 유예 만료), 들어온 `space.*` 메시지 |
 | 공간 동기화 → 실시간 서버 | 참가자 한 명에게 보낼 `space.*` 메시지 |
@@ -171,13 +176,16 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 | `1013 Try Again Later` | core가 면접 조회에 응답하지 않거나 응답이 유효성 규칙을 어김 | 재연결 규칙대로 다시 연결 |
 | `4003 FORBIDDEN` | 참가자 목록에 없는 계정, 없는 면접 | 다시 연결하지 않음 |
 | `4009 REPLACED` | 같은 계정의 새 연결이 대신함 | 다시 연결하지 않고 `RTCPeerConnection`을 닫음 |
-| `4012 ROOM_NOT_OPEN` | 면접이 취소됨 | 다시 연결하지 않음 |
+| `4010 NO_SHOW` | 노쇼 판정 시각(`waiting_room_open_time + 10분`) 이후 미출석자의 입장(`INT-01`) | 다시 연결하지 않음 |
+| `4012 ROOM_NOT_OPEN` | 대기실 오픈 전, 면접 종료·취소됨(`RSV-05`, `4010`보다 우선) | 다시 연결하지 않음 |
 
 `1013`은 RFC 6455가 아니라 IANA WebSocket Close Code Number Registry에 등록된 코드다. 그 밖의 이유로 끊기면(`1006` 등) 재연결 규칙대로 다시 연결한다.
 
 **gRPC** (realtime → core)
 
-- `GetInterview(name)`: 면접 시작 시각, 면접 전체 길이(`duration`), 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
+- `GetInterview(name)`: 대기실 오픈 시각(`waiting_room_open_time`), 면접 시작 시각(`start_time`), 면접 전체 길이(`duration`), 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)과 [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
+- `RecordAttendance(name, member_id, attend_time)`: 비시연방 최초 입장 시 `room.joined` 전송 전에 호출해 출석을 기록한다(멱등, fail-closed).
+- `CancelInterview(name, reason, cancel_time)`: 노쇼 판정 인원 미달 등으로 방이 취소되면 비동기로 core에 보고한다.
 
 ## 관련 결정
 
@@ -189,3 +197,4 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 - [ADR-0030: 실시간 서버는 core의 `GetInterview` 하나로 면접 시간표와 참가자 목록을 받는다](../adr/0030-room-get-interview-over-grpc.md)
 - [ADR-0031: 실시간 서버는 JWKS 캐시를 직접 짜고, 면접 진행 방은 core 예약을 받은 뒤 만든다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)
 - [ADR-0051: 음성 시그널링은 도메인 중립 구독 그룹으로 대기실 음성을 분리하고, 면접 종료 시 음성 연결을 즉시 닫는다](../adr/0051-voice-group-subscription-and-close-on-finish.md)
+- [ADR-0052: 대기실 타임라인·노쇼 차단·출석 기록과 확장 gRPC 계약을 realtime에 도입한다](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)

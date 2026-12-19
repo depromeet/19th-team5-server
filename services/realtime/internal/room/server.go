@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,6 +36,13 @@ type Options struct {
 	// room once its reservation is loaded. If nil, interview.* messages are
 	// rejected as unknown-type.
 	NewInterviewRoom InterviewRoomFactory
+	// AttendanceRecorder records a participant's first attendance in an
+	// interview room before room.joined is sent. If nil, attendance recording
+	// is skipped.
+	AttendanceRecorder AttendanceRecorder
+	// DemoInterviewIDs are interview IDs exempt from waiting-room timeline
+	// blocking, no-show blocking, and attendance recording.
+	DemoInterviewIDs []string
 	// PingInterval is how often the server sends WebSocket pings. Defaults to 10s.
 	PingInterval time.Duration
 	// GracePeriod is how long a disconnected participant stays in RECONNECTING
@@ -63,6 +71,8 @@ func NewServer(verifier TicketVerifier, store ReservationStore, opts Options) *S
 		logger = slog.Default()
 	}
 	h := newHub(store, logger)
+	h.attendanceRecorder = opts.AttendanceRecorder
+	h.demoInterviewIDs = slices.Clone(opts.DemoInterviewIDs)
 	h.newVoiceRoom = opts.NewVoiceRoom
 	h.newSpaceRoom = opts.NewSpaceRoom
 	h.newInterviewRoom = opts.NewInterviewRoom

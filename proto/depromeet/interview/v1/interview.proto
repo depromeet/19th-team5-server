@@ -10,14 +10,14 @@ option java_multiple_files = true;
 option java_outer_classname = "InterviewProto";
 option java_package = "com.depromeet.core.interview.grpc.v1";
 
-// Serves interviews to the realtime server, which calls it once when it
-// creates an interview room.
+// Serves interview data to the realtime server and receives room lifecycle
+// events from it.
 // (-- aip.dev/not-precedent: This is internal server-to-server gRPC with a
 //     single client, so there is no HTTP transcoding and no GAPIC client.
 //     Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127),
 //     every resource needs List (AIP-121), and every error needs `ErrorInfo`
-//     in its details (AIP-193). The realtime server needs only Get and tells
-//     errors apart by status code alone, as mapped in ADR-0030. --)
+//     in its details (AIP-193). The realtime server tells errors apart by
+//     status code alone, as mapped in ADR-0030. --)
 service InterviewService {
   // Gets an interview's timetable and reserved participants. Fails with
   // `FAILED_PRECONDITION` if the interview was canceled, `NOT_FOUND` if no
@@ -26,6 +26,31 @@ service InterviewService {
   //     and using them would add the `googleapis` dependency (ADR-0030).
   //     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
   rpc GetInterview(GetInterviewRequest) returns (Interview);
+
+  // Records a participant's first attendance in the waiting room. Idempotent:
+  // succeeds if attendance was already recorded. Fails with
+  // `FAILED_PRECONDITION` if the interview is already canceled or finished,
+  // `NOT_FOUND` if the interview or reservation does not exist, and
+  // `INVALID_ARGUMENT` if any field is malformed.
+  rpc RecordAttendance(RecordAttendanceRequest) returns (RecordAttendanceResponse);
+
+  // Reports that a participant dropped out after the 5-minute grace period
+  // expired during SEATING or INTERVIEWING.
+  rpc ReportDropout(ReportDropoutRequest) returns (ReportDropoutResponse);
+
+  // Reports that an interview finished (normally or early) and records the
+  // actual finish time.
+  rpc FinishInterview(FinishInterviewRequest) returns (FinishInterviewResponse);
+
+  // Reports that an interview was canceled due to insufficient participants
+  // at the no-show deadline or an empty role during the interview.
+  rpc CancelInterview(CancelInterviewRequest) returns (CancelInterviewResponse);
+
+  // Creates an interview question asked in real time and assigns its ID.
+  // (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
+  //     and using them would add the `googleapis` dependency (ADR-0030).
+  //     Ordinarily, this needs `google.api.method_signature` (AIP-133). --)
+  rpc CreateInterviewQuestion(CreateInterviewQuestionRequest) returns (InterviewQuestion);
 }
 
 // An interview's timetable and reserved participants.
@@ -43,6 +68,8 @@ message Interview {
   // How long the interview lasts, counted from `start_time`. Must be
   // positive.
   google.protobuf.Duration duration = 7;
+  // When the waiting room opens. Must not be after `start_time`.
+  google.protobuf.Timestamp waiting_room_open_time = 8;
 
   // The interview is no longer split into three parts, so the three duration
   // fields were replaced by `duration`. Their numbers and names must not be
@@ -87,4 +114,105 @@ message Participant {
   Role role = 3;
   // The member's onboarding avatar number, 1 or greater.
   int32 avatar_id = 4;
+}
+
+// Request message for `InterviewService.RecordAttendance`.
+message RecordAttendanceRequest {
+  // The resource name of the interview. Format: `interviews/{interview}`.
+  string name = 1;
+  // The attending member's ID, matching the WebSocket ticket `sub` claim.
+  // (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
+  string member_id = 2;
+  // When the member first entered the waiting room.
+  google.protobuf.Timestamp attend_time = 3;
+}
+
+// Response message for `InterviewService.RecordAttendance`.
+message RecordAttendanceResponse {}
+
+// Request message for `InterviewService.ReportDropout`.
+message ReportDropoutRequest {
+  // The resource name of the interview. Format: `interviews/{interview}`.
+  string name = 1;
+  // The dropped-out member's ID, matching the WebSocket ticket `sub` claim.
+  // (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
+  string member_id = 2;
+  // When the 5-minute grace period expired.
+  google.protobuf.Timestamp dropout_time = 3;
+}
+
+// Response message for `InterviewService.ReportDropout`.
+message ReportDropoutResponse {}
+
+// Request message for `InterviewService.FinishInterview`.
+message FinishInterviewRequest {
+  // The resource name of the interview. Format: `interviews/{interview}`.
+  string name = 1;
+  // When the interview actually finished.
+  google.protobuf.Timestamp finish_time = 2;
+}
+
+// Response message for `InterviewService.FinishInterview`.
+message FinishInterviewResponse {}
+
+// Request message for `InterviewService.CancelInterview`.
+message CancelInterviewRequest {
+  // The resource name of the interview. Format: `interviews/{interview}`.
+  string name = 1;
+
+  // Why the interview was canceled by the realtime server. New values may be
+  // added.
+  enum Reason {
+    // Not set.
+    REASON_UNSPECIFIED = 0;
+    // Fewer than the minimum required participants attended by the no-show
+    // deadline.
+    INSUFFICIENT_PARTICIPANTS = 1;
+    // All participants of one role dropped out during the interview.
+    ROLE_EMPTY = 2;
+  }
+
+  // The reason for canceling the interview.
+  Reason reason = 2;
+  // When the interview was canceled.
+  google.protobuf.Timestamp cancel_time = 3;
+}
+
+// Response message for `InterviewService.CancelInterview`.
+message CancelInterviewResponse {}
+
+// A question asked during an interview.
+// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+//     (ADR-0030). Ordinarily, this needs `google.api.resource` (AIP-123). --)
+message InterviewQuestion {
+  // The resource name of the question.
+  // Format: `interviews/{interview}/questions/{question}`.
+  string name = 1;
+  // The server-assigned question identifier (output only).
+  string question_id = 2;
+  // The member ID of the interviewer who asked the question.
+  // (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
+  string interviewer_member_id = 3;
+  // The member ID of the interviewee to whom the question was asked.
+  // (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
+  string target_member_id = 4;
+  // The question text (1 to 200 grapheme clusters, not blank).
+  string text = 5;
+  // When the question was asked.
+  google.protobuf.Timestamp ask_time = 6;
+}
+
+// Request message for `InterviewService.CreateInterviewQuestion`.
+// (-- api-linter: core::0133::request-id-field=disabled
+//     aip.dev/not-precedent: Question IDs are database auto-increment values
+//     assigned by core, so `interview_question_id` is omitted (AIP-133 data
+//     plane exception). --)
+message CreateInterviewQuestionRequest {
+  // The interview under which to create the question.
+  // Format: `interviews/{interview}`.
+  string parent = 1;
+  // The question to create.
+  InterviewQuestion interview_question = 2;
+  // A unique UUID for idempotent retries (AIP-155).
+  string request_id = 3;
 }

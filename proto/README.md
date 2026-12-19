@@ -16,10 +16,15 @@ buf generate
 api-linter --config api-linter.yaml --proto-path . depromeet/interview/v1/interview.proto
 ```
 
-`api-linter`는 구글의 AIP 검사 도구다(`go install github.com/googleapis/api-linter/cmd/api-linter@latest`). `google.api` annotation 규칙 6개와 `java-package` 규칙은 `api-linter.yaml`에서 일부러 껐다. annotation은 쓰는 곳이 없고, Java 패키지는 core 서비스 패키지 아래에 두기로 했다([ADR-0030](../docs/adr/0030-room-get-interview-over-grpc.md)).
+`api-linter`는 구글의 AIP 검사 도구다(`go install github.com/googleapis/api-linter/cmd/api-linter@latest`). `google.api` annotation 규칙들과 `java-package` 규칙은 `api-linter.yaml`에서 일부러 껐다. annotation은 쓰는 곳이 없고, Java 패키지는 core 서비스 패키지 아래에 두기로 했다([ADR-0030](../docs/adr/0030-room-get-interview-over-grpc.md), [ADR-0052](../docs/adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)).
 
 ## 계약 목록
 
 | RPC | 제공 | 사용 | 설명 |
 | --- | --- | --- | --- |
-| `depromeet.interview.v1.InterviewService/GetInterview` | core (`services/core`, `interview/grpc/InterviewGrpcService`) | realtime | 면접 시간표와 참가자 목록 조회. 결정은 [RFC-0001](../docs/rfc/0001-room-interview-grpc.md) |
+| `depromeet.interview.v1.InterviewService/GetInterview` | core (`services/core`, `interview/grpc/InterviewGrpcService`) | realtime | 면접 시간표(`waiting_room_open_time`, `start_time`, `duration`)와 참가자 목록 조회. 결정은 [RFC-0001](../docs/rfc/0001-room-interview-grpc.md), [ADR-0052](../docs/adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md) |
+| `depromeet.interview.v1.InterviewService/RecordAttendance` | core | realtime | 대기실 최초 입장 출석 기록(멱등, fail-closed) |
+| `depromeet.interview.v1.InterviewService/ReportDropout` | core | realtime | 면접 시작 후 5분 유예 만료 중도 이탈 보고 |
+| `depromeet.interview.v1.InterviewService/FinishInterview` | core | realtime | 면접 정상·조기 종료 시각 보고 |
+| `depromeet.interview.v1.InterviewService/CancelInterview` | core | realtime | 노쇼 인원 미달·진행 중 한쪽 역할 0명 방 취소 보고 |
+| `depromeet.interview.v1.InterviewService/CreateInterviewQuestion` | core | realtime | 실시간 출제 질문 저장 및 `question_id` 발급 |

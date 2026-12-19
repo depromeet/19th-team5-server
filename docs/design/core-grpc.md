@@ -151,3 +151,4 @@ gRPC 서버는 Spring Security의 HTTP 필터 체인을 거치지 않는다. 사
 - [탈퇴한 회원의 예약은 취소하지 않고 자리 셈에서 뺀다](../adr/0038-reservation-skip-withdrawn-members-instead-of-canceling.md)
 - [방 상태는 시간으로 계산한다](../adr/0039-reservation-derive-room-status-from-time.md)
 - [core gRPC 서버는 Spring Boot starter로 만들고 JWT 자동 인증을 끈다](../adr/0042-core-grpc-server-with-spring-boot-starter.md)
+- [대기실 타임라인·노쇼 차단·출석 기록과 확장 gRPC 계약을 realtime에 도입한다](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)

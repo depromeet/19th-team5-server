@@ -50,6 +50,8 @@ type Member struct {
 
 // Schedule is the timetable of an interview that core reserved.
 type Schedule struct {
+	// WaitingRoomOpenTime is when the waiting room opens.
+	WaitingRoomOpenTime time.Time
 	// StartTime is when seating begins.
 	StartTime time.Time
 	// Duration is how long the interview lasts, counted from StartTime.
@@ -69,6 +71,15 @@ type Reservation struct {
 // multiple goroutines.
 type ReservationStore interface {
 	Reservation(ctx context.Context, interviewID string) (Reservation, error)
+}
+
+// AttendanceRecorder records a participant's first attendance in an interview
+// room. It returns [ErrNotOpen] if the interview is already canceled or
+// finished, and [ErrNotFound] if the interview or reservation does not exist.
+// Rooms record attendance concurrently, so implementations must be safe for
+// simultaneous use by multiple goroutines.
+type AttendanceRecorder interface {
+	RecordAttendance(ctx context.Context, interviewID, memberID string, attendTime time.Time) error
 }
 
 // VoiceRoom handles voice.* signaling messages for one interview room.
@@ -134,6 +145,7 @@ type InterviewRoomFactory func(send func(ctx context.Context, participantID stri
 const (
 	stageWaiting  = "WAITING"
 	stageFinished = "FINISHED"
+	stageCanceled = "CANCELED"
 )
 
 const (
@@ -144,6 +156,7 @@ const (
 const (
 	defaultGracePeriod        = 30 * time.Second
 	defaultReservationTimeout = 5 * time.Second
+	noShowDeadline            = 10 * time.Minute
 )
 
 const (
@@ -152,6 +165,7 @@ const (
 	closeTryAgainLater = 1013
 	closeForbidden     = 4003
 	closeReplaced      = 4009
+	closeNoShow        = 4010
 	closeRoomNotOpen   = 4012
 )
 
@@ -486,15 +500,20 @@ func (s *session) sendError(e *parseError) {
 // Lock order: hub.mu -> room.mu.
 type hub struct {
 	store              ReservationStore
+	attendanceRecorder AttendanceRecorder
+	demoInterviewIDs   []string
 	newVoiceRoom       VoiceRoomFactory
 	newSpaceRoom       SpaceRoomFactory
 	newInterviewRoom   InterviewRoomFactory
 	logger             *slog.Logger
 	gracePeriod        time.Duration
 	reservationTimeout time.Duration
+	shutdownOnce       sync.Once
+	shutdownCh         chan struct{}
 
 	mu           sync.Mutex
 	rooms        map[string]*room
+	attendanceWG sync.WaitGroup
 	voiceCloseWG sync.WaitGroup
 }
 
@@ -504,8 +523,34 @@ func newHub(store ReservationStore, logger *slog.Logger) *hub {
 		logger:             logger,
 		gracePeriod:        defaultGracePeriod,
 		reservationTimeout: defaultReservationTimeout,
+		shutdownCh:         make(chan struct{}),
 		rooms:              make(map[string]*room),
 	}
+}
+
+func (h *hub) isDemo(interviewID string) bool {
+	return slices.Contains(h.demoInterviewIDs, interviewID)
+}
+
+func (h *hub) recordAttendance(ctx context.Context, r *room, memberID string, attendTime time.Time) {
+	h.attendanceWG.Go(func() {
+		callCtx, cancel := context.WithTimeout(ctx, h.reservationTimeout)
+		defer cancel()
+		done := make(chan struct{})
+		watcherDone := make(chan struct{})
+		go func() {
+			defer close(watcherDone)
+			select {
+			case <-h.shutdownCh:
+				cancel()
+			case <-done:
+			}
+		}()
+		err := h.attendanceRecorder.RecordAttendance(callCtx, r.interviewID, memberID, attendTime)
+		close(done)
+		<-watcherDone
+		r.post(func() { r.handleAttendanceRecorded(ctx, memberID, err) })
+	})
 }
 
 func (h *hub) join(ctx context.Context, interviewID string, s *session) *room {
@@ -585,6 +630,8 @@ func (h *hub) shutdown(ctx context.Context) {
 		})
 	}
 	wg.Wait()
+	h.shutdownOnce.Do(func() { close(h.shutdownCh) })
+	h.attendanceWG.Wait()
 	h.voiceCloseWG.Wait()
 }
 
@@ -599,11 +646,15 @@ type room struct {
 	busy  bool
 
 	// The fields below are accessed only on the room goroutine.
+	closed        bool
 	loading       bool
 	loadErrCode   int
 	loadErrReason string
 	pendingJoins  []*session
+	schedule      Schedule
 	members       map[string]Member
+	attended      map[string]bool
+	attending     map[string][]*session
 	memberToPID   map[string]string
 	pidToMember   map[string]string
 	nextPID       int
@@ -633,6 +684,8 @@ func newRoom(h *hub, interviewID string) *room {
 		logger:       h.logger.With("interviewId", interviewID),
 		loading:      true,
 		members:      make(map[string]Member),
+		attended:     make(map[string]bool),
+		attending:    make(map[string][]*session),
 		memberToPID:  make(map[string]string),
 		pidToMember:  make(map[string]string),
 		participants: make(map[string]*participant),
@@ -674,7 +727,7 @@ func (r *room) handleStageChange(ctx context.Context, stage string) {
 	if r.voice == nil {
 		return
 	}
-	if stage == stageFinished {
+	if stage == stageFinished || stage == stageCanceled {
 		v := r.voice
 		r.voice = nil
 		r.hub.voiceCloseWG.Go(func() {
@@ -736,7 +789,7 @@ func (r *room) run() {
 	for {
 		r.mu.Lock()
 		if len(r.queue) == 0 {
-			if !r.loading && len(r.participants) == 0 {
+			if !r.loading && len(r.participants) == 0 && len(r.attending) == 0 {
 				// removeIfEmpty takes hub.mu, which comes before room.mu.
 				r.mu.Unlock()
 				if r.hub.removeIfEmpty(r) && r.interview != nil {
@@ -771,19 +824,24 @@ func (r *room) handleJoin(ctx context.Context, s *session) {
 	r.applyJoin(ctx, s)
 }
 
+func coreErrorCloseCode(err error) (int, string) {
+	switch {
+	case errors.Is(err, ErrNotOpen):
+		return closeRoomNotOpen, "ROOM_NOT_OPEN"
+	case errors.Is(err, ErrNotFound):
+		return closeForbidden, "FORBIDDEN"
+	default:
+		return closeTryAgainLater, "Try Again Later"
+	}
+}
+
 func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err error) {
 	r.loading = false
 	pending := r.pendingJoins
 	r.pendingJoins = nil
 
 	if err != nil {
-		code, reason := closeTryAgainLater, "Try Again Later"
-		switch {
-		case errors.Is(err, ErrNotOpen):
-			code, reason = closeRoomNotOpen, "ROOM_NOT_OPEN"
-		case errors.Is(err, ErrNotFound):
-			code, reason = closeForbidden, "FORBIDDEN"
-		}
+		code, reason := coreErrorCloseCode(err)
 		r.loadErrCode = code
 		r.loadErrReason = reason
 		r.hub.removeRoom(r)
@@ -794,6 +852,7 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 		return
 	}
 
+	r.schedule = res.Schedule
 	for _, m := range res.Members {
 		r.members[m.MemberID] = m
 	}
@@ -817,6 +876,71 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 		s.conn.close(closeForbidden, "FORBIDDEN")
 		return
 	}
+
+	now := time.Now()
+	demo := r.hub.isDemo(r.interviewID)
+	if r.stage == stageFinished || r.stage == stageCanceled {
+		s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
+		return
+	}
+	if !demo {
+		if !r.schedule.WaitingRoomOpenTime.IsZero() && now.Before(r.schedule.WaitingRoomOpenTime) {
+			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
+			return
+		}
+		if !r.schedule.StartTime.IsZero() && r.schedule.Duration > 0 && !now.Before(r.schedule.StartTime.Add(r.schedule.Duration)) {
+			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
+			return
+		}
+		if !r.schedule.WaitingRoomOpenTime.IsZero() && !r.attended[s.memberID] && !now.Before(r.schedule.WaitingRoomOpenTime.Add(noShowDeadline)) {
+			s.conn.close(closeNoShow, "NO_SHOW")
+			return
+		}
+		if r.hub.attendanceRecorder != nil && !r.attended[s.memberID] {
+			if sessions, ok := r.attending[s.memberID]; ok {
+				r.attending[s.memberID] = append(sessions, s)
+				return
+			}
+			r.attending[s.memberID] = []*session{s}
+			r.hub.recordAttendance(ctx, r, s.memberID, now)
+			return
+		}
+	}
+
+	r.completeJoin(ctx, s, member)
+}
+
+func (r *room) handleAttendanceRecorded(ctx context.Context, memberID string, err error) {
+	if r.closed {
+		return
+	}
+	sessions := r.attending[memberID]
+	delete(r.attending, memberID)
+
+	if err != nil {
+		code, reason := coreErrorCloseCode(err)
+		r.logger.WarnContext(ctx, "record attendance failed", "memberId", memberID, "err", err)
+		for _, s := range sessions {
+			s.conn.close(code, reason)
+		}
+		return
+	}
+
+	r.attended[memberID] = true
+	if r.stage == stageFinished || r.stage == stageCanceled {
+		for _, s := range sessions {
+			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
+		}
+		return
+	}
+	member := r.members[memberID]
+	for _, s := range sessions {
+		r.completeJoin(ctx, s, member)
+	}
+}
+
+func (r *room) completeJoin(ctx context.Context, s *session, member Member) {
+	r.attended[s.memberID] = true
 
 	pid, ok := r.memberToPID[s.memberID]
 	if !ok {
@@ -868,6 +992,12 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 func (r *room) handleDisconnect(ctx context.Context, memberID string, c conn) {
 	if r.loading {
 		r.pendingJoins = slices.DeleteFunc(r.pendingJoins, func(s *session) bool {
+			return s.conn == c
+		})
+		return
+	}
+	if sessions, ok := r.attending[memberID]; ok {
+		r.attending[memberID] = slices.DeleteFunc(sessions, func(s *session) bool {
 			return s.conn == c
 		})
 		return
@@ -966,7 +1096,9 @@ func (r *room) broadcastParticipants() {
 }
 
 func (r *room) shutdown(ctx context.Context) {
+	r.closed = true
 	r.pendingJoins = nil
+	clear(r.attending)
 	for _, p := range r.participants {
 		if p.graceTimer != nil {
 			p.graceTimer.Stop()
