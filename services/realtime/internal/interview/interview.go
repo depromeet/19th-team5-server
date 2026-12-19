@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -53,6 +54,7 @@ const (
 	reasonInvalidMessage     = "INVALID_MESSAGE"
 	reasonPermissionDenied   = "PERMISSION_DENIED"
 	reasonFailedPrecondition = "FAILED_PRECONDITION"
+	reasonUnavailable        = "UNAVAILABLE"
 )
 
 const (
@@ -64,6 +66,8 @@ const (
 	causeStageMismatch     = "stage-mismatch"
 	causeInvalidStage      = "invalid-stage"
 	causeInvalidTarget     = "invalid-target"
+	causeQuestionPending   = "question-pending"
+	causeCoreUnavailable   = "core-unavailable"
 )
 
 var errorMessages = map[string]string{
@@ -75,6 +79,8 @@ var errorMessages = map[string]string{
 	causeStageMismatch:     "the interview stage has changed; check the latest interview.state and send it again if still needed",
 	causeInvalidStage:      "the current interview stage does not allow this message; wait for a stage that allows it",
 	causeInvalidTarget:     "the target is not an interviewee in the room; check room.participants and choose another target",
+	causeQuestionPending:   "another question is being saved; wait a moment and send it again",
+	causeCoreUnavailable:   "the question could not be saved; send it again",
 }
 
 // timeLayout is RFC 3339 in UTC with exactly three fractional digits, the
@@ -92,17 +98,18 @@ type serverEnvelope struct {
 }
 
 type statePayload struct {
-	Stage                string   `json:"stage"`
-	ServerTime           string   `json:"serverTime"`
-	StageStartTime       string   `json:"stageStartTime"`
-	StageEndTime         string   `json:"stageEndTime,omitzero"`
-	SeatedParticipantIDs []string `json:"seatedParticipantIds"`
-	AutoSeated           bool     `json:"autoSeated"`
-	CurrentQuestion      question `json:"currentQuestion,omitzero"`
-	CancelReason         string   `json:"cancelReason,omitzero"`
+	Stage                string          `json:"stage"`
+	ServerTime           string          `json:"serverTime"`
+	StageStartTime       string          `json:"stageStartTime"`
+	StageEndTime         string          `json:"stageEndTime,omitzero"`
+	SeatedParticipantIDs []string        `json:"seatedParticipantIds"`
+	AutoSeated           bool            `json:"autoSeated"`
+	CurrentQuestion      questionPayload `json:"currentQuestion,omitzero"`
+	CancelReason         string          `json:"cancelReason,omitzero"`
 }
 
-type question struct {
+type questionPayload struct {
+	QuestionID               string `json:"questionId,omitzero"`
 	TargetParticipantID      string `json:"targetParticipantId"`
 	InterviewerParticipantID string `json:"interviewerParticipantId"`
 	Text                     string `json:"text"`
@@ -188,6 +195,9 @@ func parseQuestion(payload jsontext.Value) (target, text string, msgErr *message
 	if p.Text == "" {
 		return "", "", &messageError{reason: reasonInvalidMessage, cause: causeMissingField, field: "/payload/text"}
 	}
+	if strings.TrimSpace(p.Text) == "" {
+		return "", "", &messageError{reason: reasonInvalidMessage, cause: causeInvalidFieldValue, field: "/payload/text"}
+	}
 	return p.TargetParticipantID, p.Text, nil
 }
 
@@ -213,6 +223,18 @@ type Schedule struct {
 	Duration time.Duration
 }
 
+// ErrInvalidQuestion reports that a question was not saved because its text is
+// invalid.
+var ErrInvalidQuestion = errors.New("invalid question")
+
+// Question is a question an interviewer asks an interviewee.
+type Question struct {
+	InterviewerMemberID string
+	TargetMemberID      string
+	Text                string
+	AskTime             time.Time
+}
+
 // Options configures a [Room].
 type Options struct {
 	// Schedule is required; a zero Schedule skips WAITING and runs every stage
@@ -234,6 +256,13 @@ type Options struct {
 	// OnCancel is called on the room goroutine when the interview enters
 	// CANCELED. It must not block.
 	OnCancel func(ctx context.Context, reason string, cancelTime time.Time)
+	// SaveQuestion saves a question and returns its ID. It may block but must
+	// return in bounded time: the room calls it on its own goroutine, one
+	// question at a time, shares the question once it returns, and does not
+	// wait for it on [Room.Close]. It returns an error wrapping
+	// [ErrInvalidQuestion] if the text is invalid. A nil SaveQuestion shares
+	// questions without saving them.
+	SaveQuestion func(ctx context.Context, q Question) (questionID string, err error)
 }
 
 // Room runs the interview stage of one interview room. All methods return
@@ -249,6 +278,7 @@ type Room struct {
 	onStageChange        func(ctx context.Context, stage string)
 	onFinish             func(ctx context.Context, finishTime time.Time)
 	onCancel             func(ctx context.Context, reason string, cancelTime time.Time)
+	saveQuestion         func(ctx context.Context, q Question) (string, error)
 
 	mu    sync.Mutex
 	queue []func()
@@ -256,13 +286,15 @@ type Room struct {
 
 	// The fields below are accessed only on the room goroutine.
 	roles          map[string]string
+	memberIDs      map[string]string
+	saving         bool
 	attended       map[string]string
 	stage          string
 	stageStart     time.Time
 	stageEnd       time.Time
 	seated         map[string]struct{}
 	autoSeated     bool
-	question       question
+	question       questionPayload
 	cancelReason   string
 	timer          *time.Timer
 	timerGen       int
@@ -281,16 +313,18 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), o
 		onStageChange:        opts.OnStageChange,
 		onFinish:             opts.OnFinish,
 		onCancel:             opts.OnCancel,
+		saveQuestion:         opts.SaveQuestion,
 		roles:                make(map[string]string),
+		memberIDs:            make(map[string]string),
 		attended:             make(map[string]string),
 		seated:               make(map[string]struct{}),
 	}
 }
 
-// Join registers participantID with role and sends it the current
-// interview.state. The first Join starts the interview.
-func (r *Room) Join(ctx context.Context, participantID, role string) {
-	r.post(func() { r.join(ctx, participantID, role) })
+// Join registers participantID, the member memberID, with role and sends it
+// the current interview.state. The first Join starts the interview.
+func (r *Room) Join(ctx context.Context, participantID, memberID, role string) {
+	r.post(func() { r.join(ctx, participantID, memberID, role) })
 }
 
 // Receive handles one serialized interview.* message from participantID.
@@ -344,7 +378,8 @@ func (r *Room) run() {
 	}
 }
 
-func (r *Room) join(ctx context.Context, participantID, role string) {
+func (r *Room) join(ctx context.Context, participantID, memberID, role string) {
+	r.memberIDs[participantID] = memberID
 	r.roles[participantID] = role
 	r.attended[participantID] = role
 	var changed bool
@@ -449,14 +484,60 @@ func (r *Room) askQuestion(ctx context.Context, participantID string, payload js
 	if r.roles[target] != roleInterviewee {
 		return &messageError{reason: reasonFailedPrecondition, cause: causeInvalidTarget}
 	}
-	r.question = question{
+	if r.saving {
+		return &messageError{reason: reasonFailedPrecondition, cause: causeQuestionPending}
+	}
+	askTime := time.Now()
+	q := questionPayload{
 		TargetParticipantID:      target,
 		InterviewerParticipantID: participantID,
 		Text:                     text,
-		AskTime:                  formatTime(time.Now()),
+		AskTime:                  formatTime(askTime),
 	}
-	r.broadcastState(ctx)
+	if r.saveQuestion == nil {
+		r.share(ctx, q)
+		return nil
+	}
+	r.saving = true
+	toSave := Question{
+		InterviewerMemberID: r.memberIDs[participantID],
+		TargetMemberID:      r.memberIDs[target],
+		Text:                text,
+		AskTime:             askTime,
+	}
+	go func() {
+		id, err := r.saveQuestion(ctx, toSave)
+		r.post(func() {
+			q.QuestionID = id
+			r.questionSaved(ctx, q, err)
+		})
+	}()
 	return nil
+}
+
+// questionSaved shares q if it was saved while the interview is still running,
+// and otherwise tells the interviewer why it was not shared.
+func (r *Room) questionSaved(ctx context.Context, q questionPayload, err error) {
+	r.saving = false
+	var msgErr *messageError
+	switch {
+	case errors.Is(err, ErrInvalidQuestion):
+		msgErr = &messageError{reason: reasonInvalidMessage, cause: causeInvalidFieldValue, field: "/payload/text"}
+	case err != nil:
+		msgErr = &messageError{reason: reasonUnavailable, cause: causeCoreUnavailable}
+	case r.stage != stageInterviewing:
+		msgErr = &messageError{reason: reasonFailedPrecondition, cause: causeInvalidStage}
+	default:
+		r.share(ctx, q)
+		return
+	}
+	r.sendMessage(ctx, q.InterviewerParticipantID, typeError, msgErr.payload())
+}
+
+// share makes q the current question and tells everyone.
+func (r *Room) share(ctx context.Context, q questionPayload) {
+	r.question = q
+	r.broadcastState(ctx)
 }
 
 func (r *Room) leave(ctx context.Context, participantID string) {
@@ -514,7 +595,7 @@ func (r *Room) enter(ctx context.Context, stage string) {
 	r.stage = stage
 	r.stageStart = now
 	r.stageEnd = time.Time{}
-	r.question = question{}
+	r.question = questionPayload{}
 	if r.onStageChange != nil {
 		r.onStageChange(ctx, stage)
 	}

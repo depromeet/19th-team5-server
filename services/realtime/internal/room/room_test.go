@@ -800,8 +800,8 @@ func (f *fakeInterviewRoom) record(e string) {
 	f.mu.Unlock()
 }
 
-func (f *fakeInterviewRoom) Join(_ context.Context, pid, role string) {
-	f.record("join:" + pid + ":" + role)
+func (f *fakeInterviewRoom) Join(_ context.Context, pid, memberID, role string) {
+	f.record("join:" + pid + ":" + memberID + ":" + role)
 }
 
 func (f *fakeInterviewRoom) Receive(_ context.Context, pid string, data []byte) {
@@ -902,11 +902,11 @@ func TestInterviewRoutingAndLifecycle(t *testing.T) {
 		synctest.Wait()
 
 		wantEvents := []string{
-			"join:p1:INTERVIEWER",
-			"join:p2:INTERVIEWEE",
-			"join:p3:INTERVIEWEE",
+			"join:p1:m1:INTERVIEWER",
+			"join:p2:m2:INTERVIEWEE",
+			"join:p3:m3:INTERVIEWEE",
 			"recv:p1:" + sitMsg,
-			"join:p1:INTERVIEWER",
+			"join:p1:m1:INTERVIEWER",
 			"leave:p1",
 			"leave:p2",
 			"close",
@@ -954,7 +954,7 @@ func TestInterviewClosedOnlyWhenRoomRemoved(t *testing.T) {
 			if ok {
 				t.Error("room i1 still registered after its last participant left")
 			}
-			want := []string{"join:p1:INTERVIEWER", "leave:p1", "close"}
+			want := []string{"join:p1:m1:INTERVIEWER", "leave:p1", "close"}
 			if diff := cmp.Diff(want, ir.snapshot()); diff != "" {
 				t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
 			}
@@ -1297,7 +1297,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 
 			// The first Join starts the interview timers, which end the interview
 			// and let the room go.
-			if diff := cmp.Diff([]string{"join:p1:INTERVIEWER", "leave:p1"}, ir.snapshot()); diff != "" {
+			if diff := cmp.Diff([]string{"join:p1:m1:INTERVIEWER", "leave:p1"}, ir.snapshot()); diff != "" {
 				t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
 			}
 			h.shutdown(ctx)
@@ -1494,7 +1494,7 @@ func TestRoomWaitingGraceAndSeatingDropout(t *testing.T) {
 		// m1 left the interview in WAITING and dropped out later; m2 only dropped out.
 		wantInterview := []string{
 			"dropout:p1", "dropout:p2",
-			"join:p1:INTERVIEWER", "join:p2:INTERVIEWER", "join:p3:INTERVIEWEE",
+			"join:p1:m1:INTERVIEWER", "join:p2:m2:INTERVIEWER", "join:p3:m3:INTERVIEWEE",
 			"leave:p1",
 		}
 		if diff := cmp.Diff(wantInterview, slices.Sorted(slices.Values(ir.snapshot()))); diff != "" {

@@ -131,9 +131,9 @@ type SpaceRoomFactory func(send func(ctx context.Context, participantID string, 
 
 // InterviewRoom runs the interview stage of one interview room.
 type InterviewRoom interface {
-	// Join registers participantID with role and sends the current stage
+	// Join registers participantID, the member memberID, with role and sends the current stage
 	// snapshot without blocking.
-	Join(ctx context.Context, participantID, role string)
+	Join(ctx context.Context, participantID, memberID, role string)
 	// Receive handles a serialized interview.* message from participantID without blocking.
 	Receive(ctx context.Context, participantID string, data []byte)
 	// Leave removes participantID from the interview stage without blocking.
@@ -1026,7 +1026,7 @@ func (r *room) handleAttendanceRecorded(ctx context.Context, memberID string, er
 		// interview still has to count the member and start its timers, or it
 		// never ends and keepAlive holds the room forever.
 		pid := r.assignPID(memberID)
-		r.interview.Join(ctx, pid, string(member.Role))
+		r.interview.Join(ctx, pid, memberID, string(member.Role))
 		r.interview.Leave(ctx, pid)
 		return
 	}
@@ -1088,7 +1088,7 @@ func (r *room) completeJoin(ctx context.Context, s *session, member Member) {
 		r.space.Join(ctx, pid)
 	}
 	if r.interview != nil {
-		r.interview.Join(ctx, pid, string(member.Role))
+		r.interview.Join(ctx, pid, s.memberID, string(member.Role))
 	}
 }
 
