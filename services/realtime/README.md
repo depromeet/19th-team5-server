@@ -7,6 +7,7 @@
 - `GetInterview` (gRPC): 면접 시간표와 참가자 목록. 계약은 [`proto/`](../../proto/)
 - `CreateInterviewQuestion` (gRPC): 실시간 질문 저장과 `question_id` 발급
 - `GetMember` (gRPC): 로비 입장 시 회원 공개 프로필 조회
+- `CreateChatMessage` (gRPC): 로비 월드 채팅 검증·저장 및 답장 원본 조회
 - JWKS (`GET /.well-known/jwks.json`): WebSocket 티켓을 검증할 공개키
 
 ## 패키지
@@ -18,7 +19,7 @@ services/realtime/
 ├── internal/
 │   ├── interview/         # 면접 진행 단계와 서버 타이머. 설계는 docs/design/interview.md
 │   ├── interviewpb/       # proto/depromeet/interview/v1에서 생성한 코드. 직접 고치지 않는다
-│   ├── lobby/             # 3D 로비 WebSocket 연결(/ws/lobby), 10명 채널 배정, 접속자 수. 설계는 docs/design/lobby.md
+│   ├── lobby/             # 3D 로비 WebSocket 연결(/ws/lobby), 10명 채널 배정, 접속자 수, 월드 채팅. 설계는 docs/design/lobby.md
 │   ├── lobbypb/           # proto/depromeet/lobby/v1에서 생성한 코드. 직접 고치지 않는다
 │   ├── room/              # WebSocket 연결(/ws), 면접방 상태, 메시지 라우팅
 │   ├── space/             # 면접방·로비 아바타 위치·자세 동기화. 설계는 docs/design/space.md

@@ -31,7 +31,7 @@ sequenceDiagram
     C->>R: space.move (x, z, yawRad, pose)
     R-->>C: space.moved (같은 채널 접속자에게)
 
-    C->>R: chat.send (text, replyToMessageId?)
+    C->>R: chat.send (text, replyTargetMessageId?)
     R->>S: CreateChatMessage (request_id, 글자 수·금칙어 검증 + DB 저장)
     S-->>R: ChatMessage (message_id, create_time, reply_target)
     R-->>C: chat.message (전체 로비 접속자에게)
@@ -74,22 +74,22 @@ sequenceDiagram
 
 | 타입 | 방향 | payload | 용도 |
 | --- | --- | --- | --- |
-| `chat.send` | 클라이언트 → 서버 | `text`, `replyToMessageId`? | 월드 채팅 메시지 전송 |
-| `chat.message` | 서버 → 클라이언트 | `messageId`, `senderNickname`, `text`, `createTime`, `replyTo`? | 전체 로비 접속자에게 브로드캐스트 (`createTime`은 RFC 3339 UTC 밀리초 3자리 고정 형식; gRPC `create_time` 및 [realtime-api.md](../realtime-api.md) `*Time` 관례, core REST 이력은 `*At` 관례에 따라 `sentAt` 사용) |
+| `chat.send` | 클라이언트 → 서버 | `text`, `replyTargetMessageId`? | 월드 채팅 메시지 전송 |
+| `chat.message` | 서버 → 클라이언트 | `messageId`, `senderNickname`, `text`, `createTime`, `replyTarget`? | 전체 로비 접속자에게 브로드캐스트 (`createTime`은 RFC 3339 UTC 밀리초 3자리 고정 형식; gRPC `create_time` 및 [realtime-api.md](../realtime-api.md) `*Time` 관례, core REST 이력은 `*At` 관례에 따라 `sentAt` 사용) |
 | `chat.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 유효성 실패·빈도 제한·금칙어 차단·장애 등 단건 에러 |
 
 - **검증 책임 분담 (`LOB-05`, `COM-02`, `ADR-0025`)**:
-  - **realtime (`internal/lobby`)**: gRPC 호출 전 빠른 차단만 맡는다 — 참가자당 **1초당 1회** 토큰 버킷 제한, 빈 문자열·공백만 입력, 제어 문자(개행 `\n`, `\r` 포함), 최대 바이트 상한, 선택 필드 `replyToMessageId` 양의 정수 형식(`^[1-9][0-9]{0,18}$`, 위반 시 `chat.error` `invalid-field-value` `/payload/replyToMessageId`).
+  - **realtime (`internal/lobby`)**: gRPC 호출 전 빠른 차단만 맡는다 — 참가자당 **1초당 1회** 토큰 버킷 제한, 빈 문자열·공백만 입력, 제어 문자(개행 `\n`, `\r` 포함), 코드 포인트 상한(2,000, `VisibleText` 상한과 일치), 선택 필드 `replyTargetMessageId` 양의 정수 형식(`^[1-9][0-9]{0,18}$`, 위반 시 `chat.error` `invalid-field-value` `/payload/replyTargetMessageId`).
   - **core (`CreateChatMessage`)**: 기존 `VisibleText`(확장 자소 클러스터 1~200자, `BreakIterator`, 코드 포인트 상한, 제어 문자 검사), 공용 금칙어 사전 비속어 차단, 답장 원본 조회(`Long` 범위 초과 19자리 ID는 `NOT_FOUND`), DB 저장을 단일 지점에서 수행한다. (Go 표준 라이브러리에는 확장 자소 클러스터 분할기가 없어 realtime에 새 유니코드 의존성을 추가하지 않는 점은 `CreateInterviewQuestion`([ADR-0054](../adr/0054-interview-save-question-before-share.md))과 같다.)
-- **원본 인용 답장 (`LOB-07`)**: `replyToMessageId`가 있으면 core에서 원본 메시지를 조회해 `replyTo`(`messageId`, `senderNickname`, `text`)를 채워 브로드캐스트한다. 원본 발신자가 탈퇴한 경우 `senderNickname`은 `"탈퇴한 사용자"`로 채운다.
+- **원본 인용 답장 (`LOB-07`)**: `replyTargetMessageId`가 있으면 core에서 원본 메시지를 조회해 `replyTarget`(`messageId`, `senderNickname`, `text`)를 채워 브로드캐스트한다. 원본 발신자가 탈퇴한 경우 `senderNickname`은 `"탈퇴한 사용자"`로 채운다.
 - **`chat.error` 계약 (AIP-193, `ADR-0018`)**:
 
 | `reason` | `metadata` 키 | `cause` 값 | 언제 |
 | --- | --- | --- | --- |
-| `INVALID_MESSAGE` | `cause`, `field` | `unknown-type`, `wrong-field-type`, `missing-field`, `invalid-field-value` | 형식·필수 필드·개행·공백만·200자 초과·`replyToMessageId` 형식 오류 등 입력 규칙 위반 |
+| `INVALID_MESSAGE` | `cause`, `field` | `unknown-type`, `wrong-field-type`, `missing-field`, `invalid-field-value` | 형식·필수 필드·개행·공백만·200자 초과·`replyTargetMessageId` 형식 오류 등 입력 규칙 위반 |
 | `RESOURCE_EXHAUSTED` | `cause` | `rate-limited` | 1초당 1회 전송 빈도 초과 |
 | `PROFANITY_DETECTED` | `cause` | `profanity` | 공용 금칙어 사전 비속어 포함(UI 안내 토스트 분기용) |
-| `FAILED_PRECONDITION` | `cause` | `reply-target-not-found` | 답장 원본(`replyToMessageId`)이 없거나 30일 보관 만료(`LOB-06`)로 삭제됨 |
+| `FAILED_PRECONDITION` | `cause` | `reply-target-not-found` | 답장 원본(`replyTargetMessageId`)이 없거나 30일 보관 만료(`LOB-06`)로 삭제됨 |
 | `UNAVAILABLE` | `cause` | `core-unavailable` | core `CreateChatMessage` 일시 장애·타임아웃 |
 
 ### 4. core ↔ realtime gRPC 계약 및 장애 처리 (`proto/depromeet/lobby/v1/lobby.proto`)
