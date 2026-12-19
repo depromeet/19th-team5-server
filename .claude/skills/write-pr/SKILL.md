@@ -15,7 +15,7 @@ description: 이 레포의 PR 제목과 본문 초안을 CONTRIBUTING.md 규칙�
 3. **제목 작성**: `type: 제목`
    - type은 `CONTRIBUTING.md` 커밋 표의 것만 쓴다 (feat, fix, refactor, style, ui, test, docs, chore, deps, perf, schema, security, asset, hotfix, revert, init).
    - 한국어, 50자 안쪽, 마침표 없음, 이모지 없음.
-   - 대괄호(`[fix]`)는 이슈 제목에만 쓴다. PR 제목에 쓰면 `PR title` 워크플로가 실패한다.
+   - 대괄호(`[fix]`)는 이슈 제목에만 쓴다. PR 제목에는 쓰지 않는다.
    - Squash merge라 이 제목이 `develop`의 커밋 메시지가 된다. 한 PR은 한 가지 일만 담는다.
 4. **본문 작성**: PR 템플릿 섹션을 그대로 채운다.
    - `📌 관련 이슈`: `close: #번호`
