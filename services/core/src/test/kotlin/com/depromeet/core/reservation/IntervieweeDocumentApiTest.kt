@@ -98,7 +98,7 @@ class IntervieweeDocumentApiTest {
     }
 
     @Test
-    fun `응답에 회원 ID와 이메일이 없고 activityLevel이 있다`() {
+    fun `응답에 회원 ID와 이메일이 없다`() {
         val body =
             mockMvc
                 .get(path(room)) { bearer(interviewerToken) }
@@ -106,7 +106,24 @@ class IntervieweeDocumentApiTest {
                 .response.contentAsString
 
         assertThat(body).doesNotContain("a@example.com", "b@example.com", "memberId")
-        assertThat(body).contains("\"activityLevel\":{\"current\":1")
+    }
+
+    @Test
+    fun `면접자마다 면접자 참여 횟수와 면접관 참여 횟수를 역할별로 주고 activityLevel은 없다`() {
+        // setUp의 방은 5분 전에 시작해 아직 끝나지 않았다. a는 끝난 방에서 면접자 1번, 면접관 1번 참여했다
+        val a = memberId("a@example.com")
+        insertReservation(insertRoom(startsAt = Instant.now().minus(Duration.ofHours(3))), a, "INTERVIEWEE")
+        insertReservation(insertRoom(startsAt = Instant.now().minus(Duration.ofHours(4))), a, "INTERVIEWER")
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect {
+                jsonPath("$.items[0].intervieweeCount") { value(1) }
+                jsonPath("$.items[0].interviewerCount") { value(1) }
+                jsonPath("$.items[1].intervieweeCount") { value(0) }
+                jsonPath("$.items[1].interviewerCount") { value(0) }
+                jsonPath("$.items[0].activityLevel") { doesNotExist() }
+            }
     }
 
     @Test

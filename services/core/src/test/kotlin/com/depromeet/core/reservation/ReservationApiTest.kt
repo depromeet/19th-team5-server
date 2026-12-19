@@ -637,14 +637,14 @@ class ReservationApiTest {
     }
 
     @Test
-    fun `내 정보에 activityLevel과 interviewCount가 있다`() {
+    fun `내 정보에 면접자 참여 횟수와 면접관 참여 횟수가 있고 활동 레벨은 없다`() {
         mockMvc
             .get("/api/v1/members/me") { bearer(ready) }
             .andExpect {
-                jsonPath("$.interviewCount") { value(0) }
-                jsonPath("$.activityLevel.current") { value(1) }
-                jsonPath("$.activityLevel.next") { value(2) }
-                jsonPath("$.activityLevel.interviewsToNext") { value(3) }
+                jsonPath("$.intervieweeCount") { value(0) }
+                jsonPath("$.interviewerCount") { value(0) }
+                jsonPath("$.activityLevel") { doesNotExist() }
+                jsonPath("$.interviewCount") { doesNotExist() }
             }
     }
 

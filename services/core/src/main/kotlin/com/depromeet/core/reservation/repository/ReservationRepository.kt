@@ -3,6 +3,7 @@ package com.depromeet.core.reservation.repository
 import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.IntervieweeProfile
 import com.depromeet.core.reservation.domain.Reservation
+import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.domain.RoomParticipant
 import com.depromeet.core.reservation.domain.RoomReservationFact
@@ -19,9 +20,10 @@ interface MyReservationId {
     val id: Long
 }
 
-/** 회원별 면접 횟수 */
+/** 회원·역할별 면접 횟수 */
 interface MemberInterviewCount {
     val memberId: Long
+    val role: ReservationRole
     val count: Long
 }
 
@@ -253,15 +255,15 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
     ): Int
 
     /**
-     * 활동 레벨의 면접 횟수. [statuses] 상태이고 시작 시각이 [startedBefore] 이하인(끝난) 방의 예약을 회원별로 센다.
-     * 기록이 없는 회원은 결과에 없다.
+     * 면접자·면접관 참여 횟수 (정책 MEM-08). [statuses] 상태이고 시작 시각이 [startedBefore] 이하인(끝난) 방의 예약을
+     * 회원과 역할별로 센다. 기록이 없는 회원·역할은 결과에 없다.
      */
     @Query(
         """
-        select v.memberId as memberId, count(v) as count
+        select v.memberId as memberId, v.role as role, count(v) as count
         from Reservation v, InterviewRoom r
         where r.id = v.roomId and v.memberId in :memberIds and v.status in :statuses and r.startsAt <= :startedBefore
-        group by v.memberId
+        group by v.memberId, v.role
         """,
     )
     fun countEndedInterviews(

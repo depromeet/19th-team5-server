@@ -8,8 +8,8 @@ import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
-import com.depromeet.core.reservation.service.ActivityService
 import com.depromeet.core.reservation.service.IntervieweeDocumentService
+import com.depromeet.core.reservation.service.ParticipationService
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
 import org.assertj.core.api.Assertions.assertThat
@@ -102,7 +102,7 @@ class IntervieweeDocumentBoundaryTest {
             experienceService,
             coverLetterService,
             memberService,
-            ActivityService(reservationRepository, clock),
+            ParticipationService(reservationRepository, clock),
             AuthorizationService(Clock.fixed(authorizationNow, ZoneOffset.UTC)),
             clock,
         )

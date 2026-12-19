@@ -124,7 +124,8 @@ CREATE TABLE evaluation_keyword (
 - **한 줄 평**: 있는 것만 「면접관 1」, 「면접관 2」로 준다. 번호는 이 면접자에게 평가표를 낸 면접관 예약 ID 순서다. 즉시 공개라서 예약 ID가 작은 면접관이 나중에 내면 먼저 본 번호가 바뀔 수 있다(개발 임시값). 한 줄 평이 없는 면접관도 번호는 센다
 - 평가가 하나도 없으면 200에 빈 `keywords`, 빈 `comments`다. 평가가 없었다는 것도 면접자가 알아야 하는 정보다
 - `ticketBalance`는 조회 시점 잔액([ADR-0037](../adr/0037-reservation-derive-ticket-balance-from-reservations.md))이다
-- `questions`는 항상 빈 배열이다. `activityLevel`은 `ActivityService`가 면접 횟수로 계산해 내려준다. 응답 모양은 명세와 같아서 채울 때 프론트가 바뀌지 않는다
+- `questions`는 항상 빈 배열이다. 응답 모양은 명세와 같아서 채울 때 프론트가 바뀌지 않는다
+- `intervieweeCount`·`interviewerCount`는 내가 면접자·면접관으로 참여한 횟수다([참여 횟수](participation-count.md)). 활동 레벨은 폐지했다(`MEM-08`)
 
 ### 서류 열람 `GET /api/v1/interview-rooms/{roomId}/interviewees`
 
@@ -136,8 +137,8 @@ CREATE TABLE evaluation_keyword (
 - **권한**: 방 면접관 확인은 `evaluation:read`(`ROOM_INTERVIEWER`)로 하고, 면접자마다 `resume:read`를 한 번 더 거친다. 면접자가 한 명도 없어도 면접관이 아닌 사람이 200을 받지 않게 앞의 확인이 필요하다
 - **판정 시각**: 서비스가 요청 처음에 시각을 한 번 읽고, 구간 확인과 권한 검사(`AuthorizationService.check(..., now)`)에 같은 값을 쓴다. 따로 읽으면 마감 정각에 걸린 요청이 403으로 바뀔 수 있다. 평가 제출도 같은 방식이다
 - **대상**: 취소되지 않았고 탈퇴하지 않은 면접자 예약 전부를 예약 ID 순으로 준다. 평가 대상과 같은 기준이다
-- **응답**: `intervieweeId`는 면접자 예약 ID(평가표 제출의 `intervieweeId`와 같다)이고 회원 ID와 이메일은 내려주지 않는다. 닉네임, 경력 구분, 경험, 자기소개서(내용)를 준다. 서류가 없으면 빈 배열이다
-- **빠진 것**: `portfolios`는 항상 빈 배열(포트폴리오 API 이후), `activityLevel`은 면접 횟수로 계산해 내려준다. 자기소개서는 `content`만 준다(제목 없음)
+- **응답**: `intervieweeId`는 면접자 예약 ID(평가표 제출의 `intervieweeId`와 같다)이고 회원 ID와 이메일은 내려주지 않는다. 닉네임, 경력 구분, 면접자 참여 횟수(`intervieweeCount`)와 면접관 참여 횟수(`interviewerCount`, [참여 횟수](participation-count.md)), 경험, 자기소개서(내용)를 준다(`MEM-07`). 서류가 없으면 빈 배열이다
+- **빠진 것**: `portfolios`는 항상 빈 배열(포트폴리오 API 이후). 자기소개서는 `content`만 준다(제목 없음)
 - 경험과 자기소개서는 면접자마다 따로 읽는다. 면접자가 최대 2명이라 쿼리 수가 문제 되지 않는다
 
 ## API

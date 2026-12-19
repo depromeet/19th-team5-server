@@ -8,7 +8,6 @@ import com.depromeet.core.global.security.AuthorizationService
 import com.depromeet.core.global.security.Permission
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
-import com.depromeet.core.reservation.domain.ActivityLevel
 import com.depromeet.core.reservation.domain.EvaluationKeyword
 import com.depromeet.core.reservation.domain.EvaluationPolicy
 import com.depromeet.core.reservation.domain.InterviewRoom
@@ -38,7 +37,7 @@ data class FeedbackResult(
     val room: InterviewRoom,
     val keywords: List<ResultKeyword>,
     val comments: List<ResultComment>,
-    val activityLevel: ActivityLevel,
+    val participation: ParticipationCounts,
     val ticketBalance: Int,
 )
 
@@ -54,7 +53,7 @@ class ResultService(
     private val reservationRepository: ReservationRepository,
     private val evaluationRepository: EvaluationRepository,
     private val memberService: MemberService,
-    private val activityService: ActivityService,
+    private val participationService: ParticipationService,
     private val authorizationService: AuthorizationService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
@@ -96,7 +95,7 @@ class ResultService(
                         evaluations.withIndex().mapNotNull { (index, evaluation) ->
                             evaluation.comment?.let { ResultComment("면접관 ${index + 1}", it) }
                         },
-                    activityLevel = activityService.of(memberId).level,
+                    participation = participationService.of(memberId),
                     ticketBalance = reservationRepository.ticketBalance(memberId).toInt(),
                 )
             },

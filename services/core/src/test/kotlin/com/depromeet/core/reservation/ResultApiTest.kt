@@ -124,23 +124,25 @@ class ResultApiTest {
     }
 
     @Test
-    fun `questions는 빈 배열이고 activityLevel이 있고 면접권 잔액은 조회 시점 값이다`() {
-        // 가입 2장 - 면접자 예약 1장 = 1장
+    fun `questions는 빈 배열이고 참여 횟수가 있고 활동 레벨은 없고 면접권 잔액은 조회 시점 값이다`() {
+        // 가입 2장 - 면접자 예약 1장 = 1장. setUp의 방은 이틀 전에 시작했으니 면접자 참여 1번이다
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
                 jsonPath("$.questions.length()") { value(0) }
-                jsonPath("$.activityLevel.current") { value(1) }
-                jsonPath("$.activityLevel.next") { value(2) }
+                jsonPath("$.intervieweeCount") { value(1) }
+                jsonPath("$.interviewerCount") { value(0) }
+                jsonPath("$.activityLevel") { doesNotExist() }
                 jsonPath("$.ticketBalance") { value(1) }
             }
     }
 
     @Test
-    fun `interviewCount는 끝난 방의 취소·노쇼가 아닌 예약만 면접자·면접관 구분 없이 센다`() {
+    fun `참여 횟수는 끝난 방의 취소·노쇼가 아닌 예약만 면접자와 면접관 역할별로 센다`() {
         val me = memberId("me@example.com")
-        // setUp: 40분 전 시작한 방의 면접자 예약 1건이 이미 있다 (센다)
-        insertReservation(insertRoom(startsAt = minutesAgo(120)), me, "INTERVIEWER") // 면접관도 센다
+        // setUp: 이틀 전 시작한 방의 면접자 예약 1건이 이미 있다 (면접자 1)
+        insertReservation(insertRoom(startsAt = minutesAgo(120)), me, "INTERVIEWER") // 면접관 1
+        insertReservation(insertRoom(startsAt = minutesAgo(360)), me, "INTERVIEWER") // 면접관 2
         insertReservation(insertRoom(startsAt = minutesAgo(180)), me, "INTERVIEWEE", status = "CANCELED") // 취소
         insertReservation(insertRoom(startsAt = minutesAgo(240)), me, "INTERVIEWEE", status = "NO_SHOW") // 노쇼
         insertReservation(insertRoom(startsAt = minutesAgo(10)), me, "INTERVIEWEE") // 아직 끝나지 않음
@@ -150,9 +152,8 @@ class ResultApiTest {
         mockMvc
             .get("/api/v1/members/me") { bearer(intervieweeToken) }
             .andExpect {
-                jsonPath("$.interviewCount") { value(2) }
-                jsonPath("$.activityLevel.current") { value(1) }
-                jsonPath("$.activityLevel.interviewsToNext") { value(1) }
+                jsonPath("$.intervieweeCount") { value(1) }
+                jsonPath("$.interviewerCount") { value(2) }
             }
     }
 
