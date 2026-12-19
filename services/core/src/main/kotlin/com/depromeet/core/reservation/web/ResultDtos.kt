@@ -45,7 +45,10 @@ data class ResultResponse(
     val comments: List<ResultCommentResponse>,
     @field:Schema(description = "질문 기록. 준비 질문 API가 생기기 전까지 항상 빈 배열이다(개발 임시값)")
     val questions: List<ResultQuestionResponse>,
-    val activityLevel: ActivityLevelResponse,
+    @field:Schema(description = "내가 면접자로 참여한 횟수", example = "3")
+    val intervieweeCount: Int,
+    @field:Schema(description = "내가 면접관으로 참여한 횟수", example = "1")
+    val interviewerCount: Int,
     @field:Schema(description = "조회 시점의 면접권 잔액", example = "2")
     val ticketBalance: Int,
 ) {
@@ -59,7 +62,8 @@ data class ResultResponse(
                     },
                 comments = result.comments.map { ResultCommentResponse(it.interviewerLabel, it.text) },
                 questions = emptyList(),
-                activityLevel = ActivityLevelResponse.from(result.activityLevel),
+                intervieweeCount = result.participation.interviewee,
+                interviewerCount = result.participation.interviewer,
                 ticketBalance = result.ticketBalance,
             )
     }
