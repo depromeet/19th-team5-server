@@ -143,7 +143,7 @@ flowchart LR
 **시나리오**
 
 - 인증(`protocol`만): 회원가입 → `ws-ticket` → WebSocket `101`, 같은 티켓 재사용과 액세스 토큰 전달은 `401`. 시작할 때 `GET /ws`가 `401`을 줄 때까지 기다려 realtime의 JWKS 로딩을 확인한다(Docker 포트 프록시의 선-accept로 인한 `iat < startTime` 경합 방지).
-- 면접(둘 다): 시험 계정 `user2`(면접관)와 `user1`(면접자)이 시연방을 예약 → 입장(`WAITING`) → 면접관 `interview.advanceStage`(`SEATING`) → 면접자 `interview.sit`(`INTERVIEWING`) → 둘 다 `voice.join`하고 서로의 오디오 수신 → 면접관 조기 종료(`FINISHED`) → `room.leave`.
+- 면접(둘 다): 시험 계정 `user2`(면접관)와 `user1`(면접자)이 시연방을 예약 → 입장(`WAITING`) → 면접관의 아바타 이동 전달 → 둘 다 `voice.join`하고 대기실에서는 서로 들리지 않음을 확인 → 면접관 `interview.advanceStage`(`SEATING`) → 서로의 오디오 수신 → 면접자 `interview.sit`(`INTERVIEWING`) → 면접관 질문 출제 → 면접자 WebSocket 재접속(같은 참가자 ID, 위치·질문 복원, 음성 유지) → 면접관 조기 종료(`FINISHED`) → 음성 중단 확인 → `room.leave`.
   - realtime은 첫 입장 때 참가자 목록을 한 번만 받으므로 두 계정 모두 예약한 뒤에 입장한다.
   - 미리 있던 예약은 그대로 쓰고, 테스트가 만든 예약만 끝날 때 취소한다. 시험 계정이 필요하므로 core가 `local` 또는 `dev` 프로필이어야 한다.
   - 서로의 음성을 받으면 고른 ICE 경로(UDP 또는 ICE-TCP와 서버 주소)를 로그(Go)와 annotation(Playwright)으로 남긴다. 서버에서 음성이 어느 경로로 붙는지 확인하는 데 쓴다.
