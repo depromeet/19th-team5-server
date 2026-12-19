@@ -32,6 +32,7 @@ import (
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobbypb"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -898,11 +899,14 @@ func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
 type fakeLobbyServer struct {
 	lobbypb.UnimplementedLobbyServiceServer
 
-	mu       sync.Mutex
-	resp     *lobbypb.Member
-	err      error
-	gotName  string
-	gotAuths []string
+	mu         sync.Mutex
+	resp       *lobbypb.Member
+	err        error
+	gotName    string
+	gotAuths   []string
+	chatResp   *lobbypb.ChatMessage
+	chatErr    error
+	gotChatReq *lobbypb.CreateChatMessageRequest
 }
 
 func (f *fakeLobbyServer) GetMember(ctx context.Context, req *lobbypb.GetMemberRequest) (*lobbypb.Member, error) {
@@ -916,6 +920,19 @@ func (f *fakeLobbyServer) GetMember(ctx context.Context, req *lobbypb.GetMemberR
 		return nil, f.err
 	}
 	return f.resp, nil
+}
+
+func (f *fakeLobbyServer) CreateChatMessage(ctx context.Context, req *lobbypb.CreateChatMessageRequest) (*lobbypb.ChatMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gotChatReq = req
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		f.gotAuths = md.Get("authorization")
+	}
+	if f.chatErr != nil {
+		return nil, f.chatErr
+	}
+	return f.chatResp, nil
 }
 
 func newTestLobbyClient(ctx context.Context, t *testing.T, srv lobbypb.LobbyServiceServer) lobbyClient {
@@ -1042,6 +1059,249 @@ func TestLobbyClientInvalidResponse(t *testing.T) {
 			}
 			if errors.Is(err, lobby.ErrForbidden) {
 				t.Errorf("invalid response error %v must not wrap ErrForbidden", err)
+			}
+		})
+	}
+}
+
+func TestLobbyClientCreateChatMessage(t *testing.T) {
+	ts := time.Date(2026, 12, 20, 12, 34, 56, 789_000_000, time.UTC)
+	tests := []struct {
+		name string
+		in   lobby.ChatMessageInput
+		resp *lobbypb.ChatMessage
+		want lobby.ChatMessage
+	}{
+		{
+			name: "plain_message",
+			in:   lobby.ChatMessageInput{MemberID: "42", Text: "안녕하세요"},
+			resp: &lobbypb.ChatMessage{
+				Name:           "chatMessages/101",
+				MessageId:      "101",
+				SenderNickname: "모잉",
+				Text:           "안녕하세요",
+				CreateTime:     timestamppb.New(ts),
+			},
+			want: lobby.ChatMessage{
+				MessageID:      "101",
+				SenderNickname: "모잉",
+				Text:           "안녕하세요",
+				CreateTime:     ts,
+			},
+		},
+		{
+			name: "reply_message",
+			in:   lobby.ChatMessageInput{MemberID: "42", Text: "답장", ReplyTargetMessageID: "100"},
+			resp: &lobbypb.ChatMessage{
+				Name:           "chatMessages/102",
+				MessageId:      "102",
+				SenderNickname: "모잉",
+				Text:           "답장",
+				CreateTime:     timestamppb.New(ts),
+				ReplyTarget: &lobbypb.ChatReply{
+					MessageId:      "100",
+					SenderNickname: "탈퇴한 사용자",
+					Text:           "원본",
+				},
+			},
+			want: lobby.ChatMessage{
+				MessageID:      "102",
+				SenderNickname: "모잉",
+				Text:           "답장",
+				CreateTime:     ts,
+				ReplyTarget: &lobby.ChatReply{
+					MessageID:      "100",
+					SenderNickname: "탈퇴한 사용자",
+					Text:           "원본",
+				},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := &fakeLobbyServer{chatResp: tt.resp}
+			client := newTestLobbyClient(t.Context(), t, srv)
+
+			got, err := client.CreateChatMessage(t.Context(), tt.in)
+			if err != nil {
+				t.Fatalf("CreateChatMessage(%+v) error = %v", tt.in, err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("CreateChatMessage(%+v) mismatch (-want +got):\n%s", tt.in, diff)
+			}
+			srv.mu.Lock()
+			defer srv.mu.Unlock()
+			if len(srv.gotChatReq.GetRequestId()) != 36 {
+				t.Errorf("request_id = %q (len %d), want 36-char UUID", srv.gotChatReq.GetRequestId(), len(srv.gotChatReq.GetRequestId()))
+			}
+			wantReqMsg := &lobbypb.ChatMessage{
+				MemberId:             tt.in.MemberID,
+				Text:                 tt.in.Text,
+				ReplyTargetMessageId: tt.in.ReplyTargetMessageID,
+			}
+			if diff := cmp.Diff(wantReqMsg, srv.gotChatReq.GetChatMessage(), protocmp.Transform()); diff != "" {
+				t.Errorf("request chat_message mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestLobbyClientCreateChatMessageErrors(t *testing.T) {
+	withErrorInfo := func(t *testing.T, reason, domain string) error {
+		t.Helper()
+		st, err := status.New(codes.InvalidArgument, "rejected").WithDetails(&errdetails.ErrorInfo{
+			Reason: reason,
+			Domain: domain,
+		})
+		if err != nil {
+			t.Fatalf("WithDetails() error = %v", err)
+		}
+		return st.Err()
+	}
+
+	tests := []struct {
+		name    string
+		grpcErr error
+		wantErr error
+	}{
+		{
+			name:    "invalid_argument_plain",
+			grpcErr: status.Error(codes.InvalidArgument, "too long"),
+			wantErr: lobby.ErrInvalidChatText,
+		},
+		{
+			name:    "profanity_error_info",
+			grpcErr: withErrorInfo(t, profanityErrorReason, lobbyErrorDomain),
+			wantErr: lobby.ErrProfanity,
+		},
+		{
+			name:    "different_error_info_domain",
+			grpcErr: withErrorInfo(t, profanityErrorReason, "other.domain.v1"),
+			wantErr: lobby.ErrInvalidChatText,
+		},
+		{
+			name:    "not_found",
+			grpcErr: status.Error(codes.NotFound, "missing reply target"),
+			wantErr: lobby.ErrReplyTargetNotFound,
+		},
+		{
+			name:    "permission_denied",
+			grpcErr: status.Error(codes.PermissionDenied, "withdrawn"),
+			wantErr: lobby.ErrForbidden,
+		},
+		{
+			name:    "unavailable",
+			grpcErr: status.Error(codes.Unavailable, "core down"),
+			wantErr: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestLobbyClient(t.Context(), t, &fakeLobbyServer{chatErr: tt.grpcErr})
+			_, err := client.CreateChatMessage(t.Context(), lobby.ChatMessageInput{MemberID: "42", Text: "hello"})
+			if err == nil {
+				t.Fatal("CreateChatMessage() succeeded, want error")
+			}
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("CreateChatMessage() error = %v, want wrapping %v", err, tt.wantErr)
+				}
+				return
+			}
+			for _, sentinel := range []error{lobby.ErrInvalidChatText, lobby.ErrProfanity, lobby.ErrReplyTargetNotFound, lobby.ErrForbidden} {
+				if errors.Is(err, sentinel) {
+					t.Errorf("CreateChatMessage() error = %v, must not wrap %v", err, sentinel)
+				}
+			}
+		})
+	}
+}
+
+func TestLobbyClientCreateChatMessageInvalidResponse(t *testing.T) {
+	ts := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	validResp := func() *lobbypb.ChatMessage {
+		return &lobbypb.ChatMessage{
+			Name:           "chatMessages/101",
+			MessageId:      "101",
+			SenderNickname: "모잉",
+			Text:           "hello",
+			CreateTime:     timestamppb.New(ts),
+		}
+	}
+
+	tests := []struct {
+		name   string
+		in     lobby.ChatMessageInput
+		modify func(m *lobbypb.ChatMessage)
+	}{
+		{
+			name:   "empty_name",
+			in:     lobby.ChatMessageInput{MemberID: "42", Text: "hello"},
+			modify: func(m *lobbypb.ChatMessage) { m.Name = "" },
+		},
+		{
+			name:   "empty_message_id",
+			in:     lobby.ChatMessageInput{MemberID: "42", Text: "hello"},
+			modify: func(m *lobbypb.ChatMessage) { m.MessageId = "" },
+		},
+		{
+			name:   "empty_sender_nickname",
+			in:     lobby.ChatMessageInput{MemberID: "42", Text: "hello"},
+			modify: func(m *lobbypb.ChatMessage) { m.SenderNickname = "" },
+		},
+		{
+			name:   "empty_text",
+			in:     lobby.ChatMessageInput{MemberID: "42", Text: "hello"},
+			modify: func(m *lobbypb.ChatMessage) { m.Text = "" },
+		},
+		{
+			name:   "nil_create_time",
+			in:     lobby.ChatMessageInput{MemberID: "42", Text: "hello"},
+			modify: func(m *lobbypb.ChatMessage) { m.CreateTime = nil },
+		},
+		{
+			name:   "missing_reply_target_when_requested",
+			in:     lobby.ChatMessageInput{MemberID: "42", Text: "hello", ReplyTargetMessageID: "100"},
+			modify: func(_ *lobbypb.ChatMessage) {},
+		},
+		{
+			name: "reply_target_empty_message_id",
+			in:   lobby.ChatMessageInput{MemberID: "42", Text: "hello", ReplyTargetMessageID: "100"},
+			modify: func(m *lobbypb.ChatMessage) {
+				m.ReplyTarget = &lobbypb.ChatReply{SenderNickname: "원본", Text: "hi"}
+			},
+		},
+		{
+			name: "reply_target_empty_sender_nickname",
+			in:   lobby.ChatMessageInput{MemberID: "42", Text: "hello", ReplyTargetMessageID: "100"},
+			modify: func(m *lobbypb.ChatMessage) {
+				m.ReplyTarget = &lobbypb.ChatReply{MessageId: "100", Text: "hi"}
+			},
+		},
+		{
+			name: "reply_target_empty_text",
+			in:   lobby.ChatMessageInput{MemberID: "42", Text: "hello", ReplyTargetMessageID: "100"},
+			modify: func(m *lobbypb.ChatMessage) {
+				m.ReplyTarget = &lobbypb.ChatReply{MessageId: "100", SenderNickname: "원본"}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := validResp()
+			tt.modify(resp)
+			client := newTestLobbyClient(t.Context(), t, &fakeLobbyServer{chatResp: resp})
+			_, err := client.CreateChatMessage(t.Context(), tt.in)
+			if err == nil {
+				t.Fatal("CreateChatMessage() succeeded, want error")
+			}
+			for _, sentinel := range []error{lobby.ErrInvalidChatText, lobby.ErrProfanity, lobby.ErrReplyTargetNotFound, lobby.ErrForbidden} {
+				if errors.Is(err, sentinel) {
+					t.Errorf("invalid response error %v must not wrap %v", err, sentinel)
+				}
 			}
 		})
 	}
