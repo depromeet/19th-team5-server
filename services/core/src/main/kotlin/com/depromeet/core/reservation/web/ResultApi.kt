@@ -9,7 +9,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import org.springframework.security.oauth2.jwt.Jwt
 
 /** [ResultController]의 API 문서. 설계: docs/design/evaluation.md */
-@Tag(name = "결과", description = "면접자가 면접이 끝난 뒤 받은 평가를 본다. 면접관은 번호(면접관 1, 2)와 닉네임·아바타로 보이고 키워드는 면접관별로 나뉜다")
+@Tag(name = "결과", description = "면접자가 면접이 끝난 뒤 받은 평가를 본다. 면접관은 닉네임·아바타로 보이고 키워드는 면접관별로 나뉜다")
 interface ResultApi {
     @Operation(
         summary = "내 결과 봉투",

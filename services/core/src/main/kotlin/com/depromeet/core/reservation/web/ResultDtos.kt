@@ -21,10 +21,8 @@ data class ResultKeywordResponse(
     val type: String,
 )
 
-@Schema(description = "면접관 한 명이 낸 평가. 면접관은 번호와 닉네임·아바타로 보이고 회원 ID와 예약 ID는 없다")
+@Schema(description = "면접관 한 명이 낸 평가. 면접관은 닉네임·아바타로 보이고 회원 ID와 예약 ID는 없다")
 data class ResultInterviewerResponse(
-    @field:Schema(description = "방의 면접관 예약 순서로 고정한 번호", example = "면접관 1")
-    val label: String,
     @field:Schema(description = "탈퇴한 면접관이면 null", example = "단단한 곰")
     val nickname: String?,
     @field:Schema(description = "탈퇴한 면접관이면 null", example = "1")
@@ -62,7 +60,6 @@ data class ResultResponse(
                 interviewers =
                     result.interviewers.map { interviewer ->
                         ResultInterviewerResponse(
-                            label = interviewer.label,
                             nickname = interviewer.nickname,
                             avatarId = interviewer.avatarId,
                             keywords = interviewer.keywords.map { ResultKeywordResponse(it.name, it.label, it.group.name) },

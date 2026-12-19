@@ -20,9 +20,8 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 
-/** 면접관 한 명이 낸 평가. 면접관은 「면접관 1」처럼 번호와 닉네임·아바타로 보인다. 키워드는 합산하지 않고 면접관별로 둔다 */
+/** 면접관 한 명이 낸 평가. 면접관은 닉네임·아바타로 보인다. 키워드는 합산하지 않고 면접관별로 둔다 */
 data class ResultInterviewer(
-    val label: String,
     val nickname: String?,
     val avatarId: Int?,
     val keywords: List<EvaluationKeyword>,
@@ -91,11 +90,9 @@ class ResultService(
                     interviewers =
                         interviewers
                             .filter { it.status != ReservationStatus.CANCELED.name || it.reservationId in byInterviewer }
-                            .withIndex()
-                            .mapNotNull { (index, interviewer) ->
+                            .mapNotNull { interviewer ->
                                 byInterviewer[interviewer.reservationId]?.let { evaluation ->
                                     ResultInterviewer(
-                                        label = "면접관 ${index + 1}",
                                         nickname = interviewer.nickname,
                                         avatarId = interviewer.avatarId,
                                         keywords = evaluation.keywords.sortedWith(compareBy<EvaluationKeyword> { it.group }.thenBy { it }),

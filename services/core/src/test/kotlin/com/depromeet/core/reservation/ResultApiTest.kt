@@ -73,7 +73,8 @@ class ResultApiTest {
                 jsonPath("$.keywords") { doesNotExist() }
                 jsonPath("$.comments") { doesNotExist() }
                 jsonPath("$.interviewers.length()") { value(2) }
-                jsonPath("$.interviewers[0].label") { value("면접관 1") }
+                jsonPath("$.interviewers[0].label") { doesNotExist() }
+                jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
                 jsonPath("$.interviewers[0].keywords.length()") { value(3) }
                 jsonPath("$.interviewers[0].keywords[0].code") { value("SPECIFIC_EXAMPLE") }
                 jsonPath("$.interviewers[0].keywords[0].label") { value("구체적인 사례") }
@@ -82,7 +83,7 @@ class ResultApiTest {
                 jsonPath("$.interviewers[0].keywords[1].code") { value("JOB_UNDERSTANDING") }
                 jsonPath("$.interviewers[0].keywords[2].code") { value("LACKS_EVIDENCE") }
                 jsonPath("$.interviewers[0].keywords[2].type") { value("IMPROVEMENT") }
-                jsonPath("$.interviewers[1].label") { value("면접관 2") }
+                jsonPath("$.interviewers[1].nickname") { value("둘째 면접관") }
                 jsonPath("$.interviewers[1].keywords.length()") { value(3) }
                 jsonPath("$.interviewers[1].keywords[0].code") { value("SPECIFIC_EXAMPLE") }
                 jsonPath("$.interviewers[1].keywords[1].code") { value("LACKS_EVIDENCE") }
@@ -98,9 +99,9 @@ class ResultApiTest {
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
-                jsonPath("$.interviewers[0].label") { value("면접관 1") }
+                jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
                 jsonPath("$.interviewers[0].comment") { value(null) }
-                jsonPath("$.interviewers[1].label") { value("면접관 2") }
+                jsonPath("$.interviewers[1].nickname") { value("둘째 면접관") }
                 jsonPath("$.interviewers[1].comment") { value("구조만 다듬으면 좋겠어요.") }
             }
     }
@@ -123,7 +124,7 @@ class ResultApiTest {
     }
 
     @Test
-    fun `탈퇴한 면접관은 닉네임과 아바타가 null이고 번호는 그대로다`() {
+    fun `탈퇴한 면접관은 닉네임과 아바타가 null이다`() {
         evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "남긴 한 줄 평")
         jdbc.update("UPDATE member SET status = 'WITHDRAWN', nickname = NULL, avatar_id = NULL WHERE email = 'i1@example.com'")
 
@@ -131,7 +132,6 @@ class ResultApiTest {
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
                 status { isOk() }
-                jsonPath("$.interviewers[0].label") { value("면접관 1") }
                 jsonPath("$.interviewers[0].nickname") { value(null) }
                 jsonPath("$.interviewers[0].avatarId") { value(null) }
                 jsonPath("$.interviewers[0].comment") { value("남긴 한 줄 평") }
@@ -232,7 +232,7 @@ class ResultApiTest {
     }
 
     @Test
-    fun `면접관 번호는 제출 순서와 상관없이 방의 면접관 순서로 고정이다`() {
+    fun `면접관 순서는 제출 순서와 상관없이 방의 면접관 순서로 고정이다`() {
         endRoomToday()
         evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("TOO_FAST"), "둘째가 먼저")
         evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "첫째가 나중")
@@ -240,9 +240,9 @@ class ResultApiTest {
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
-                jsonPath("$.interviewers[0].label") { value("면접관 1") }
+                jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
                 jsonPath("$.interviewers[0].comment") { value("첫째가 나중") }
-                jsonPath("$.interviewers[1].label") { value("면접관 2") }
+                jsonPath("$.interviewers[1].nickname") { value("둘째 면접관") }
                 jsonPath("$.interviewers[1].comment") { value("둘째가 먼저") }
             }
     }
@@ -258,7 +258,7 @@ class ResultApiTest {
             .andExpect {
                 status { isOk() }
                 jsonPath("$.interviewers.length()") { value(1) }
-                jsonPath("$.interviewers[0].label") { value("면접관 1") }
+                jsonPath("$.interviewers[0].nickname") { value("첫째 면접관") }
             }
     }
 

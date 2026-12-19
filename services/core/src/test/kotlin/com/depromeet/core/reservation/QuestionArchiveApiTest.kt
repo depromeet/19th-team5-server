@@ -46,14 +46,14 @@ class QuestionArchiveApiTest {
     }
 
     @Test
-    fun `방과 면접자별로 묶어 최근 방부터 주고 면접자는 방 안의 순서로 부른다`() {
+    fun `방별로 묶어 최근 방부터 주고 면접자는 구분하지 않는다`() {
         val recent = insertRoom(daysAgo(10))
         val older = insertRoom(daysAgo(30))
         val recentMine = insertReservation(recent, me, "INTERVIEWER")
         val olderMine = insertReservation(older, me, "INTERVIEWER")
-        val recentA = insertReservation(recent, insertMember("a@example.com"), "INTERVIEWEE")
-        val recentB = insertReservation(recent, insertMember("b@example.com"), "INTERVIEWEE")
-        val olderA = insertReservation(older, insertMember("c@example.com"), "INTERVIEWEE")
+        val recentA = insertReservation(recent, insertMember("a@example.com", "수달"), "INTERVIEWEE")
+        val recentB = insertReservation(recent, insertMember("b@example.com", "토끼"), "INTERVIEWEE")
+        val olderA = insertReservation(older, insertMember("c@example.com", "고래"), "INTERVIEWEE")
         insertQuestion(recentMine, recentA, 0, "Q-a1", "의도 a1", "방향 a1")
         insertQuestion(recentMine, recentA, 1, "Q-a2", "의도 a2", null)
         insertQuestion(recentMine, recentB, 0, "Q-b1", "의도 b1", null)
@@ -63,24 +63,24 @@ class QuestionArchiveApiTest {
             .get("/api/v1/members/me/questions") { bearer(token) }
             .andExpect {
                 status { isOk() }
-                jsonPath("$.groups.length()") { value(3) }
+                jsonPath("$.groups.length()") { value(2) }
                 jsonPath("$.groups[0].roomId") { value(recent) }
-                jsonPath("$.groups[0].intervieweeLabel") { value("면접자 A") }
-                jsonPath("$.groups[0].questions.length()") { value(2) }
+                jsonPath("$.groups[0].intervieweeLabel") { doesNotExist() }
+                jsonPath("$.groups[0].intervieweeNickname") { doesNotExist() }
+                jsonPath("$.groups[0].questions.length()") { value(3) }
                 jsonPath("$.groups[0].questions[0].question") { value("Q-a1") }
                 jsonPath("$.groups[0].questions[0].intent") { value("의도 a1") }
                 jsonPath("$.groups[0].questions[0].answerGuide") { value("방향 a1") }
                 jsonPath("$.groups[0].questions[1].question") { value("Q-a2") }
                 jsonPath("$.groups[0].questions[1].answerGuide") { value(null) }
-                jsonPath("$.groups[1].roomId") { value(recent) }
-                jsonPath("$.groups[1].intervieweeLabel") { value("면접자 B") }
-                jsonPath("$.groups[2].roomId") { value(older) }
-                jsonPath("$.groups[2].intervieweeLabel") { value("면접자 A") }
+                jsonPath("$.groups[0].questions[2].question") { value("Q-b1") }
+                jsonPath("$.groups[1].roomId") { value(older) }
+                jsonPath("$.groups[1].questions.length()") { value(1) }
             }
     }
 
     @Test
-    fun `닉네임과 회원 정보는 내리지 않는다`() {
+    fun `면접자의 닉네임과 이메일과 회원 ID는 내리지 않는다`() {
         val room = insertRoom(daysAgo(1))
         val mine = insertReservation(room, me, "INTERVIEWER")
         val target = insertReservation(room, insertMember("a@example.com"), "INTERVIEWEE")
@@ -186,7 +186,7 @@ class QuestionArchiveApiTest {
         val canceledTarget = insertReservation(room, insertMember("c@example.com"), "INTERVIEWEE")
         val withdrawnMember = insertMember("d@example.com")
         val withdrawnTarget = insertReservation(room, withdrawnMember, "INTERVIEWEE")
-        val keptTarget = insertReservation(room, insertMember("e@example.com"), "INTERVIEWEE")
+        val keptTarget = insertReservation(room, insertMember("e@example.com", "남는 곰"), "INTERVIEWEE")
         insertQuestion(mine, canceledTarget, 0, "취소한 면접자 질문", "의도", null)
         insertQuestion(mine, withdrawnTarget, 0, "탈퇴한 면접자 질문", "의도", null)
         insertQuestion(mine, keptTarget, 0, "남는 질문", "의도", null)
@@ -197,12 +197,11 @@ class QuestionArchiveApiTest {
             withdrawnMember,
         )
 
-        // 남는 면접자는 취소·탈퇴를 뺀 순서로 세므로 면접자 A가 된다
+        // 취소·탈퇴한 면접자의 질문은 빠지고 남는 질문만 내려간다
         mockMvc
             .get("/api/v1/members/me/questions") { bearer(token) }
             .andExpect {
                 jsonPath("$.groups.length()") { value(1) }
-                jsonPath("$.groups[0].intervieweeLabel") { value("면접자 A") }
                 jsonPath("$.groups[0].questions[0].question") { value("남는 질문") }
             }
     }
@@ -231,12 +230,16 @@ class QuestionArchiveApiTest {
 
     private fun memberId(email: String): Long = jdbc.queryForObject("SELECT id FROM member WHERE email = ?", Long::class.java, email)!!
 
-    private fun insertMember(email: String): Long =
+    private fun insertMember(
+        email: String,
+        nickname: String = "조용한 고래",
+    ): Long =
         jdbc.queryForObject(
             "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, career_level, created_at, updated_at) " +
-                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', '조용한 고래', 1, 'Y1_TO_3', now(), now()) RETURNING id",
+                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', ?, 1, 'Y1_TO_3', now(), now()) RETURNING id",
             Long::class.java,
             email,
+            nickname,
         )!!
 
     private fun insertRoom(startsAt: Instant): Long =

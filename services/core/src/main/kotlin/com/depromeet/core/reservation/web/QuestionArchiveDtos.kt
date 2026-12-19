@@ -7,8 +7,6 @@ import java.time.Instant
 data class QuestionArchiveGroupResponse(
     val roomId: Long,
     val startsAt: Instant,
-    @field:Schema(description = "방 안의 면접자 순서로 붙인 이름. 면접자의 닉네임은 내리지 않는다", example = "면접자 A")
-    val intervieweeLabel: String,
     @field:Schema(description = "화면 순서대로. 1개 이상")
     val questions: List<QuestionItemResponse>,
 )
@@ -24,7 +22,6 @@ data class QuestionArchiveResponse(
                     QuestionArchiveGroupResponse(
                         group.roomId,
                         group.startsAt,
-                        group.intervieweeLabel,
                         group.questions.map { QuestionItemResponse(it.question, it.intent, it.answerGuide) },
                     )
                 },
