@@ -1,5 +1,5 @@
 // Package lobby manages 3D lobby WebSocket sessions, 10-member channel
-// assignment, presence counts, and avatar space synchronization.
+// assignment, presence counts, avatar space synchronization, and world chat.
 package lobby
 
 import (
@@ -9,10 +9,13 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/time/rate"
 )
 
 // ErrForbidden reports that the member is not permitted to enter the lobby
@@ -138,17 +141,17 @@ func (e *parseError) payload() errorPayload {
 	}
 }
 
-func parseEnvelope(data []byte) (string, *parseError) {
+func parseEnvelope(data []byte) (string, jsontext.Value, *parseError) {
 	var env clientEnvelope
 	if err := json.Unmarshal(data, &env); err != nil {
-		return "", unmarshalError(err)
+		return "", nil, unmarshalError(err)
 	}
 	switch env.Payload.Kind() {
 	case jsontext.KindInvalid, jsontext.KindNull, jsontext.KindBeginObject:
 	default:
-		return "", &parseError{cause: causePayloadNotObject, field: "/payload"}
+		return "", nil, &parseError{cause: causePayloadNotObject, field: "/payload"}
 	}
-	return env.Type, nil
+	return env.Type, env.Payload, nil
 }
 
 func unmarshalError(err error) *parseError {
@@ -175,11 +178,12 @@ type conn interface {
 }
 
 type session struct {
-	member Member
-	conn   conn
-	pid    string
-	seq    uint64
-	ch     *channel
+	member      Member
+	conn        conn
+	pid         string
+	seq         uint64
+	ch          *channel
+	chatLimiter *rate.Limiter
 }
 
 type channel struct {
@@ -197,17 +201,27 @@ type hub struct {
 	channels            map[uint64]*channel
 	byMember            map[string]*session
 	newSpaceRoom        SpaceRoomFactory
+	chatStore           ChatStore
+	logger              *slog.Logger
 	presenceInterval    time.Duration
 	presenceTimer       *time.Timer
 	lastBroadcastOnline int
+	chatCancels         map[*context.CancelFunc]struct{}
+	chatWg              sync.WaitGroup
 }
 
-func newHub(newSpaceRoom SpaceRoomFactory, presenceInterval time.Duration) *hub {
+func newHub(newSpaceRoom SpaceRoomFactory, chatStore ChatStore, presenceInterval time.Duration, logger *slog.Logger) *hub {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	return &hub{
 		channels:         make(map[uint64]*channel),
 		byMember:         make(map[string]*session),
 		newSpaceRoom:     newSpaceRoom,
+		chatStore:        chatStore,
+		logger:           logger,
 		presenceInterval: presenceInterval,
+		chatCancels:      make(map[*context.CancelFunc]struct{}),
 	}
 }
 
@@ -220,11 +234,12 @@ func (h *hub) join(ctx context.Context, member Member, c conn) *session {
 
 	if existing, ok := h.byMember[member.MemberID]; ok {
 		sess := &session{
-			member: member,
-			conn:   c,
-			pid:    existing.pid,
-			seq:    existing.seq,
-			ch:     existing.ch,
+			member:      member,
+			conn:        c,
+			pid:         existing.pid,
+			seq:         existing.seq,
+			ch:          existing.ch,
+			chatLimiter: existing.chatLimiter,
 		}
 		h.byMember[member.MemberID] = sess
 		existing.ch.sessions[member.MemberID] = sess
@@ -245,11 +260,12 @@ func (h *hub) join(ctx context.Context, member Member, c conn) *session {
 	seq := h.nextParticipantSeq
 	pid := fmt.Sprintf("p%d", seq)
 	sess := &session{
-		member: member,
-		conn:   c,
-		pid:    pid,
-		seq:    seq,
-		ch:     ch,
+		member:      member,
+		conn:        c,
+		pid:         pid,
+		seq:         seq,
+		ch:          ch,
+		chatLimiter: rate.NewLimiter(rate.Every(time.Second), 1),
 	}
 	h.byMember[member.MemberID] = sess
 	ch.sessions[member.MemberID] = sess
@@ -304,7 +320,7 @@ func (h *hub) pickChannelLocked() *channel {
 
 // handleMessage parses and dispatches one client message for sess.
 func (h *hub) handleMessage(ctx context.Context, sess *session, data []byte) {
-	typ, parseErr := parseEnvelope(data)
+	typ, payload, parseErr := parseEnvelope(data)
 	if parseErr != nil {
 		sess.conn.send(marshalServerMessage(typeError, parseErr.payload()))
 		return
@@ -319,6 +335,8 @@ func (h *hub) handleMessage(ctx context.Context, sess *session, data []byte) {
 			sess.ch.space.Receive(ctx, sess.pid, data)
 		}
 		h.mu.Unlock()
+	case strings.HasPrefix(typ, "chat.") && h.chatStore != nil:
+		h.handleChatMessage(ctx, sess, typ, payload)
 	default:
 		sess.conn.send(marshalServerMessage(typeError, (&parseError{cause: causeUnknownType, field: "/type"}).payload()))
 	}
@@ -329,7 +347,10 @@ func (h *hub) handleMessage(ctx context.Context, sess *session, data []byte) {
 func (h *hub) leave(ctx context.Context, sess *session) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.leaveLocked(ctx, sess)
+}
 
+func (h *hub) leaveLocked(ctx context.Context, sess *session) {
 	if h.byMember[sess.member.MemberID] != sess {
 		return
 	}
@@ -409,13 +430,30 @@ func (h *hub) flushPresence() {
 	}
 }
 
+// cancelChats marks the hub closed so no new chat saves start, and cancels all
+// in-flight CreateChatMessage calls.
+func (h *hub) cancelChats() {
+	h.mu.Lock()
+	h.closed = true
+	cancels := make([]context.CancelFunc, 0, len(h.chatCancels))
+	for cancel := range h.chatCancels {
+		cancels = append(cancels, *cancel)
+	}
+	h.mu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
 func (h *hub) shutdown() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-
 	h.closed = true
 	if h.presenceTimer != nil {
 		h.presenceTimer.Stop()
 		h.presenceTimer = nil
 	}
+	h.mu.Unlock()
+
+	h.chatWg.Wait()
 }
