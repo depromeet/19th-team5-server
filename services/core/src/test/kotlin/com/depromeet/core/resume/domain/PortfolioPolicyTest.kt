@@ -45,9 +45,9 @@ class PortfolioPolicyTest {
     }
 
     @Test
-    fun `객체 키는 회원 ID와 UUID뿐이고 매번 다르다`() {
+    fun `객체 키는 UUID뿐이고 매번 다르다`() {
         val id = UUID.fromString("123e4567-e89b-12d3-a456-426614174000")
-        assertThat(PortfolioPolicy.objectKey(7, id)).isEqualTo("portfolios/7/123e4567-e89b-12d3-a456-426614174000.pdf")
-        assertThat(PortfolioPolicy.objectKey(7)).isNotEqualTo(PortfolioPolicy.objectKey(7))
+        assertThat(PortfolioPolicy.objectKey(id)).isEqualTo("portfolios/123e4567-e89b-12d3-a456-426614174000.pdf")
+        assertThat(PortfolioPolicy.objectKey()).isNotEqualTo(PortfolioPolicy.objectKey())
     }
 }

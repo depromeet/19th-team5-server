@@ -177,6 +177,12 @@ class S3PortfolioStorageTest {
     }
 
     @Test
+    fun `면접관의 남은 열람 시간이 S3 서명에 반영된다`() {
+        val download = storage.presignDownload("portfolios/example.pdf", "example.pdf", Duration.ofSeconds(9))
+        assertThat(URI.create(download.url).rawQuery.split("&")).contains("X-Amz-Expires=9")
+    }
+
+    @Test
     fun `읽기 URL로 내려받으면 한글 파일 이름이 Content-Disposition에 실린다`() {
         put(storage.presignUpload("portfolios/7/dl.pdf", 1500), pdf(1500))
 

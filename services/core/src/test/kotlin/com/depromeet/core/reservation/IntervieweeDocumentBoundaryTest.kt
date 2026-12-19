@@ -12,6 +12,7 @@ import com.depromeet.core.reservation.service.IntervieweeDocumentService
 import com.depromeet.core.reservation.service.ParticipationService
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
+import com.depromeet.core.resume.service.PortfolioService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -44,6 +45,8 @@ class IntervieweeDocumentBoundaryTest {
 
     @Autowired lateinit var coverLetterService: CoverLetterService
 
+    @Autowired lateinit var portfolioService: PortfolioService
+
     @Autowired lateinit var memberService: MemberService
 
     private var interviewerId = 0L
@@ -52,7 +55,7 @@ class IntervieweeDocumentBoundaryTest {
     @BeforeEach
     fun setUp() {
         jdbc.execute(
-            "TRUNCATE cover_letter, experience, evaluation_keyword, evaluation, reservation, interview_room, refresh_token, " +
+            "TRUNCATE portfolio, cover_letter, experience, evaluation_keyword, evaluation, reservation, interview_room, refresh_token, " +
                 "refresh_token_family, member RESTART IDENTITY CASCADE",
         )
         interviewerId = insertMember("interviewer@example.com")
@@ -101,6 +104,7 @@ class IntervieweeDocumentBoundaryTest {
             roomRepository,
             experienceService,
             coverLetterService,
+            portfolioService,
             memberService,
             ParticipationService(reservationRepository, clock),
             AuthorizationService(Clock.fixed(authorizationNow, ZoneOffset.UTC)),

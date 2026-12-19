@@ -3,6 +3,7 @@ package com.depromeet.core.resume.storage
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -18,7 +19,11 @@ class FakePortfolioStorage : PortfolioStorage {
     /** 저장소를 부르는 순간에 끼어들어 볼 것이 있을 때. 예: 그때 DB 잠금이 풀려 있는가 */
     @Volatile var onCall: (() -> Unit)? = null
 
+    /** 읽기 링크 발급이 실패해야 하는 객체 키 */
+    val failingDownloadKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     fun reset() {
+        failingDownloadKeys.clear()
         objects.clear()
         deleted.clear()
         onCall = null
@@ -48,9 +53,11 @@ class FakePortfolioStorage : PortfolioStorage {
     override fun presignDownload(
         objectKey: String,
         fileName: String,
+        ttl: Duration?,
     ): PresignedDownload {
         onCall?.invoke()
-        return PresignedDownload("http://fake/download/$objectKey", Instant.now().plusSeconds(300))
+        check(objectKey !in failingDownloadKeys) { "읽기 링크 발급 실패(테스트)" }
+        return PresignedDownload("http://fake/download/$objectKey", Instant.now().plus(ttl ?: Duration.ofSeconds(300)))
     }
 
     override fun inspect(objectKey: String): StoredObject? {

@@ -27,11 +27,8 @@ object PortfolioPolicy {
         maxFileBytes: Long,
     ): Boolean = sizeBytes in 1..maxFileBytes
 
-    /** 객체 키에는 회원 ID와 UUID만 쓴다. 파일 이름을 넣지 않는다 */
-    fun objectKey(
-        memberId: Long,
-        id: UUID = UUID.randomUUID(),
-    ): String = "$FINAL_PREFIX/$memberId/$id.pdf"
+    /** 객체 키에는 UUID만 쓴다. 서명 URL 경로에 회원 ID가 노출되지 않게 한다 */
+    fun objectKey(id: UUID = UUID.randomUUID()): String = "$FINAL_PREFIX/$id.pdf"
 
     /**
      * 브라우저가 올리는 키. 업로드 URL은 이 키에만 쓸 수 있다.

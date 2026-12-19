@@ -172,7 +172,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 | `member_id` | `BIGINT` NOT NULL FK → `member` | |
 | `file_name` | `VARCHAR(255)` NOT NULL | 화면에 보이는 이름. 객체 키에는 쓰지 않는다 |
 | `size_bytes` | `BIGINT` NOT NULL | 시작 때 선언한 크기. 완료 때 실제 크기와 같은지 확인한다 |
-| `object_key` | `VARCHAR(200)` NOT NULL UNIQUE | `portfolios/{memberId}/{uuid}.pdf`. 업로드 키는 저장하지 않고 이 값에서 `portfolio-uploads/…`로 만든다 |
+| `object_key` | `VARCHAR(200)` NOT NULL UNIQUE | `portfolios/{uuid}.pdf`. 업로드 키는 저장하지 않고 이 값에서 `portfolio-uploads/…`로 만든다 |
 | `status` | `VARCHAR(16)` NOT NULL | `PENDING`, `COMPLETE` |
 | `expires_at` | `TIMESTAMPTZ` NOT NULL | `PENDING`이 정리 대상이 되는 시각. 발급 15분 뒤(업로드 URL 유효 5분 + 완료 호출 여유, 개발 임시값) |
 | `created_at` | `TIMESTAMPTZ` NOT NULL | |
@@ -194,10 +194,10 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
    a. SELECT status FROM member WHERE id = 7 FOR UPDATE   → WITHDRAWN이면 401 INVALID_TOKEN
    b. DELETE FROM portfolio WHERE member_id = 7 AND status = 'PENDING' AND expires_at < now()  (지운 object_key를 기억)
    c. COMPLETE + PENDING 개수 ≥ 상한이면 409 PORTFOLIO_LIMIT_REACHED
-   d. INSERT (status = 'PENDING', expires_at = now() + 15분, object_key = portfolios/7/{uuid}.pdf)
+   d. INSERT (status = 'PENDING', expires_at = now() + 15분, object_key = portfolios/{uuid}.pdf)
    e. 커밋
 3. 커밋 뒤: b에서 지운 행의 객체 삭제(실패하면 로그만), presigned PUT 서명
-   (키는 portfolio-uploads/7/{uuid}.pdf, Content-Length = sizeBytes, Content-Type = application/pdf, 유효 5분, 공개 주소)
+   (키는 portfolio-uploads/{uuid}.pdf, Content-Length = sizeBytes, Content-Type = application/pdf, 유효 5분, 공개 주소)
 4. 201 { id, fileName, sizeBytes, upload: { url, method: "PUT", headers, expiresAt } }
 
 업로드  브라우저 → S3  PUT {url}   (진행률은 브라우저가 표시)
@@ -223,6 +223,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 - `expires_at`이 지난 `PENDING`에는 완료를 받지 않고 404로 끝낸다. 객체는 다음 시작 요청이 지운다
 - 삭제 `DELETE /portfolios/{id}`: `COMPLETE`와 `PENDING` 모두 지울 수 있다. 행을 지운 뒤 객체를 지운다(실패하면 로그). 남의 것이거나 없으면 404
 - 읽기 링크 `GET /portfolios/{id}/file`: `COMPLETE`만. 5분짜리 presigned GET을 공개 주소로 서명한다. `response-content-disposition`에 `file_name`을 UTF-8 인코딩으로 넣는다
+- 면접관 열람: 면접자 서류 목록(`GET /interview-rooms/{roomId}/interviewees`, [서류 열람](evaluation.md))의 `portfolios`가 같은 `COMPLETE`를 읽어 읽기 링크와 함께 준다. 열람 구간과 같은 방 면접관 검사는 서류 목록 쪽 규칙이다
 - 목록 `GET /portfolios`: `COMPLETE`만, 나중에 올린 것(`completed_at`) 먼저
 - 탈퇴: 같은 트랜잭션에서 그 회원의 `object_key`를 읽어 두고 행을 모두 지운다(`PENDING` 포함). 커밋 뒤 객체를 지운다. 객체 삭제가 실패하면 로그를 남기고 넘어간다
 
@@ -237,7 +238,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 | 버킷 CORS | PUT, GET 허용. origin은 설정 | 같음 |
 
 - 내부 endpoint는 `HeadObject`, 읽기, 삭제에 쓰고, 공개 endpoint는 URL 서명에만 쓴다. 공개 endpoint는 브라우저가 열 수 있는 주소다
-- 버킷은 비공개다. 읽기는 항상 5분짜리 presigned GET으로만 한다
+- 버킷은 비공개다. 읽기는 최대 5분짜리 presigned GET으로만 한다
 
 운영에 올리려면 인프라에서 아래를 따로 준비한다. 코드는 버킷과 CORS를 만들지 않는다(`local` 프로필만 만든다. `dev`와 운영은 만들지 않는다).
 
@@ -294,7 +295,8 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 - 서류는 본인과, 권한 표가 허용한 시간 동안 같은 방 면접관만 본다 (DAT-02)
 - 서류 내용은 로그에 남기지 않는다. 회원 ID와 서류 ID만 남긴다
 - 서류 내용에 `<`, `&`가 들어올 수 있다. 프론트는 HTML이 아닌 텍스트로 그린다
-- 포트폴리오 객체 키에는 회원 ID와 UUID만 쓰고 파일 이름을 넣지 않는다. 버킷은 비공개이고 원본 주소는 응답에 싣지 않는다. 읽기 URL은 5분만 유효하다
+- 새 포트폴리오의 객체 키에는 UUID만 쓴다. 면접관에게 발급하는 읽기 URL은 평가 마감까지 최대 5분간 유효하다.
+- 기존 `portfolios/{memberId}/{uuid}.pdf` 파일은 면접관의 첫 서류 조회 때 새 UUID 경로로 복사한다. 회원 잠금 안에서 기존 키가 그대로인 경우에만 DB를 변경하고 커밋 후 이전 객체를 정리한다. 이전에 발급한 본인 링크는 다시 받아야 할 수 있다. 이전에 실패한 파일은 응답에서 빼고 다음 조회 때 다시 시도한다.
 - 업로드 URL과 읽기 URL은 로그에 남기지 않는다(서명이 들어 있다). 포트폴리오 ID만 남긴다
 
 ## 테스트

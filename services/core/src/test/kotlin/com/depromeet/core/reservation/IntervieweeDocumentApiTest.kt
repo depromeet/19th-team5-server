@@ -34,6 +34,9 @@ class IntervieweeDocumentApiTest {
     @Autowired
     lateinit var jdbc: JdbcTemplate
 
+    @Autowired
+    lateinit var entityManagerFactory: jakarta.persistence.EntityManagerFactory
+
     private lateinit var interviewerToken: String
     private lateinit var intervieweeToken: String
     private var room = 0L
@@ -43,7 +46,7 @@ class IntervieweeDocumentApiTest {
     @BeforeEach
     fun setUp() {
         jdbc.execute(
-            "TRUNCATE cover_letter, experience, evaluation_keyword, evaluation, reservation, interview_room, refresh_token, " +
+            "TRUNCATE portfolio, cover_letter, experience, evaluation_keyword, evaluation, reservation, interview_room, refresh_token, " +
                 "refresh_token_family, member RESTART IDENTITY CASCADE",
         )
         interviewerToken = signup("interviewer@example.com")
@@ -86,6 +89,81 @@ class IntervieweeDocumentApiTest {
                 jsonPath("$.items[1].experiences.length()") { value(0) }
                 jsonPath("$.items[1].coverLetters.length()") { value(0) }
             }
+    }
+
+    @Test
+    fun `완료된 포트폴리오만 나중에 올린 것 먼저 파일 이름과 크기와 읽기 링크로 나온다`() {
+        val a = memberId("a@example.com")
+        portfolio(a, "old.pdf", 100, "COMPLETE", Instant.now().minus(Duration.ofDays(2)))
+        portfolio(a, "new.pdf", 200, "COMPLETE", Instant.now().minus(Duration.ofDays(1)))
+        portfolio(a, "uploading.pdf", 300, "PENDING", null)
+
+        val body =
+            mockMvc
+                .get(path(room)) { bearer(interviewerToken) }
+                .andExpect {
+                    status { isOk() }
+                    header { string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")) }
+                    jsonPath("$.items[0].portfolios.length()") { value(2) }
+                    jsonPath("$.items[0].portfolios[0].fileName") { value("new.pdf") }
+                    jsonPath("$.items[0].portfolios[0].sizeBytes") { value(200) }
+                    jsonPath("$.items[0].portfolios[0].url") { isNotEmpty() }
+                    jsonPath("$.items[0].portfolios[0].expiresAt") { isNotEmpty() }
+                    jsonPath("$.items[0].portfolios[0].id") { doesNotExist() }
+                    jsonPath("$.items[0].portfolios[1].fileName") { value("old.pdf") }
+                    // 포트폴리오가 없는 면접자는 빈 배열이다
+                    jsonPath("$.items[1].portfolios.length()") { value(0) }
+                }.andReturn()
+                .response.contentAsString
+
+        assertThat(body).doesNotContain("uploading.pdf", "portfolios/$a/")
+    }
+
+    @Test
+    fun `면접자 두 명이 모두 포트폴리오를 가져도 각자 자기 것만 나온다`() {
+        portfolio(memberId("a@example.com"), "a1.pdf", 1, "COMPLETE", Instant.now().minus(Duration.ofHours(2)))
+        portfolio(memberId("a@example.com"), "a2.pdf", 2, "COMPLETE", Instant.now().minus(Duration.ofHours(1)))
+        portfolio(memberId("b@example.com"), "b1.pdf", 3, "COMPLETE", Instant.now().minus(Duration.ofHours(3)))
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect {
+                jsonPath("$.items[0].intervieweeId") { value(interviewee1.toInt()) }
+                jsonPath("$.items[0].portfolios.length()") { value(2) }
+                jsonPath("$.items[0].portfolios[0].fileName") { value("a2.pdf") }
+                jsonPath("$.items[0].portfolios[1].fileName") { value("a1.pdf") }
+                jsonPath("$.items[1].intervieweeId") { value(interviewee2.toInt()) }
+                jsonPath("$.items[1].portfolios.length()") { value(1) }
+                jsonPath("$.items[1].portfolios[0].fileName") { value("b1.pdf") }
+                jsonPath("$.items[1].portfolios[0].sizeBytes") { value(3) }
+            }
+    }
+
+    @Test
+    fun `포트폴리오는 면접자 수와 상관없이 쿼리 한 번으로 읽는다`() {
+        portfolio(memberId("a@example.com"), "a.pdf", 1, "COMPLETE", Instant.now())
+        portfolio(memberId("b@example.com"), "b.pdf", 1, "COMPLETE", Instant.now())
+        val statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory::class.java).statistics
+        statistics.isStatisticsEnabled = true
+        try {
+            statistics.clear()
+            mockMvc.get(path(room)) { bearer(interviewerToken) }.andExpect { status { isOk() } }
+
+            val hql =
+                "select p from Portfolio p where p.memberId in :memberIds and p.status = 'COMPLETE' order by p.completedAt desc, p.id desc"
+            assertThat(statistics.getQueryStatistics(hql).executionCount).isEqualTo(1L)
+        } finally {
+            statistics.isStatisticsEnabled = false
+        }
+    }
+
+    @Test
+    fun `업로드 중인 포트폴리오만 있으면 빈 배열이다`() {
+        portfolio(memberId("a@example.com"), "uploading.pdf", 300, "PENDING", null)
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect { jsonPath("$.items[0].portfolios.length()") { value(0) } }
     }
 
     @Test
@@ -233,6 +311,25 @@ class IntervieweeDocumentApiTest {
             description,
             start,
             end,
+        )
+    }
+
+    private fun portfolio(
+        memberId: Long,
+        fileName: String,
+        sizeBytes: Long,
+        status: String,
+        completedAt: Instant?,
+    ) {
+        jdbc.update(
+            "INSERT INTO portfolio (member_id, file_name, size_bytes, object_key, status, expires_at, created_at, completed_at) " +
+                "VALUES (?, ?, ?, ?, ?, now() + interval '1 day', now(), ?)",
+            memberId,
+            fileName,
+            sizeBytes,
+            "portfolios/${java.util.UUID.randomUUID()}.pdf",
+            status,
+            completedAt?.let { Timestamp.from(it) },
         )
     }
 

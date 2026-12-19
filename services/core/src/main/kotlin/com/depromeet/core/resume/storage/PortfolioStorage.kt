@@ -1,5 +1,6 @@
 package com.depromeet.core.resume.storage
 
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -17,6 +18,7 @@ interface PortfolioStorage {
     fun presignDownload(
         objectKey: String,
         fileName: String,
+        ttl: Duration? = null,
     ): PresignedDownload
 
     /** 객체 크기와 앞 5바이트를 읽는다. 객체가 없거나, 읽는 도중 바뀌거나 지워지면 null */
