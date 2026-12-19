@@ -41,4 +41,5 @@ data class RoomReservationFact(
     val role: ReservationRole,
     val reservationStatus: ReservationStatus,
     val memberStatus: MemberStatus,
+    val droppedOutAt: Instant? = null,
 )

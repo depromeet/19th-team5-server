@@ -56,7 +56,28 @@ interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
         pageable: Pageable,
     ): List<AwaitingRoom>
 
-    /** [findAwaitingCapacityCheck]의 한 줄 */
+    /**
+     * 노쇼 확정을 기다리는 방. 확정하지 않았고 시작 시각이 [startsBefore] 이하이며 마감 인원 검사가 끝난(검사했거나 취소된) 방이다.
+     * 인원 검사보다 먼저 확정하면 마감 때 환불됐어야 할 예약자가 노쇼가 된다. 취소된 방도 미출석자는 노쇼다.
+     * 커서는 [findAwaitingCapacityCheck]와 같고 부분 색인 `idx_interview_room_attendance_unchecked`를 탄다.
+     */
+    @Query(
+        """
+        select r.id as id, r.startsAt as startsAt from InterviewRoom r
+        where r.attendanceCheckedAt is null and r.startsAt <= :startsBefore
+          and (r.capacityCheckedAt is not null or r.canceledAt is not null)
+          and (r.startsAt > :afterStartsAt or (r.startsAt = :afterStartsAt and r.id > :afterId))
+        order by r.startsAt, r.id
+        """,
+    )
+    fun findAwaitingAttendanceCheck(
+        startsBefore: Instant,
+        afterStartsAt: Instant,
+        afterId: Long,
+        pageable: Pageable,
+    ): List<AwaitingRoom>
+
+    /** [findAwaitingCapacityCheck]와 [findAwaitingAttendanceCheck]의 한 줄 */
     interface AwaitingRoom {
         val id: Long
         val startsAt: Instant

@@ -81,7 +81,8 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | `session:ws-ticket` | 유효한 액세스 토큰의 주인 | 토큰의 `sub`를 티켓 주체로 사용 | core |
 | `resume:write` | 본인 | | core |
 | `resume:read` | 본인 | | core |
-| `resume:read` | 같은 방 면접관 | 대상이 그 방 면접자이고, `starts_at <= now`(대기실 오픈)부터 평가표 제출 마감(정책 EVL-01, 면접이 끝난 날 23:59:59 KST)까지 | core |
+| `resume:list` | 같은 방 면접관 (중도 이탈 포함) | 이 방 면접자 서류 목록. 시간은 `resume:read`가 본다 | core |
+| `resume:read` | 같은 방 면접관 (중도 이탈 포함) | 대상이 그 방 면접자이고, `starts_at <= now`(대기실 오픈)부터 평가표 제출 마감(정책 EVL-01, 면접이 끝난 날 23:59:59 KST)까지 | core |
 
 - 회원 API(`/api/v1/members/me/**`)는 URL에 회원 ID를 받지 않고 액세스 토큰의 `sub`로만 회원을 찾는다. 다룰 수 있는 회원이 토큰 주인뿐이라 「본인」 검사는 구조상 항상 통과한다. 그래도 `check`를 부르는 것은 모든 라우트가 같은 방식으로 권한 이름을 갖게 하려는 것이다 ([ADR-0032](../adr/0032-authz-check-permission-in-one-place.md))
 - 온보딩은 한 번만, 아바타 변경은 온보딩 뒤에만, 비밀번호 변경은 현재 비밀번호 확인, 탈퇴 회원 거부(401)는 권한이 아니라 회원 규칙이라 `MemberService`·`AuthService`가 검사한다 ([회원 설계](member.md)). 탈퇴 시 비밀번호를 확인하지 않는 것은 정책 ACC-11이다
@@ -207,7 +208,7 @@ GET /api/v1/members/2/resume/files/1
 | `GET /api/v1/interview-rooms/{roomId}/evaluations` | `evaluation:read` |
 | `POST /api/v1/interview-rooms/{roomId}/evaluations` | `evaluation:submit` |
 | `GET /api/v1/reservations/{reservationId}/result` | `feedback:read` |
-| `GET /api/v1/interview-rooms/{roomId}/interviewees` | `resume:read` |
+| `GET /api/v1/interview-rooms/{roomId}/interviewees` | `resume:list`, 면접자마다 `resume:read` |
 | `GET /api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions` | `question:read` |
 | `PUT /api/v1/interview-rooms/{roomId}/interviewees/{intervieweeId}/questions` | `question:write` |
 | `GET /api/v1/members/me/questions` | `question:archive` |
@@ -225,7 +226,7 @@ GET /api/v1/members/2/resume/files/1
 
 `GET /actuator/health`는 Spring Actuator 경로로, MVC 컨트롤러 라우트 목록과 별도로 공개 경로 설정에서 관리한다. 비밀번호 재설정 API와 자소서·포트폴리오 API는 명세 초안만 있고 현재 컨트롤러가 없어 이 목록에는 넣지 않는다.
 
-현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`, `resume:read`(본인만. 같은 방 면접관 경로는 예약 구현과 함께 연결), `resume:write`, `room:list`, `room:read`, `room:create`, `room:cancel`, `reservation:create`, `reservation:read`, `reservation:cancel`, `evaluation:read`, `evaluation:submit`, `feedback:read`, `question:read`, `question:write`, `question:archive`, `room-request:create`, `room-request:list`, `room-request:review`이다. 모든 정책 판단은 이 함수 한곳에서 한다. core의 `Permission`에는 검사 칸에 core가 있는 행만 둔다. 검사 위치가 realtime이거나 미정인 행(`room.setReady`, `interview.sit`, `interview.askQuestion`, `room.leave`, `recording:choose`, `chat:send`, `chat:report`)과 API가 없는 `notice:write`는 넣지 않는다. 위치가 정해지면 그때 추가한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약 API 세 권한(`reservation:*`)은 라우트에서 `MEMBER` 역할만 보고, 온보딩·이용 제한·마감·자리·면접권·남의 예약 판단은 예약 서비스가 한다([예약 설계](reservation.md) 「정한 것」). `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
+현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`, `resume:read`, `resume:list`, `resume:write`, `room:list`, `room:read`, `room:create`, `room:cancel`, `reservation:create`, `reservation:read`, `reservation:cancel`, `evaluation:read`, `evaluation:submit`, `feedback:read`, `question:read`, `question:write`, `question:archive`, `room-request:create`, `room-request:list`, `room-request:review`이다. 모든 정책 판단은 이 함수 한곳에서 한다. core의 `Permission`에는 검사 칸에 core가 있는 행만 둔다. 검사 위치가 realtime이거나 미정인 행(`room.setReady`, `interview.sit`, `interview.askQuestion`, `room.leave`, `recording:choose`, `chat:send`, `chat:report`)과 API가 없는 `notice:write`는 넣지 않는다. 위치가 정해지면 그때 추가한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약 API 세 권한(`reservation:*`)은 라우트에서 `MEMBER` 역할만 보고, 온보딩·이용 제한·마감·자리·면접권·남의 예약 판단은 예약 서비스가 한다([예약 설계](reservation.md) 「정한 것」). `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
 
 ## 테스트
 

@@ -51,6 +51,10 @@ class AuthorizationService(
                     canReadResume(context, now)
                 }
 
+                AuthorizationRule.DOCUMENT_VIEWER -> {
+                    roomFacts(context)?.let { isDocumentViewer(it, context.subjectId) } == true
+                }
+
                 AuthorizationRule.ROOM_INTERVIEWER -> {
                     hasReservationRole(context, context.subjectId, ReservationRole.INTERVIEWER)
                 }
@@ -79,11 +83,25 @@ class AuthorizationService(
         val resource = context.resource as? AuthorizationResource.Resume ?: return false
         if (isOwner(context.subjectId, resource.ownerId)) return true
         val room = resource.room ?: return false
-        return hasReservationRole(room, context.subjectId, ReservationRole.INTERVIEWER) &&
+        return isDocumentViewer(room, context.subjectId) &&
             hasReservationRole(room, resource.targetMemberId, ReservationRole.INTERVIEWEE) &&
             !now.isBefore(room.startsAt) &&
             !now.isAfter(room.evaluationDeadline)
     }
+
+    /** 서류를 보는 면접관. 중도 이탈해도 평가 마감까지 유지한다 (DOC-05). 이 예외는 서류 열람에만 쓴다 */
+    private fun isDocumentViewer(
+        room: RoomAuthorizationFacts,
+        memberId: Long?,
+    ): Boolean =
+        hasReservationRole(room, memberId, ReservationRole.INTERVIEWER) ||
+            room.reservations.any {
+                it.roomId == room.roomId &&
+                    it.memberId == memberId &&
+                    it.role == ReservationRole.INTERVIEWER &&
+                    it.droppedOutAt != null &&
+                    it.memberStatus != MemberStatus.WITHDRAWN
+            }
 
     private fun canJoinRoom(
         context: AuthorizationContext,

@@ -572,7 +572,7 @@ LIMIT 1;
 - 환불은 따로 하지 않는다. 면접권은 예약 행에서 계산하므로(ADR-0037) 면접자 예약이 `CANCELED`가 되면 1장이 돌아온다. 면접관은 보상(`rewarded_at`)을 받기 전이라 바뀌는 것이 없다
 - 한 방이 실패해도 나머지는 계속하고, 실패한 방은 검사하지 않은 채 남아 다음 주기에 다시 시도한다
 - `room-capacity.enabled=false`면 스케줄러가 켜지지 않는다. 테스트는 `RoomCapacityService`를 직접 부른다
-- 지금은 알림(`NTF-02`)을 보내지 않는다. 노쇼 판정 시점의 인원 미달 취소도 아직 없다 (입장 기록 계약 필요)
+- 지금은 알림(`NTF-02`)을 보내지 않는다. 노쇼 판정 시점의 인원 미달 취소는 아래 「면접 수명 주기」가 한다
 
 ### 테스트
 
@@ -589,6 +589,36 @@ LIMIT 1;
 | 이미 검사한 방, 운영자가 취소한 방, 없는 방 | `SKIPPED` |
 | 같은 방을 8개 스레드가 동시에 검사 | 한 번만 취소 |
 | 마이그레이션 시점에 마감된 방 | 검사한 것으로 표시, 취소하지 않음 |
+
+## 면접 수명 주기 (정책 INT-01, INT-04, INT-08, INT-11, MEM-11, TKT-02)
+
+realtime이 알리는 사건은 `InterviewLifecycleService`가 방 행을 잠그고 반영한다. 노쇼는 core 스케줄러가 확정한다 ([ADR-0055](../adr/0055-reservation-core-confirms-no-show-by-time.md)).
+
+### 데이터 (Flyway V18)
+
+- `reservation.attended_at`, `reservation.dropped_out_at`
+- `interview_room.attendance_checked_at`(부분 색인 `WHERE attendance_checked_at IS NULL`), `interview_room.finished_at`
+- `member.restricted_until`
+- 마이그레이션 시점에 시작한 방은 확정한 것으로 두고 `RESERVED`를 `ATTENDED`로 바꾼다. 벌점을 주지 않는다
+
+### 흐름
+
+| 사건 | 처리 | 거절 |
+| --- | --- | --- |
+| `RecordAttendance` | `RESERVED` → `ATTENDED`, `attended_at`. 이미 `ATTENDED`면 성공 | 없는·공개 전 방, 예약 없음, 탈퇴 회원 `NOT_FOUND`. 취소·종료·시작 50분 뒤, `NO_SHOW` `FAILED_PRECONDITION` |
+| 노쇼 확정 (스케줄러, `attendance-check.*`) | 시작 + 11분이 지나고 마감 인원 검사가 끝난 방. `RESERVED` → `NO_SHOW`, 경고 1회. 취소되지 않은 방에서 출석자가 인원 조건(`INT-04`)에 모자라면 방 취소, `ATTENDED` → `CANCELED`/`ROOM_CANCELED` | |
+| `ReportDropout` | `ATTENDED` → `NO_SHOW`, `dropped_out_at`, 경고 1회. 방 취소가 먼저 와 환불된 예약도 되돌린다. 이미 `NO_SHOW`면 성공 | 예약 없음 `NOT_FOUND` |
+| `FinishInterview` | `interview_room.finished_at`. 처음 값을 둔다 | 취소된 방 `FAILED_PRECONDITION` |
+| `CancelInterview` | 방 취소, `ATTENDED` → `CANCELED`/`ROOM_CANCELED`. `RESERVED`는 노쇼 확정에 남긴다 | |
+
+- 잠금은 회원 행 → 방 행 순서다 (ADR-0036). 노쇼 확정은 그 방 예약자의 회원 행을 ID 순으로 먼저 잠근다
+- `finished_at`은 평가표 제출 시작만 앞당긴다(시작 50분 뒤보다 늦어지지 않는다). 마감, 결과 공개, 예약 겹침은 그대로다
+- 참여 횟수는 `ATTENDED`만 센다. `NO_SHOW`인 면접자는 평가 대상과 서류 목록에서 빠지고, `NO_SHOW`인 면접관은 제출·보상 대상이 아니다. 중도 이탈한 면접관의 서류 열람만 평가 마감까지 유지한다 (`DOC-05`)
+
+### 알려진 한계
+
+- realtime은 종료·취소·이탈 통지를 한 번만 보낸다. 잃으면 종료는 시작 50분 뒤로 보고, 이탈은 `ATTENDED`로 남는다
+- 취소와 이탈 통지의 순서는 보장되지 않아, 되돌리기 전 잠깐 면접권이 환불된 것으로 보일 수 있다
 
 ## 하루 방 자동 생성 (정책 RSV-04)
 

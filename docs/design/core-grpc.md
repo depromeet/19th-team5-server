@@ -1,4 +1,4 @@
-# core gRPC 서버 설계 (GetInterview)
+# core gRPC 서버 설계
 
 담당: 노을 | 최종 갱신: 2026-12-19
 
@@ -17,8 +17,7 @@ realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/Ge
 
 **비목표**
 
-- 입장 출석 기록(`ATTENDED`)과 노쇼 처리. 입장 정보 계약이 정해지면 RPC를 따로 더한다.
-- 면접 종료 통지, 질문 이력 저장, 결과 봉투의 `questions` 채우기.
+- 질문 이력 저장, 결과 봉투의 `questions` 채우기.
 - TLS와 mTLS. v1은 평문이고 서버를 나누기 전에 새 ADR로 바꾼다 (ADR-0009).
 - 대기실 오픈 전·면접 종료 판단. realtime이 시작 시각과 `duration`으로 한다 ([면접 진행 설계](interview.md)).
 
@@ -58,6 +57,7 @@ sequenceDiagram
 | `Interview` 필드 | 값 |
 | --- | --- |
 | `name` | 요청받은 `interviews/{id}` 그대로 |
+| `waiting_room_open_time` | 예약 시각 `interview_room.starts_at` (대기실 오픈). realtime은 없으면 응답을 거절한다 |
 | `start_time` | 면접 시작 시각 = `interview_room.starts_at + 20분`(대기실 준비 `RoomStatus.PREPARATION_LENGTH`). 예약 시각 `starts_at`은 대기실 오픈이다 |
 | `duration` | `RoomStatus.INTERVIEW_LENGTH`(30분). 조기 종료(INT-08)가 생기면 이 한 곳만 바꾼다 |
 | `participants[].member_id` | `reservation.member_id` 문자열 (WebSocket 티켓 `sub`와 같다) |
@@ -71,6 +71,10 @@ sequenceDiagram
 - 한 회원이 같은 방에 취소 예약과 새 예약을 모두 가질 수 있으므로, 취소가 아닌 예약만 센다.
 - 정렬은 예약 ID 순으로 고정한다. 응답 순서가 호출마다 달라지지 않게 한다.
 - 닉네임이나 아바타가 비어 있는 활성 회원은 있어서는 안 된다(예약은 온보딩이 끝나야 가능). 그래도 나오면 그 한 명 때문에 방 전체가 `1013`으로 닫히지 않도록 그 참가자를 응답에서 빼고 `error` 로그를 남긴다.
+
+### 쓰기 RPC
+
+`RecordAttendance`, `ReportDropout`, `FinishInterview`, `CancelInterview`는 [예약 설계](reservation.md) 「면접 수명 주기」를 따른다. 공통으로 `name`은 위 형식 검사를 하고, `member_id`가 양의 정수가 아니거나 시각이 없거나 `Timestamp` 범위를 벗어나거나 취소 이유가 `REASON_UNSPECIFIED`면 `INVALID_ARGUMENT`다.
 
 ## 구현
 
@@ -142,7 +146,6 @@ gRPC 서버는 Spring Security의 HTTP 필터 체인을 거치지 않는다. 사
 ## 열린 질문
 
 - 닉네임·아바타가 비어 있는 활성 회원을 응답에서 빼는 처리(위 「참가자 범위」)는 임시 판단이다. 데이터상 없어야 하는 경우이므로, 실제로 생기면 온보딩 검증을 고치는 쪽이 맞다.
-- 입장 출석 기록 RPC는 영훈님과 정하는 입장 정보 계약에서 정해진다. 이 문서의 범위가 아니다.
 
 ## 관련 결정
 
@@ -151,4 +154,5 @@ gRPC 서버는 Spring Security의 HTTP 필터 체인을 거치지 않는다. 사
 - [탈퇴한 회원의 예약은 취소하지 않고 자리 셈에서 뺀다](../adr/0038-reservation-skip-withdrawn-members-instead-of-canceling.md)
 - [방 상태는 시간으로 계산한다](../adr/0039-reservation-derive-room-status-from-time.md)
 - [core gRPC 서버는 Spring Boot starter로 만들고 JWT 자동 인증을 끈다](../adr/0042-core-grpc-server-with-spring-boot-starter.md)
+- [노쇼는 core 스케줄러가 시각으로 확정한다](../adr/0055-reservation-core-confirms-no-show-by-time.md)
 - [대기실 타임라인·노쇼 차단·출석 기록과 확장 gRPC 계약을 realtime에 도입한다](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)

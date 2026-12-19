@@ -1,6 +1,6 @@
 # 회원 설계
 
-담당: 노을 | 최종 갱신: 2026-12-01
+담당: 노을 | 최종 갱신: 2026-12-19
 
 ## 개요
 
@@ -24,7 +24,6 @@ core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)
 
 - 경험·경력, 자기소개서, 포트폴리오 PDF (피그마 A-05). [서류 설계](resume.md)가 다룬다
 - 레벨, 면접 횟수, 면접권 수. 예약의 참석 기록과 면접권 내역이 있어야 계산할 수 있어서 예약 설계에서 `me` 응답에 붙인다
-- 노쇼 경고를 쌓는 규칙과 이용 제한(`RESTRICTED`) 기준. 노쇼 판정과 함께 예약 설계에서 정한다. 여기서는 경고 횟수 컬럼만 둔다
 - 직군(`jobCategory`). 온보딩 화면에 없다. 면접방 개설 요청의 직군은 예약 설계에서 정한다
 - 닉네임 변경, 닉네임 유일성
 - 아바타 목록 API. 아바타는 2종이고 서버에 고정 목록으로 둔다
@@ -46,7 +45,8 @@ core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)
 | `nickname` | `VARCHAR(60)` NULL | 온보딩 전이면 NULL. 6자는 서버가 보이는 글자로 센다. 컬럼은 코드 포인트 상한(6자 × 글자당 10) |
 | `avatar_id` | `SMALLINT` NULL | 온보딩 전이면 NULL. 1, 2 |
 | `career_level` | `VARCHAR(20)` NULL | 선택 입력이라 온보딩 뒤에도 NULL일 수 있다. 아래 값 목록 |
-| `warning_count` | `INT` NOT NULL DEFAULT 0 | 노쇼 경고 횟수. 이 문서에서는 읽기만 한다 |
+| `warning_count` | `INT` NOT NULL DEFAULT 0 | 노쇼 경고 횟수 (아래 「노쇼 경고와 이용 제한」) |
+| `restricted_until` | `TIMESTAMPTZ` NULL | 이용 제한이 풀리는 시각 (Flyway V18) |
 
 V1 컬럼도 하나 바꾼다.
 
@@ -64,6 +64,13 @@ V1 컬럼도 하나 바꾼다.
 - `ck_member_avatar_id`: `avatar_id IN (1, 2)`
 - `ck_member_warning_count`: `warning_count >= 0`
 - 닉네임에는 유니크 제약을 두지 않는다
+
+**노쇼 경고와 이용 제한** (`MEM-11`, [예약 설계](reservation.md) 「면접 수명 주기」)
+
+- 노쇼와 5분 이상 중도 이탈마다 경고 1회. 2회가 되면 `restricted_until = 지금 + 7일`
+- 제한은 저장하지 않고 `restricted_until > 지금`으로 계산한다(`Member.statusAt`). 해제 작업은 없고 `status` 컬럼은 바꾸지 않는다
+- 제한 중의 경고는 기간을 늘리지 않는다. 풀린 뒤에는 1회부터 다시 센다(`warningCountAt`)
+- 제한 중에는 예약과 개설 요청이 403 `MEMBER_RESTRICTED`다
 
 **경력 구분 값**
 
@@ -91,8 +98,8 @@ stateDiagram-v2
 
     [*] --> Fresh : 회원가입
     Fresh --> Active : 온보딩
-    Active --> Restricted : 노쇼 경고 누적 (예약 설계)
-    Restricted --> Active : 제한 해제 (예약 설계)
+    Active --> Restricted : 노쇼 경고 2회
+    Restricted --> Active : 7일 경과
     Fresh --> Withdrawn : 탈퇴
     Active --> Withdrawn : 탈퇴
     Restricted --> Withdrawn : 탈퇴

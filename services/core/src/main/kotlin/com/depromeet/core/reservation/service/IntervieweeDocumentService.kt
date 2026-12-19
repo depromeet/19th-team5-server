@@ -59,7 +59,7 @@ class IntervieweeDocumentService(
         val room = roomRepository.findById(roomId).orElseThrow { BusinessException(ErrorCode.NOT_FOUND) }
         val facts = factsOf(room)
         authorizationService.check(
-            Permission.EVALUATION_READ,
+            Permission.RESUME_LIST,
             AuthorizationContext(memberId, roles, AuthorizationResource.Room(facts)),
             now,
         )

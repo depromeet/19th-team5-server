@@ -45,7 +45,7 @@ interface EvaluationRepository : JpaRepository<Evaluation, Long> {
     fun findAllByIntervieweeReservationIdOrderByInterviewerReservationId(intervieweeReservationId: Long): List<Evaluation>
 
     /**
-     * 이 방에서 면접관이 맡은 면접자: 취소되지 않았고 탈퇴하지 않은 면접자 예약 전부 (예약 ID 순).
+     * 이 방에서 면접관이 맡은 면접자: 취소·노쇼(중도 이탈 포함)가 아니고 탈퇴하지 않은 면접자 예약 전부 (예약 ID 순).
      * `submitted`는 [interviewerReservationId] 면접관이 이미 평가표를 냈는지. 탈퇴한 면접자는 빠진다 (ACC-13).
      */
     @Query(
@@ -57,7 +57,8 @@ interface EvaluationRepository : JpaRepository<Evaluation, Long> {
                        WHERE e.interviewer_reservation_id = :interviewerReservationId AND e.interviewee_reservation_id = t.id
                    ) AS submitted
             FROM reservation t JOIN member m ON m.id = t.member_id
-            WHERE t.room_id = :roomId AND t.role = 'INTERVIEWEE' AND t.status <> 'CANCELED' AND m.status <> 'WITHDRAWN'
+            WHERE t.room_id = :roomId AND t.role = 'INTERVIEWEE' AND t.status NOT IN ('CANCELED', 'NO_SHOW')
+              AND m.status <> 'WITHDRAWN'
             ORDER BY t.id
             """,
         nativeQuery = true,

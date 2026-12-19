@@ -66,7 +66,7 @@ class ReservationService(
                     memberRepository.findByIdForReservation(memberId)?.takeIf { it.status != MemberStatus.WITHDRAWN }
                         ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
                 if (member.nickname == null) throw BusinessException(ErrorCode.NOT_ONBOARDED)
-                if (member.status == MemberStatus.RESTRICTED) throw BusinessException(ErrorCode.MEMBER_RESTRICTED)
+                if (member.statusAt(clock.instant()) == MemberStatus.RESTRICTED) throw BusinessException(ErrorCode.MEMBER_RESTRICTED)
 
                 val room = roomRepository.findByIdForUpdate(roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
                 val now = clock.instant()

@@ -97,7 +97,8 @@ class DevSeedRunner(
         if (existing.isNotEmpty()) {
             // 이미 있는 계정도 설정한 비밀번호로 맞춘다. 비밀번호 설정을 바꿔도 계정을 지우지 않아도 된다
             jdbc.update(
-                "UPDATE member SET password_hash = ?, nickname = ?, avatar_id = ?, career_level = ?, updated_at = ? WHERE id = ?",
+                "UPDATE member SET password_hash = ?, nickname = ?, avatar_id = ?, career_level = ?, status = 'ACTIVE', " +
+                    "warning_count = 0, restricted_until = NULL, updated_at = ? WHERE id = ?",
                 passwordEncoder.encode(password),
                 nickname,
                 avatarId,
@@ -155,6 +156,9 @@ class DevSeedRunner(
         val full = room("면접자 자리 마감 인성면접", days(3, 19), 1, 1, now)
         val canceled = room("취소된 인성면접", days(4, 19), 2, 2, now)
         room("공개 전 인성면접", days(6, 19), 2, 2, now, opensAt = now.plus(Duration.ofDays(1)))
+
+        // 지난 방은 노쇼를 확정한 것으로 둔다. 안 그러면 스케줄러가 끝난 방의 시험 데이터를 바꾼다
+        jdbc.update("UPDATE interview_room SET attendance_checked_at = ? WHERE id IN (?, ?)", ts(now), past1, past2)
 
         // 끝난 방 둘: 서로 면접자와 면접관이 되어 평가표와 면접권 지급까지 끝난 상태. 결과 봉투와 면접 횟수가 나온다
         val p1Interviewee = reservation(past1, user1, "INTERVIEWEE", "ATTENDED", null, now)
@@ -248,8 +252,8 @@ class DevSeedRunner(
         cancelReason: String? = null,
     ): Long =
         jdbc.queryForObject(
-            "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, rewarded_at, created_at, updated_at) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, rewarded_at, attended_at, created_at, updated_at) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             Long::class.java,
             roomId,
             memberId,
@@ -257,6 +261,7 @@ class DevSeedRunner(
             status,
             cancelReason,
             rewardedAt?.let(::ts),
+            if (status == "ATTENDED") ts(now) else null,
             ts(now),
             ts(now),
         )!!

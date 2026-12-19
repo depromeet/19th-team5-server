@@ -36,6 +36,33 @@ interface MemberRepository : JpaRepository<Member, Long> {
     fun findByIdForReservation(id: Long): Member?
 
     /**
+     * 노쇼 경고 1회를 쌓는다 (MEM-11). 2회가 되면 [restrictedUntil]까지 제한하고, 제한 중의 경고는 기간을 늘리지 않는다.
+     * 지난 제한이 있으면 1회부터 다시 센다. 자기 컬럼만 쓰는 UPDATE 한 문장이다 (ADR-0026).
+     * 탈퇴한 회원은 바뀌지 않는다. 방 행보다 회원 행을 먼저 잠근 트랜잭션에서 부른다 (ADR-0036).
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        value =
+            """
+            UPDATE member SET
+                warning_count = CASE WHEN restricted_until <= :now THEN 1 ELSE warning_count + 1 END,
+                restricted_until = CASE
+                    WHEN restricted_until > :now THEN restricted_until
+                    WHEN restricted_until <= :now THEN NULL
+                    WHEN warning_count >= 1 THEN CAST(:restrictedUntil AS TIMESTAMPTZ)
+                END,
+                updated_at = :now
+            WHERE id = :id AND status <> 'WITHDRAWN'
+            """,
+        nativeQuery = true,
+    )
+    fun addNoShowWarning(
+        id: Long,
+        now: Instant,
+        restrictedUntil: Instant,
+    )
+
+    /**
      * 프로필이 비어 있을 때만 닉네임·아바타와 경력 구분(선택, null이면 비워 둔다)을 한 번에 저장한다 (ADR-0022).
      * 동시에 두 요청이 와도 두 번째 UPDATE는 커밋된 첫 값을 보고 0을 돌려준다. 잠그지 않아도 한 번만 저장된다.
      */
