@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobby"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/grpc"
@@ -30,6 +31,7 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobbypb"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -891,4 +893,156 @@ func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
 			t.Errorf("interviewRoomFactory rooms logged %d failed saves, want 1; logs:\n%s", got, logs.String())
 		}
 	})
+}
+
+type fakeLobbyServer struct {
+	lobbypb.UnimplementedLobbyServiceServer
+
+	mu       sync.Mutex
+	resp     *lobbypb.Member
+	err      error
+	gotName  string
+	gotAuths []string
+}
+
+func (f *fakeLobbyServer) GetMember(ctx context.Context, req *lobbypb.GetMemberRequest) (*lobbypb.Member, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gotName = req.GetName()
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		f.gotAuths = md.Get("authorization")
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.resp, nil
+}
+
+func newTestLobbyClient(ctx context.Context, t *testing.T, srv lobbypb.LobbyServiceServer) lobbyClient {
+	t.Helper()
+	var lc net.ListenConfig
+	lis, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen() error = %v", err)
+	}
+	gs := grpc.NewServer()
+	lobbypb.RegisterLobbyServiceServer(gs, srv)
+	go func() {
+		_ = gs.Serve(lis)
+	}()
+	t.Cleanup(gs.Stop)
+
+	conn, err := dialCore(lis.Addr().String(), "secret")
+	if err != nil {
+		t.Fatalf("dialCore() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	return lobbyClient{core: lobbypb.NewLobbyServiceClient(conn)}
+}
+
+func TestLobbyClientMember(t *testing.T) {
+	tests := []struct {
+		name string
+		resp *lobbypb.Member
+		want lobby.Member
+	}{
+		{
+			name: "under_1y",
+			resp: &lobbypb.Member{Name: "members/42", Nickname: "신입", AvatarId: 1, CareerLevel: lobbypb.Member_UNDER_1Y, IntervieweeCount: 0, InterviewerCount: 1},
+			want: lobby.Member{MemberID: "42", Nickname: "신입", Avatar: "1", CareerLevel: "UNDER_1Y", IntervieweeCount: 0, InterviewerCount: 1},
+		},
+		{
+			name: "y1_to_3",
+			resp: &lobbypb.Member{Name: "members/42", Nickname: "주니어", AvatarId: 2, CareerLevel: lobbypb.Member_Y1_TO_3, IntervieweeCount: 2, InterviewerCount: 3},
+			want: lobby.Member{MemberID: "42", Nickname: "주니어", Avatar: "2", CareerLevel: "Y1_TO_3", IntervieweeCount: 2, InterviewerCount: 3},
+		},
+		{
+			name: "over_3y",
+			resp: &lobbypb.Member{Name: "members/42", Nickname: "시니어", AvatarId: 1, CareerLevel: lobbypb.Member_OVER_3Y},
+			want: lobby.Member{MemberID: "42", Nickname: "시니어", Avatar: "1", CareerLevel: "OVER_3Y"},
+		},
+		{
+			name: "unspecified_career",
+			resp: &lobbypb.Member{Name: "members/42", Nickname: "미입력", AvatarId: 2, CareerLevel: lobbypb.Member_CAREER_LEVEL_UNSPECIFIED},
+			want: lobby.Member{MemberID: "42", Nickname: "미입력", Avatar: "2"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := &fakeLobbyServer{resp: tt.resp}
+			client := newTestLobbyClient(t.Context(), t, srv)
+
+			got, err := client.Member(t.Context(), "42")
+			if err != nil {
+				t.Fatalf("Member() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("Member() mismatch (-want +got):\n%s", diff)
+			}
+			srv.mu.Lock()
+			defer srv.mu.Unlock()
+			if srv.gotName != "members/42" {
+				t.Errorf("request name = %q, want %q", srv.gotName, "members/42")
+			}
+			if diff := cmp.Diff([]string{"Bearer secret"}, srv.gotAuths); diff != "" {
+				t.Errorf("authorization metadata mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestLobbyClientStatusErrors(t *testing.T) {
+	tests := []struct {
+		name          string
+		code          codes.Code
+		wantForbidden bool
+	}{
+		{name: "failed_precondition", code: codes.FailedPrecondition, wantForbidden: true},
+		{name: "not_found", code: codes.NotFound, wantForbidden: true},
+		{name: "invalid_argument", code: codes.InvalidArgument, wantForbidden: true},
+		{name: "unavailable", code: codes.Unavailable, wantForbidden: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestLobbyClient(t.Context(), t, &fakeLobbyServer{err: status.Error(tt.code, "core error")})
+			_, err := client.Member(t.Context(), "42")
+			if err == nil {
+				t.Fatal("Member() succeeded, want error")
+			}
+			if got := errors.Is(err, lobby.ErrForbidden); got != tt.wantForbidden {
+				t.Errorf("errors.Is(%v, lobby.ErrForbidden) = %t, want %t", err, got, tt.wantForbidden)
+			}
+		})
+	}
+}
+
+func TestLobbyClientInvalidResponse(t *testing.T) {
+	tests := []struct {
+		name   string
+		modify func(m *lobbypb.Member)
+	}{
+		{name: "empty_nickname", modify: func(m *lobbypb.Member) { m.Nickname = "" }},
+		{name: "non_positive_avatar_id", modify: func(m *lobbypb.Member) { m.AvatarId = 0 }},
+		{name: "unknown_career_level", modify: func(m *lobbypb.Member) { m.CareerLevel = lobbypb.Member_CareerLevel(99) }},
+		{name: "negative_interviewee_count", modify: func(m *lobbypb.Member) { m.IntervieweeCount = -1 }},
+		{name: "negative_interviewer_count", modify: func(m *lobbypb.Member) { m.InterviewerCount = -1 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := &lobbypb.Member{Name: "members/42", Nickname: "모잉", AvatarId: 1}
+			tt.modify(resp)
+			client := newTestLobbyClient(t.Context(), t, &fakeLobbyServer{resp: resp})
+			_, err := client.Member(t.Context(), "42")
+			if err == nil {
+				t.Fatal("Member() succeeded, want error")
+			}
+			if errors.Is(err, lobby.ErrForbidden) {
+				t.Errorf("invalid response error %v must not wrap ErrForbidden", err)
+			}
+		})
+	}
 }
