@@ -17,6 +17,8 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 
 /** 업로드를 시작한 결과. [upload]의 URL은 서명이 들어 있어 로그에 남기지 않는다 */
 data class PortfolioStart(
@@ -67,7 +69,7 @@ class PortfolioService(
                     }
                     val created =
                         portfolioRepository.save(
-                            Portfolio(memberId, fileName, sizeBytes, PortfolioPolicy.objectKey(memberId), now, properties.pendingTtl),
+                            Portfolio(memberId, fileName, sizeBytes, PortfolioPolicy.objectKey(), now, properties.pendingTtl),
                         )
                     created to expired.flatMap { keysOf(it.objectKey) }
                 },
@@ -145,9 +147,47 @@ class PortfolioService(
         if (memberIds.isEmpty()) emptyMap() else portfolioRepository.findCompleteOfAll(memberIds).groupBy { it.memberId }
 
     /** 완료된 포트폴리오의 읽기 링크. 권한은 부르는 쪽이 이미 확인했다. 링크는 로그에 남기지 않는다 */
-    fun fileLinkOf(portfolio: Portfolio): PresignedDownload {
+    fun fileLinkOf(
+        portfolio: Portfolio,
+        deadline: Instant,
+    ): PresignedDownload? {
         check(portfolio.isComplete) { "완료되지 않은 포트폴리오" }
-        return storage.presignDownload(portfolio.objectKey, portfolio.fileName)
+        if (Duration.between(clock.instant(), deadline).seconds < 1) return null
+        val key = anonymousKey(portfolio)
+        val ttl = minOf(properties.downloadUrlTtl, Duration.between(clock.instant(), deadline))
+        if (ttl.seconds < 1) return null
+        // 서명 도중 초 경계를 넘은 링크도 반환하지 않는다.
+        return storage.presignDownload(key, portfolio.fileName, Duration.ofSeconds(ttl.seconds)).takeIf { it.expiresAt <= deadline }
+    }
+
+    /** 기존 회원 ID 경로는 최초 열람 때 옮긴다. 복사는 잠금 밖에서 하고 삭제·탈퇴와 키 교체는 회원 잠금으로 직렬화한다. */
+    private fun anonymousKey(portfolio: Portfolio): String {
+        val oldKey = portfolio.objectKey
+        if (oldKey.startsWith("portfolios/") && '/' !in oldKey.removePrefix("portfolios/")) return oldKey
+        check(oldKey.startsWith("portfolios/${portfolio.memberId}/"))
+        val id = checkNotNull(portfolio.id)
+        val newKey = PortfolioPolicy.objectKey()
+        val source = checkNotNull(storage.inspect(oldKey))
+        check(storage.copyIfUnchanged(oldKey, newKey, source.etag))
+        return checkNotNull(
+            transaction.execute {
+                TransactionSynchronizationManager.registerSynchronization(
+                    object : TransactionSynchronization {
+                        override fun afterCompletion(status: Int) {
+                            if (status == TransactionSynchronization.STATUS_ROLLED_BACK) storage.deleteQuietly(listOf(newKey))
+                        }
+                    },
+                )
+                memberService.lockForCountedDocumentWrite(portfolio.memberId)
+                val replaced = portfolioRepository.replaceCompleteKey(id, portfolio.memberId, oldKey, newKey) == 1
+                TransactionSynchronizationManager.registerSynchronization(
+                    object : TransactionSynchronization {
+                        override fun afterCommit() = storage.deleteQuietly(if (replaced) keysOf(oldKey) else listOf(newKey))
+                    },
+                )
+                if (replaced) newKey else portfolioRepository.findByIdAndMemberId(id, portfolio.memberId)?.objectKey
+            },
+        ).also { check(it != oldKey) }
     }
 
     /** 완료된 것만 읽을 수 있다. 읽기 URL은 5분짜리다 */

@@ -3,6 +3,7 @@ package com.depromeet.core.resume.storage
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -52,10 +53,11 @@ class FakePortfolioStorage : PortfolioStorage {
     override fun presignDownload(
         objectKey: String,
         fileName: String,
+        ttl: Duration?,
     ): PresignedDownload {
         onCall?.invoke()
         check(objectKey !in failingDownloadKeys) { "읽기 링크 발급 실패(테스트)" }
-        return PresignedDownload("http://fake/download/$objectKey", Instant.now().plusSeconds(300))
+        return PresignedDownload("http://fake/download/$objectKey", Instant.now().plus(ttl ?: Duration.ofSeconds(300)))
     }
 
     override fun inspect(objectKey: String): StoredObject? {

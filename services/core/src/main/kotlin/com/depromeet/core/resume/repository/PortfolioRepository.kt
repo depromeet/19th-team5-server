@@ -21,6 +21,17 @@ interface PortfolioRepository : JpaRepository<Portfolio, Long> {
     @Query("select p from Portfolio p where p.memberId in :memberIds and p.status = 'COMPLETE' order by p.completedAt desc, p.id desc")
     fun findCompleteOfAll(memberIds: Collection<Long>): List<Portfolio>
 
+    @Modifying
+    @Query(
+        "update Portfolio p set p.objectKey = :newKey where p.id = :id and p.memberId = :memberId and p.objectKey = :oldKey and p.status = 'COMPLETE'",
+    )
+    fun replaceCompleteKey(
+        id: Long,
+        memberId: Long,
+        oldKey: String,
+        newKey: String,
+    ): Int
+
     @Query("select p from Portfolio p where p.memberId = :memberId and p.status = 'PENDING' and p.expiresAt <= :now")
     fun findExpiredPending(
         memberId: Long,

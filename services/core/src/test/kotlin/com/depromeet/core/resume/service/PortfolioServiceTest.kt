@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import java.time.Instant
 
 /** 시작·완료·목록·읽기 링크·삭제·탈퇴 흐름. 설계: docs/design/resume.md 「포트폴리오」 */
 @Import(TestcontainersConfiguration::class, FakePortfolioStorageConfig::class)
@@ -77,7 +78,7 @@ class PortfolioServiceTest {
 
         assertThat(started.portfolio.status).isEqualTo(PortfolioStatus.PENDING)
         assertThat(started.portfolio.fileName).isEqualTo("내 이력서.pdf")
-        assertThat(started.portfolio.objectKey).matches("portfolios/$memberId/[0-9a-f-]{36}\\.pdf")
+        assertThat(started.portfolio.objectKey).matches("portfolios/[0-9a-f-]{36}\\.pdf")
         assertThat(started.upload.method).isEqualTo("PUT")
         // 업로드 URL은 완료 키가 아니라 업로드 전용 키를 가리킨다
         assertThat(started.upload.url).contains(PortfolioPolicy.uploadKey(started.portfolio.objectKey))
@@ -338,12 +339,23 @@ class PortfolioServiceTest {
     }
 
     @Test
+    fun `면접관 링크는 평가 마감을 넘지 않고 마감 정각에는 발급하지 않는다`() {
+        uploaded()
+        val portfolio = service.list(memberId).single()
+        val now = Instant.now()
+        val deadline = now.plusSeconds(10)
+        val link = checkNotNull(service.fileLinkOf(portfolio, deadline))
+        assertThat(link.expiresAt).isAfter(now).isBeforeOrEqualTo(deadline)
+        assertThat(service.fileLinkOf(portfolio, now)).isNull()
+    }
+
+    @Test
     fun `읽기 링크는 완료된 것에만 나온다`() {
         val pending = service.start(memberId, "p.pdf", 100).portfolio.id!!
         val complete = uploaded()
 
         assertThat(code { service.fileLink(memberId, pending) }).isEqualTo(ErrorCode.NOT_FOUND)
-        assertThat(service.fileLink(memberId, complete).url).contains("http://fake/download/portfolios/$memberId/")
+        assertThat(service.fileLink(memberId, complete).url).contains("http://fake/download/portfolios/")
     }
 
     @Test

@@ -103,6 +103,7 @@ class IntervieweeDocumentApiTest {
                 .get(path(room)) { bearer(interviewerToken) }
                 .andExpect {
                     status { isOk() }
+                    header { string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")) }
                     jsonPath("$.items[0].portfolios.length()") { value(2) }
                     jsonPath("$.items[0].portfolios[0].fileName") { value("new.pdf") }
                     jsonPath("$.items[0].portfolios[0].sizeBytes") { value(200) }
@@ -115,7 +116,7 @@ class IntervieweeDocumentApiTest {
                 }.andReturn()
                 .response.contentAsString
 
-        assertThat(body).doesNotContain("uploading.pdf")
+        assertThat(body).doesNotContain("uploading.pdf", "portfolios/$a/")
     }
 
     @Test
@@ -326,7 +327,7 @@ class IntervieweeDocumentApiTest {
             memberId,
             fileName,
             sizeBytes,
-            "portfolios/$memberId/${java.util.UUID.randomUUID()}.pdf",
+            "portfolios/${java.util.UUID.randomUUID()}.pdf",
             status,
             completedAt?.let { Timestamp.from(it) },
         )

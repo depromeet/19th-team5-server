@@ -14,6 +14,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest
 import java.net.URLEncoder
+import java.time.Duration
 
 /** S3(로컬은 SeaweedFS) 구현. 클라이언트는 내부 주소, presigner는 공개 주소를 쓴다 ([S3Config]) */
 @Component
@@ -55,12 +56,13 @@ class S3PortfolioStorage(
     override fun presignDownload(
         objectKey: String,
         fileName: String,
+        ttl: Duration?,
     ): PresignedDownload {
         val presigned =
             presigner.presignGetObject(
                 GetObjectPresignRequest
                     .builder()
-                    .signatureDuration(properties.downloadUrlTtl)
+                    .signatureDuration(ttl ?: properties.downloadUrlTtl)
                     .getObjectRequest(
                         GetObjectRequest
                             .builder()

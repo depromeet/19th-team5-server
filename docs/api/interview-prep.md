@@ -23,7 +23,7 @@
 | `interviewerCount` | number | 면접관으로 참여한 횟수 |
 | `coverLetters[]` | `{ content }` | 자기소개서. 등록한 순서대로 |
 | `experiences[]` | `{ title, startMonth, endMonth, role, description }` | 경험·경력. `endMonth`가 `null`이면 재직 중 |
-| `portfolios[]` | `{ fileName, sizeBytes, url, expiresAt }` | 면접자가 올린 **완료된** 포트폴리오(PDF). 나중에 올린 것 먼저, 없으면 빈 배열이다. 업로드 중인 것은 나오지 않는다. `url`은 파일을 열 수 있는 링크로 `expiresAt`까지(요청한 시각부터 5분) 유효하며 로그에 남기지 않는다. 포트폴리오 `id`는 내려주지 않는다 |
+| `portfolios[]` | `{ fileName, sizeBytes, url, expiresAt }` | 면접자가 올린 **완료된** 포트폴리오(PDF). 나중에 올린 것 먼저, 없으면 빈 배열이다. 업로드 중인 것은 나오지 않는다. `url`은 파일을 열 수 있는 링크로 `expiresAt`까지(평가 마감까지 최대 5분) 유효하며 로그에 남기지 않는다. 마감까지 1초 미만이면 링크를 발급할 수 없어 해당 파일을 생략한다. 포트폴리오 `id`는 내려주지 않는다 |
 
 ```json
 {

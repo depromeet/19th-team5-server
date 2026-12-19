@@ -28,7 +28,7 @@ data class DocumentPortfolioResponse(
     val sizeBytes: Long,
     @field:Schema(description = "파일을 열 수 있는 URL. 로그에 남기지 않는다")
     val url: String,
-    @field:Schema(description = "이 시각 뒤에는 URL이 거절된다. 요청한 시각부터 5분")
+    @field:Schema(description = "이 시각 뒤에는 URL이 거절된다. 평가 마감까지 최대 5분")
     val expiresAt: Instant,
 )
 

@@ -61,9 +61,10 @@ class IntervieweeDocumentPortfolioLinkTest {
     @Test
     fun `링크를 만들지 못한 포트폴리오만 빠지고 나머지 포트폴리오와 서류는 그대로 나온다`() {
         val member = memberId("a@example.com")
+        storage.put("portfolios/$member/ok.pdf", "%PDF-".toByteArray())
         portfolio(member, "ok.pdf", "portfolios/$member/ok.pdf", Instant.now().minus(Duration.ofHours(2)))
-        portfolio(member, "broken.pdf", "portfolios/$member/broken.pdf", Instant.now().minus(Duration.ofHours(1)))
-        storage.failingDownloadKeys += "portfolios/$member/broken.pdf"
+        portfolio(member, "broken.pdf", "portfolios/broken.pdf", Instant.now().minus(Duration.ofHours(1)))
+        storage.failingDownloadKeys += "portfolios/broken.pdf"
 
         val body =
             mockMvc
@@ -78,7 +79,9 @@ class IntervieweeDocumentPortfolioLinkTest {
                 }.andReturn()
                 .response.contentAsString
 
-        assertThat(body).doesNotContain("broken.pdf")
+        assertThat(body).doesNotContain("broken.pdf", "portfolios/$member/")
+        assertThat(storage.objects).doesNotContainKey("portfolios/$member/ok.pdf")
+        assertThat(storage.objects).hasSize(1)
     }
 
     private fun portfolio(
