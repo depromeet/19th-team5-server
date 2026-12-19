@@ -84,6 +84,13 @@ sequenceDiagram
 - 멱등성(AIP-155): 방 상태보다 `request_id` 조회를 먼저 한다. 같은 `request_id`가 이미 있으면 방이 종료된 뒤라도 같은 방의 요청이면 최초 저장 응답을 그대로 돌려주고, 다른 방이면 `FAILED_PRECONDITION`이다. 동시 재시도는 `ON CONFLICT (request_id) DO NOTHING RETURNING id`로 한 행만 남기고 기존 행을 다시 읽어 응답한다.
 - 상태 검사: 방 없음·공개 전·해당 역할의 유효한 예약 없음(탈퇴 포함)은 `NOT_FOUND`, 취소·종료된 방과 노쇼 참가자는 `FAILED_PRECONDITION`이다.
 
+### 로비 서비스 (`LobbyService`, `proto/depromeet/lobby/v1/lobby.proto`)
+
+로비 입장과 월드 채팅을 위해 `depromeet.lobby.v1.LobbyService`(`java_package = "com.depromeet.core.lobby.grpc.v1"`)를 정의한다([RFC-0003](../rfc/0003-lobby-realtime-chat-and-notifications.md), [ADR-0058](../adr/0058-lobby-endpoint-and-channel-sync.md)). 인증은 동일한 전역 토큰 인터셉터를 사용한다.
+
+- **`GetMember`**: `name` (`^members/[1-9][0-9]{0,18}$`)으로 회원의 로비 공개 프로필(`nickname`, `avatar_id`, `career_level`, `interviewee_count`, `interviewer_count`, `MEM-07`·`MEM-08`)을 조회한다. 온보딩 전은 `FAILED_PRECONDITION`, 탈퇴·미존재·`Long` 범위 초과는 `NOT_FOUND`, 형식 오류는 `INVALID_ARGUMENT`이며 realtime은 이 세 코드를 `4003 FORBIDDEN`으로, 일시 장애나 응답 유효성 위반(`nickname` 빈 문자열, `avatar_id <= 0`, 알 수 없는 `career_level`, 음수 참여 횟수)은 `1013 Try Again Later`로 처리한다.
+- **`CreateChatMessage`**: 월드 채팅 메시지(`member_id`, `text`, 선택 `reply_target_message_id`, 멱등성 키 `request_id`)를 검증·저장하고 서버가 발급한 `message_id`, `sender_nickname`, `create_time`, 선택 `reply_target`을 돌려준다. 금칙어 차단은 `INVALID_ARGUMENT` + `google.rpc.ErrorInfo(reason = "PROFANITY_DETECTED", domain = "depromeet.lobby.v1")`로 일반 입력 오류와 구분한다. core 서버 구현은 후속 PR에서 추가한다.
+
 ## 구현
 
 ### 빌드
