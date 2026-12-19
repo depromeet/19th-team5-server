@@ -67,7 +67,6 @@ sequenceDiagram
 - 방 참가자 ID는 계정이 그 방에 처음 들어올 때 정하고, 방이 메모리에 있는 동안 바뀌지 않는다. 퇴장했다가 다시 들어와도 같은 ID를 받는다. 형식은 `p1`, `p2`처럼 방 안에서 들어온 순서대로 붙인다.
 - 참가자 목록에는 지금 방에 있는 참가자만 넣는다. 연결된 참가자와 끊긴 뒤 유예 중인 참가자가 해당하고, 아직 들어오지 않았거나 나간 참가자는 넣지 않는다.
 - 아바타는 core가 `GetInterview`로 돌려준 아바타 번호(`avatar_id`)를 10진 문자열로 바꿔 전달하고, 그 밖에는 해석하지 않는다.
-- 준비 상태(`ready`)는 처음 입장할 때 `false`로 시작한다. 참가자가 `room.setReady`로 준비 상태를 바꾸면, 값이 실제로 바뀐 경우 방의 모든 연결에 새 참가자 목록을 보낸다. 같은 값으로 다시 보내면 무시한다.
 - 목록이 바뀔 때마다 바뀐 부분이 아니라 목록 전체를 방의 모든 연결에 보낸다.
 
 | 상태 | 뜻 |
@@ -91,8 +90,8 @@ stateDiagram-v2
 
 - 실시간 서버는 10초마다 WebSocket ping을 보내고, 다음 ping을 보낼 때까지 pong이 없으면 연결이 끊긴 것으로 본다. 브라우저는 ping에 자동으로 pong을 보낸다. 10초는 초기값이다.
 - 연결이 끊기면 참가자를 `RECONNECTING`으로 바꾸고 나머지 참가자에게 목록을 보낸다. 유예 중에 그 참가자에게 보낼 메시지는 버린다.
-- 같은 계정이 5분 안에 같은 방으로 `room.join`을 보내면 `CONNECTED`로 돌아가고 같은 참가자 ID와 이전 준비 상태(`ready`)를 유지한다. 음성 서버에 다시 붙었다고 알리고, 음성 서버는 끊긴 동안 보내지 못한 offer와 다른 참가자의 현재 음소거 상태(`voice.muted`)를 다시 보낸다([음성 통화 설계](voice.md) "장애와 복구").
-- 5분이 지나면 음성·공간·목록에서 정리한다. 정리된 뒤 다시 들어오면 준비 상태는 `false`로 초기화한다. 시연방은 어느 단계든 여기서 끝난다.
+- 같은 계정이 5분 안에 같은 방으로 `room.join`을 보내면 `CONNECTED`로 돌아가고 같은 참가자 ID를 유지한다. 음성 서버에 다시 붙었다고 알리고, 음성 서버는 끊긴 동안 보내지 못한 offer와 다른 참가자의 현재 음소거 상태(`voice.muted`)를 다시 보낸다([음성 통화 설계](voice.md) "장애와 복구").
+- 5분이 지나면 음성·공간·목록에서 정리한다. 시연방은 어느 단계든 여기서 끝난다.
 - 비시연방의 `WAITING`에서는 5분이 지나도 중도 이탈을 확정하지 않고 출석 이력을 유지하며(`INT-01`), `SEATING` 진입 시점에 아직 연결되지 않은 출석 참가자에 대해 그 시점부터 5분 중도 이탈 유예 타이머를 시작한다([ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)).
 - 비시연방의 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되면 중도 이탈을 확정해 이후 재입장을 `4010 NO_SHOW`로 차단하고 core에 `ReportDropout`을 비동기로 보고하며 면접 진행 방에 중도 이탈을 알린다(`INT-11`).
 - 방이 `FINISHED` 또는 `CANCELED`로 전이하면 진행 중인 유예 타이머를 모두 정지·무효화하고 `RECONNECTING` 상태 참가자를 즉시 정리한다. 종료·취소 상태에서 연결이 끊기면 재접속이 불가능하므로 5분 유예를 걸지 않고 즉시 퇴장 처리한다.
@@ -103,7 +102,7 @@ stateDiagram-v2
 같은 계정이 같은 방에 새 연결로 `room.join`을 보내면 새 연결이 이전 연결을 대신한다.
 
 - 이전 연결이 아직 열려 있으면 `4009 REPLACED`로 닫는다. 새 탭을 연 경우와, 끊긴 연결을 서버가 아직 알아채지 못했는데 브라우저가 다시 붙은 경우가 해당한다.
-- 참가자 ID, 준비 상태(`ready`), 음성 연결은 그대로 둔다. 기존 연결을 대신할 때도 음성 서버에 다시 붙음을 알려, 서버가 ping으로 끊김을 알아채기 전에 브라우저가 재접속해 유실된 offer가 있으면 다시 보낸다. 새 탭은 `voice.join`으로 음성 연결을 새로 만들고, 다시 붙은 같은 탭은 기존 음성 연결을 계속 쓴다. 교체되어 닫히는 이전 연결의 종료는 무시한다.
+- 참가자 ID와 음성 연결은 그대로 둔다. 기존 연결을 대신할 때도 음성 서버에 다시 붙음을 알려, 서버가 ping으로 끊김을 알아채기 전에 브라우저가 재접속해 유실된 offer가 있으면 다시 보낸다. 새 탭은 `voice.join`으로 음성 연결을 새로 만들고, 다시 붙은 같은 탭은 기존 음성 연결을 계속 쓴다. 교체되어 닫히는 이전 연결의 종료는 무시한다.
 - `4009`를 받은 브라우저는 다시 연결하지 않고 자기 `RTCPeerConnection`을 닫는다. 다시 연결하면 두 탭이 서로를 계속 밀어낸다.
 
 ### 퇴장
@@ -144,7 +143,6 @@ stateDiagram-v2
 | --- | --- | --- | --- |
 | `room.join` | 클라이언트 → 서버 | `interviewId` | 면접방에 들어가거나, 끊긴 뒤 다시 붙는다 |
 | `room.leave` | 클라이언트 → 서버 | 없음 | 면접방에서 나간다 |
-| `room.setReady` | 클라이언트 → 서버 | `ready` | 내 준비 상태 설정. 켜기와 끄기 모두 이 메시지로 보낸다 |
 | `room.joined` | 서버 → 클라이언트 | `participantId` | 입장했고 내 참가자 ID가 무엇인지 |
 | `room.participants` | 서버 → 클라이언트 | `participants` | 지금 방에 있는 참가자 전체 |
 | `room.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 처리하지 못한 메시지. `reason`은 `INVALID_MESSAGE` |
@@ -152,9 +150,8 @@ stateDiagram-v2
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | `interviewId` | string | 면접 ID. 필수이며 빈 문자열을 허용하지 않는다. core의 예약 데이터에서 정한 값이다 |
-| `ready` | boolean | `true`면 준비 완료. 필수다 |
 | `participantId` | string | 방 참가자 ID |
-| `participants` | array | 참가자마다 `participantId`, `nickname`, `role`(`INTERVIEWER`, `INTERVIEWEE`), `avatar`(string), `state`(`CONNECTED`, `RECONNECTING`), `ready`(boolean). 목록에 들어온 순서로 정렬한다. 퇴장했다가 다시 들어오면 참가자 ID는 그대로지만 맨 뒤에 온다 |
+| `participants` | array | 참가자마다 `participantId`, `nickname`, `role`(`INTERVIEWER`, `INTERVIEWEE`), `avatar`(string), `state`(`CONNECTED`, `RECONNECTING`). 목록에 들어온 순서로 정렬한다. 퇴장했다가 다시 들어오면 참가자 ID는 그대로지만 맨 뒤에 온다 |
 
 `room.error`의 `INVALID_MESSAGE`는 아래 경우에 보낸다. `metadata`에는 `cause`와 `field`가 있다.
 
@@ -164,7 +161,7 @@ stateDiagram-v2
 | 같은 필드 이름이 두 번 나오는 객체(`payload` 안 포함) | `duplicate-field` | 빈 문자열 |
 | 객체가 아닌 `payload` | `payload-not-object` | `/payload` |
 | `room.*` 메시지의 필드 타입 오류 | `wrong-field-type` | 그 필드 |
-| `room.*` 메시지의 필수 필드 누락(`interviewId` 누락·빈 문자열, `ready` 누락). 필드 이름의 대소문자가 다르면 누락으로 본다 | `missing-field` | `/payload/interviewId`, `/payload/ready` |
+| `room.*` 메시지의 필수 필드 누락(`interviewId` 누락·빈 문자열). 필드 이름의 대소문자가 다르면 누락으로 본다 | `missing-field` | `/payload/interviewId` |
 | 접두사를 아는 기능이 없거나, `room.` 뒤의 타입을 모름 | `unknown-type` | `/type` |
 | `room.joined`를 받기 전에 다른 메시지를 보냄 | `not-joined` | 빈 문자열 |
 | 같은 연결에서 `room.join`을 또 보냄 | `already-joined` | 빈 문자열 |

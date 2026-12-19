@@ -5,6 +5,7 @@
 ## core에서 받아오는 것
 
 - `GetInterview` (gRPC): 면접 시간표와 참가자 목록. 계약은 [`proto/`](../../proto/)
+- `CreateInterviewQuestion` (gRPC): 실시간 질문 저장과 `question_id` 발급
 - JWKS (`GET /.well-known/jwks.json`): WebSocket 티켓을 검증할 공개키
 
 ## 패키지
