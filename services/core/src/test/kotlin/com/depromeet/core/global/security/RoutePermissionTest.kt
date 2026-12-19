@@ -111,6 +111,7 @@ class RoutePermissionTest {
                 "PATCH /api/v1/members/me" to "profile:update",
                 "PATCH /api/v1/members/me/password" to "password:change",
                 "DELETE /api/v1/members/me" to "member:withdraw",
+                "GET /api/v1/members/me/interview-records" to "reservation:read",
                 "GET /api/v1/members/me/experiences" to "resume:read",
                 "POST /api/v1/members/me/experiences" to "resume:write",
                 "PATCH /api/v1/members/me/experiences/{experienceId}" to "resume:write",

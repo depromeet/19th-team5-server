@@ -28,6 +28,18 @@ interface ReceivedKeywordCount {
     val count: Long
 }
 
+/** [RoomInterviewer]에 방 ID를 붙인 것. 여러 방을 한 쿼리로 읽을 때 쓴다 */
+interface RoomInterviewerRow : RoomInterviewer {
+    val roomId: Long
+}
+
+/** 평가표 한 장의 키워드 하나. 면접 기록이 여러 예약의 평가표를 한 쿼리로 읽는다 */
+interface EvaluationKeywordRow {
+    val interviewerReservationId: Long
+    val intervieweeReservationId: Long
+    val code: String
+}
+
 interface EvaluationRepository : JpaRepository<Evaluation, Long> {
     /** 이 방의 면접관 예약 전부를 예약 ID 순으로. 결과 봉투의 면접관 번호와 공개 조건이 이 순서와 목록을 쓴다 */
     @Query(
@@ -92,4 +104,34 @@ interface EvaluationRepository : JpaRepository<Evaluation, Long> {
         nativeQuery = true,
     )
     fun countReceivedKeywords(memberIds: Collection<Long>): List<ReceivedKeywordCount>
+
+    /** [findRoomInterviewers]를 여러 방에 대해 한 쿼리로 읽는다 */
+    @Query(
+        value =
+            """
+            SELECT r.room_id AS roomId, r.id AS reservationId, m.nickname AS nickname, m.avatar_id AS avatarId, r.status AS status,
+                   (m.status = 'WITHDRAWN') AS withdrawn
+            FROM reservation r JOIN member m ON m.id = r.member_id
+            WHERE r.room_id IN (:roomIds) AND r.role = 'INTERVIEWER'
+            ORDER BY r.id
+            """,
+        nativeQuery = true,
+    )
+    fun findRoomInterviewersByRooms(roomIds: Collection<Long>): List<RoomInterviewerRow>
+
+    /**
+     * 면접 기록용: 이 예약들이 면접자로 받았거나 면접관으로 낸 평가표의 키워드 전부.
+     * 예약 ID는 한 역할에만 속하므로 두 목록에 같은 ID를 넘겨도 된다.
+     */
+    @Query(
+        value =
+            """
+            SELECT e.interviewer_reservation_id AS interviewerReservationId, e.interviewee_reservation_id AS intervieweeReservationId,
+                   k.code AS code
+            FROM evaluation e JOIN evaluation_keyword k ON k.evaluation_id = e.id
+            WHERE e.interviewee_reservation_id IN (:reservationIds) OR e.interviewer_reservation_id IN (:reservationIds)
+            """,
+        nativeQuery = true,
+    )
+    fun findKeywordRowsByReservations(reservationIds: Collection<Long>): List<EvaluationKeywordRow>
 }

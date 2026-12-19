@@ -13,7 +13,7 @@
 | 문서 | 다루는 API |
 | --- | --- |
 | [auth.md](auth.md) | 이메일 인증, 회원가입, 로그인, 토큰 재발급, 비밀번호 재설정, 처리방침, WebSocket 티켓 |
-| [member.md](member.md) | 내 정보, 온보딩, 프로필·비밀번호 변경, 탈퇴 |
+| [member.md](member.md) | 내 정보, 온보딩, 프로필·비밀번호 변경, 탈퇴, 내 면접 기록 목록 |
 | [resume.md](resume.md) | 자기소개서, 경험·경력, 포트폴리오 |
 | [room.md](room.md) | 면접방 목록·상세, 방 시간표와 상태, 면접방 개설 요청 |
 | [reservation.md](reservation.md) | 예약, 내 예약 조회, 예약 취소 |
