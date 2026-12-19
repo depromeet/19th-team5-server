@@ -71,6 +71,11 @@ docker compose up -d --build --wait
 
 팀과 FE가 함께 쓰는 개발 서버를 세우고 배포하는 절차, 시연방 운영은 [DEPLOY.md](DEPLOY.md)를 보세요. 서버 주소와 접속 키는 팀 비공개 공간에 있습니다.
 
+## 프론트엔드 공유 문서
+
+- [docs/policy.md](docs/policy.md): 서비스 정책 (입·퇴장, 노쇼, 환불 등 비즈니스 규칙)
+- [docs/realtime-api.md](docs/realtime-api.md): 실시간 서버(WebSocket · WebRTC) 연동 계약
+
 ## 설계 문서
 
 - [docs/](docs/README.md): 현재 설계(`design/`) · 변경 제안(`rfc/`) · 결정 근거(`adr/`)

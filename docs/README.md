@@ -5,6 +5,7 @@
 | 폴더·파일 | 무엇을 | 답하는 질문 |
 | --- | --- | --- |
 | [`policy.md`](policy.md) | 현재 서비스 정책(비즈니스 규칙·기준값). 계속 갱신 | 서비스 규칙이 뭐지? |
+| [`realtime-api.md`](realtime-api.md) | 프론트엔드 공유용 실시간(WebSocket · WebRTC) 연동 계약. 계속 갱신 | 실시간 연동을 어떻게 하지? |
 | [`design/`](design/) | 현재 시스템 설계. 계속 갱신 | 지금 어떻게 돼 있지? |
 | [`rfc/`](rfc/) | 변경 제안. 큰 변경을 구현 전에 리뷰받는 용도 | 이렇게 바꿔도 될까? |
 | [`adr/`](adr/) | 결정 근거. 한 번 쓰면 고치지 않음 | 왜 이렇게 됐지? |
@@ -82,6 +83,7 @@
 | --- | --- |
 | 실험 방법과 측정 결과 | [`docs/experiments/`](experiments/) |
 | 서비스 정책 (비즈니스 규칙·기준값) | [`docs/policy.md`](policy.md) |
+| 프론트엔드 공유용 실시간 연동 계약 (WebSocket · WebRTC) | [`docs/realtime-api.md`](realtime-api.md) |
 | 기능 설계, 서버 간 흐름 | `docs/design/` |
 | 큰 변경 제안·결정 | `docs/rfc/`, `docs/adr/` |
 | 서버 간 gRPC 계약 | [`proto/`](../proto/) |
