@@ -10,7 +10,7 @@
 
 ## 결정
 
-`interview_room`에 상태 컬럼을 두지 않는다. `canceled_at`(운영자 취소)과 `starts_at`, 지금 시각으로 계산한다. 종료 시각은 저장하지 않고 `starts_at + 50분`(대기실 20분 + 면접 30분)이다.
+`interview_room`에 상태 컬럼을 두지 않는다. `canceled_at`(운영자 취소)과 `starts_at`, 지금 시각으로 계산한다. 종료 시각은 저장하지 않고 `starts_at + 30분`이다.
 
 ```kotlin
 fun status(now: Instant): RoomStatus = when {

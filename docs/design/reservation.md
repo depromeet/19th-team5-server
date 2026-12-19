@@ -553,6 +553,40 @@ LIMIT 1;
 | 예약과 방 취소 | 같은 회원이 같은 방을 다시 누르는 순간 운영자가 방을 취소 | 교착(40P01) 없음, 예약은 409, 잔액 정확 |
 | 예약과 탈퇴 | 같은 회원의 예약과 탈퇴가 동시에 | 탈퇴가 먼저면 401, 예약이 먼저면 탈퇴 뒤에도 예약 행이 남고 교착 없음 |
 
+## 인원 미달 자동 취소 (정책 INT-04, TKT-02)
+
+예약 마감(시작 1시간 전) 뒤에 면접자 또는 면접관이 0명이거나 1:1인 방을 자동으로 취소한다. 1:2, 2:1, 2:2는 진행한다 (`RoomCapacityPolicy`). 결정 이유는 [ADR-0048](../adr/0048-reservation-cancel-understaffed-rooms-with-scheduler.md).
+
+### 데이터 (Flyway V12)
+
+- `interview_room.capacity_checked_at TIMESTAMPTZ`: 마감 뒤 인원을 검사한 시각. NULL이면 미검사. 마이그레이션은 이미 마감된 방을 `starts_at - 1시간`으로 채운다
+- 부분 색인 `idx_interview_room_capacity_unchecked (starts_at) WHERE canceled_at IS NULL AND capacity_checked_at IS NULL`
+
+### 흐름
+
+1. 스케줄러(`room-capacity.interval`, 기본 1분)가 `starts_at <= now + 1시간 - 5초`인 미검사·미취소 방의 ID를 시작 시각 순으로 50개씩 읽는다
+2. 방마다 새 트랜잭션에서 방 행을 `FOR UPDATE`로 잠그고 취소·검사 여부와 마감 여부를 다시 확인한다. 이미 처리된 방이면 건너뛴다
+3. 취소되지 않은 예약을 역할별로 센다. 탈퇴한 회원은 뺀다(`countTaken`, MEM-14). `ATTENDED`·`NO_SHOW`도 센다
+4. `capacity_checked_at`을 채우고, 인원이 모자라면 `canceled_at`을 채우고 그 방의 `RESERVED` 예약을 모두 `CANCELED`/`ROOM_CANCELED`로 바꾼다(`cancelAllOfRoom`, 운영자 방 취소와 같다)
+
+- 환불은 따로 하지 않는다. 면접권은 예약 행에서 계산하므로(ADR-0037) 면접자 예약이 `CANCELED`가 되면 1장이 돌아온다. 면접관은 보상(`rewarded_at`)을 받기 전이라 바뀌는 것이 없다
+- 한 방이 실패해도 나머지는 계속하고, 다음 주기에 다시 시도한다
+- `room-capacity.enabled=false`면 스케줄러가 켜지지 않는다. 테스트는 `RoomCapacityService`를 직접 부른다
+- 지금은 알림(`NTF-02`)을 보내지 않는다. 노쇼 판정 시점의 인원 미달 취소도 아직 없다 (입장 기록 계약 필요)
+
+### 테스트
+
+| 경우 | 기대 |
+| --- | --- |
+| 0:2, 2:0, 0:0, 1:1 | 방 취소, 예약 모두 `ROOM_CANCELED`, 면접자 면접권 복구 |
+| 1:2, 2:1, 2:2 | 진행, 예약 그대로, `capacity_checked_at`만 채움 |
+| 탈퇴 회원·취소된 예약 포함 | 세지 않는다 |
+| `ATTENDED`·`NO_SHOW` 포함 | 센다 |
+| 마감 전, 마감 뒤 5초 전 | 건드리지 않음 |
+| 이미 검사한 방, 운영자가 취소한 방, 없는 방 | `SKIPPED` |
+| 같은 방을 8개 스레드가 동시에 검사 | 한 번만 취소 |
+| 마이그레이션 시점에 마감된 방 | 검사한 것으로 표시, 취소하지 않음 |
+
 ## 관련 결정
 
 - [ADR-0006: 방 역할은 토큰에 넣지 않고 예약 데이터에서 받는다](../adr/0006-auth-room-role-from-reservation.md)
@@ -560,3 +594,5 @@ LIMIT 1;
 - [ADR-0037: 면접권 잔액은 저장하지 않고 예약 행에서 계산한다](../adr/0037-reservation-derive-ticket-balance-from-reservations.md)
 - [ADR-0038: 탈퇴한 회원의 예약은 취소하지 않고 자리 셈에서 뺀다](../adr/0038-reservation-skip-withdrawn-members-instead-of-canceling.md)
 - [ADR-0039: 면접방 상태는 저장하지 않고 시각으로 계산한다](../adr/0039-reservation-derive-room-status-from-time.md)
+- [ADR-0047: 방의 기준 시각 `starts_at`은 예약 시각(대기실 오픈)이고 방은 50분을 쓴다](../adr/0047-reservation-room-timeline-waiting-20-interview-30.md)
+- [ADR-0048: 인원 미달 방은 스케줄러가 마감 뒤에 한 번 검사해 취소한다](../adr/0048-reservation-cancel-understaffed-rooms-with-scheduler.md)

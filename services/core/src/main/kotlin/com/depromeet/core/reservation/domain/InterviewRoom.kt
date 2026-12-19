@@ -63,6 +63,11 @@ class InterviewRoom(
     var canceledAt: Instant? = null
         protected set
 
+    /** 예약 마감 뒤 인원을 검사한 시각. null이면 아직 검사하지 않았다 (INT-04) */
+    @Column
+    var capacityCheckedAt: Instant? = null
+        protected set
+
     @Column(nullable = false, updatable = false)
     var createdAt: Instant = now
         protected set
@@ -81,6 +86,11 @@ class InterviewRoom(
             ReservationRole.INTERVIEWEE -> intervieweeSeats.toInt()
             ReservationRole.INTERVIEWER -> interviewerSeats.toInt()
         }
+
+    fun markCapacityChecked(now: Instant) {
+        capacityCheckedAt = now
+        updatedAt = now
+    }
 
     /** 이미 취소된 방은 처음 취소한 시각을 그대로 둔다 */
     fun cancel(now: Instant) {
