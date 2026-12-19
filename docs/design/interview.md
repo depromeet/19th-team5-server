@@ -11,13 +11,13 @@
 **목표**
 
 - 면접방 진행 단계 상태 머신과 서버 타이머를 관리하고, 단계, 착석 상태, 지금 질문이 바뀔 때 방의 모든 연결된 참가자에게 `interview.state`를 브로드캐스트한다.
-- 새로 입장하거나 끊긴 뒤 재접속한 참가자(30초 유예 재접속, `4009 REPLACED` 교체 포함)에게 현재 진행 상태 스냅샷(`interview.state`)을 단건 전송한다.
+- 새로 입장하거나 끊긴 뒤 재접속한 참가자(5분 유예 재접속, `4009 REPLACED` 교체 포함)에게 현재 진행 상태 스냅샷(`interview.state`)을 단건 전송한다.
 - 면접자 착석(`interview.sit`)과 60초 자동 착석, 면접관의 단계 넘기기(`interview.advanceStage`)를 역할 권한과 `expectedStage`로 검증한다.
 - 면접관이 면접자 한 명에게 낸 질문(`interview.askQuestion`)을 지금 질문으로 두고, 방의 모든 참가자와 나중에 들어온 참가자가 같은 질문을 보게 한다.
 
 **비목표**
 
-- 질문 이력 저장과 면접 종료 통지. `core` 연동에서 정한다.
+- 질문 이력 저장. `core` 연동에서 정한다.
 - 질문지(면접관이 준비한 질문 목록) 조회와 출제한 질문이 질문지에 있는지 검증. 실시간 서버는 질문지를 모르고, 면접관이 보낸 질문 문구를 그대로 공유한다([ADR-0029](../adr/0029-interview-share-question-in-state.md)).
 - 진행 상태와 타이머의 영속 저장(DB 큐, 조정 루프, 외부 상태 저장소) 및 서버 간 공유. 서버가 재시작하거나 방이 비어 지워지면 상태가 사라진다.
 - 3D 좌석 배정과 착석 위치 검증. 클라이언트가 로컬에서 처리한다.
@@ -27,7 +27,7 @@
 ## 서버별 역할
 
 - core (Kotlin): 면접 시간표(대기실 오픈 시각, 시작 시각, 전체 길이)와 참가자 역할의 원본 데이터를 제공한다. 취소된 방이면 `GetInterview`를 `FAILED_PRECONDITION`으로 거절한다. 대기실 오픈 전·노쇼 판정 이후 미출석자·면접 종료 뒤 입장은 realtime이 `waiting_room_open_time`, `start_time`, `duration`으로 막는다. 착석 시간(60초)과 노쇼 판정 시간(대기실 오픈+10분)은 진행 규칙이라 실시간 서버가 정한다.
-- realtime (Go): 면접 진행 상태 머신과 서버 타이머(단계·노쇼 판정) 관리, 지금 질문 보관, `interview.*` 메시지 파싱·권한·단계 검증, `interview.state` 단건 전송과 브로드캐스트, 방 취소 시 `CancelInterview` 통지.
+- realtime (Go): 면접 진행 상태 머신과 서버 타이머(단계·노쇼 판정) 관리, 지금 질문 보관, `interview.*` 메시지 파싱·권한·단계 검증, `interview.state` 단건 전송과 브로드캐스트, 방 취소(`CancelInterview`)와 종료(`FinishInterview`) 통지.
 
 ## 흐름
 
@@ -39,7 +39,9 @@ stateDiagram-v2
     [*] --> SEATING : 첫 참가자 입장 (시작 시각 경과)
     WAITING --> CANCELED : 대기실 오픈+10분 출석 인원 미달 (INT-04)
     WAITING --> SEATING : 시작 시각 도달 (시연방은 interview.advanceStage)
+    SEATING --> CANCELED : 중도 이탈로 한쪽 역할 0명 (INT-11)
     SEATING --> INTERVIEWING : 출석 면접자 전원 착석 또는 60초 만료
+    INTERVIEWING --> CANCELED : 중도 이탈로 한쪽 역할 0명 (INT-11)
     INTERVIEWING --> FINISHED : 면접 시간 만료 또는 interview.advanceStage
     FINISHED --> [*] : 방 제거 또는 서버 종료
     CANCELED --> [*] : 방 제거 또는 서버 종료
@@ -53,7 +55,7 @@ stateDiagram-v2
 - core는 면접 전체 길이(`duration`)를 시작 시각부터 세어 준다. `INTERVIEWING`은 착석이 언제 끝났든 시작 시각 + `duration`에 끝난다([ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)).
 - `SEATING`은 실제로 들어간 시각부터 60초를 센다. 그래서 첫 입장이 시작 시각보다 늦으면 `INTERVIEWING`이 그만큼 짧아진다.
 - 시연방은 위 규칙과 다르다. 아래 "시연방"을 본다.
-- `FINISHED`와 `CANCELED`는 종료 상태이며 타이머를 걸지 않고 `stageEndTime`을 생략한다. WebSocket 연결과 방은 종료·취소 화면 표시를 위해 그대로 두고, 방의 음성 연결은 즉시 닫는다([ADR-0051](../adr/0051-voice-group-subscription-and-close-on-finish.md), [서비스 정책](../policy.md) `INT-08`). 참가자가 모두 나가면 면접방 규칙대로 방이 지워진다.
+- `FINISHED`와 `CANCELED`는 종료 상태이며 타이머를 걸지 않고 `stageEndTime`을 생략한다. 비시연방이 정상 종료 또는 면접관 조기 종료로 `FINISHED`에 들어가면 core에 `FinishInterview`로 실제 종료 시각을 비동기 통지한다(`INT-08`, [ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)). WebSocket 연결과 방은 종료·취소 화면 표시를 위해 그대로 두고, 방의 음성 연결은 즉시 닫는다([ADR-0051](../adr/0051-voice-group-subscription-and-close-on-finish.md), [서비스 정책](../policy.md) `INT-08`). 참가자가 모두 나가면 면접방 규칙대로 방이 지워진다.
 - 입장, 퇴장, 메시지, 타이머 만료는 방마다 들어온 순서대로 하나씩 처리한다. 타이머 만료는 그 타이머를 건 단계가 아직 현재 단계일 때만 전이시키고, 그 사이 다른 전이가 있었으면 무시한다.
 
 ### 시연방
@@ -69,7 +71,7 @@ stateDiagram-v2
 ### 입장·재접속과 스냅샷
 
 1. 참가자가 `room.join`으로 면접방에 들어가면, 실시간 서버는 `room.joined`, `room.participants`, `space.state`를 보낸 뒤 `interview.state`를 전송한다.
-2. 30초 유예 안에 재접속하거나 같은 계정의 새 연결이 이전 연결을 대신(`4009 REPLACED`)해도 같은 순서로 `interview.state`를 단건 전송한다.
+2. 5분 유예 안에 재접속하거나 같은 계정의 새 연결이 이전 연결을 대신(`4009 REPLACED`)해도 같은 순서로 `interview.state`를 단건 전송한다.
 3. `SEATING` 단계에서 면접관(`INTERVIEWER`)이 새로 입장해 착석 집합에 추가되면, 착석 집합이 바뀌었으므로 입장한 참가자를 포함한 방의 모든 연결된 참가자에게 `interview.state`를 브로드캐스트한다. 재접속 등 착석 집합에 변화가 없으면 입장한 참가자에게만 단건 전송한다.
 
 ### 착석 (`SEATING`)
@@ -121,7 +123,8 @@ sequenceDiagram
 ### 끊김, 퇴장, 방 종료
 
 - WebSocket이 끊겨 유예(`RECONNECTING`)에 들어가도 참가자의 면접 진행·착석 상태는 유지한다. 유예 중에 그 참가자에게 보낼 `interview.state`는 면접방이 버린다.
-- `room.leave`나 30초 유예 만료로 퇴장하면 연결된 멤버 목록에서 제거한다. `SEATING` 단계에서 착석 집합에 있던 참가자가 퇴장한 경우 착석 집합에서도 제거하고, 집합이 바뀌었으므로 방 전체에 `interview.state`를 브로드캐스트한다. `INTERVIEWING` 이후에는 착석 판정이 끝났으므로 착석 집합을 건드리지 않는다. 그래서 `INTERVIEWING`부터 `seatedParticipantIds`에는 나간 참가자가 남을 수 있고, 그 뒤에 처음 들어온 참가자는 들어가지 않는다.
+- `room.leave`, `WAITING` 5분 유예 만료, 시연방의 5분 유예 만료로 퇴장하면 연결된 멤버 목록에서 제거한다(출석 집합은 유지). `SEATING` 단계에서 착석 집합에 있던 참가자가 퇴장한 경우 착석 집합에서도 제거하고, 집합이 바뀌었으므로 방 전체에 `interview.state`를 브로드캐스트한다. `INTERVIEWING` 이후에는 착석 판정이 끝났으므로 착석 집합을 건드리지 않는다. 그래서 `INTERVIEWING`부터 `seatedParticipantIds`에는 나간 참가자가 남을 수 있고, 그 뒤에 처음 들어온 참가자는 들어가지 않는다.
+- 비시연방에서 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 출석 집합과 연결된 멤버 목록에서 영구 제거한다(`SEATING`일 때만 착석 집합에서도 제거). 남은 출석 참가자 중 면접관 수 또는 면접자 수가 0명이 되면 `CANCELED`(`cancelReason: "ROLE_EMPTY"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview(ROLE_EMPTY)`를 보고한다(`INT-11`, [ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)). 한쪽 역할이 1명 이상 남아 있으면 면접을 계속 진행한다.
 - 방에 남은 참가자가 없어 방이 실제로 제거되거나 서버가 종료되면 진행 중인 서버 타이머를 즉시 정지한다.
 - 방이 지워지면 어느 단계였든 진행 상태가 사라진다. 다시 들어오면 방을 새로 만들고, 시작 시각을 기준으로 `WAITING`이나 `SEATING`부터 다시 시작한다(시연방은 항상 `WAITING`). `FINISHED` 뒤에 방이 지워진 경우도 같다. core가 면접 종료를 알고 재입장을 막기 전까지는 이 경로를 막지 않는다.
 
@@ -131,7 +134,7 @@ sequenceDiagram
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·역할), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림(면접방이 음성 구독 그룹 전환과 `FINISHED`·`CANCELED` 음성 종료에 쓴다) |
 
 ## API
@@ -195,3 +198,4 @@ sequenceDiagram
 - [ADR-0031: 실시간 서버는 JWKS 캐시를 직접 짜고, 면접 진행 방은 core 예약을 받은 뒤 만든다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)
 - [ADR-0051: 음성 시그널링은 도메인 중립 구독 그룹으로 대기실 음성을 분리하고, 면접 종료 시 음성 연결을 즉시 닫는다](../adr/0051-voice-group-subscription-and-close-on-finish.md)
 - [ADR-0052: 대기실 타임라인·노쇼 차단·출석 기록과 확장 gRPC 계약을 realtime에 도입한다](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)
+- [ADR-0053: 5분 재접속 유예·중도 이탈 방 취소와 면접 종료 통지를 realtime에 도입한다](../adr/0053-room-five-minute-grace-dropout-and-finish.md)
