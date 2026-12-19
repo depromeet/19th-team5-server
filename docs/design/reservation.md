@@ -557,7 +557,7 @@ LIMIT 1;
 
 예약 마감(시작 1시간 전) 뒤에 면접자 또는 면접관이 0명이거나 1:1인 방을 자동으로 취소한다. 1:2, 2:1, 2:2는 진행한다 (`RoomCapacityPolicy`). 결정 이유는 [ADR-0048](../adr/0048-reservation-cancel-understaffed-rooms-with-scheduler.md).
 
-### 데이터 (Flyway V12)
+### 데이터 (Flyway V15)
 
 - `interview_room.capacity_checked_at TIMESTAMPTZ`: 마감 뒤 인원을 검사한 시각. NULL이면 미검사. 마이그레이션은 이미 마감된 방을 `starts_at - 1시간`으로 채운다
 - 부분 색인 `idx_interview_room_capacity_unchecked (starts_at) WHERE canceled_at IS NULL AND capacity_checked_at IS NULL`
@@ -591,7 +591,7 @@ LIMIT 1;
 
 하루 9개 고정 방(09·10·11·14·15·16·19·20·21시)을 서버가 매일 만든다. 결정 이유는 [ADR-0049](../adr/0049-reservation-generate-daily-rooms-with-day-record.md).
 
-### 데이터 (Flyway V13)
+### 데이터 (Flyway V16)
 
 - `room_generation_day(day DATE PK, generated_at TIMESTAMPTZ)`: 방을 만든 날
 

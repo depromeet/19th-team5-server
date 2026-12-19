@@ -168,7 +168,7 @@ class RoomCapacityServiceTest {
 
     @Test
     fun `마이그레이션 시점에 이미 마감된 방은 검사한 것으로 본다`() {
-        // V12는 마감이 지난 방의 capacity_checked_at을 채운다. 같은 조건으로 확인한다
+        // V15는 마감이 지난 방의 capacity_checked_at을 채운다. 같은 조건으로 확인한다
         val room = lockedRoom()
         jdbc.update(
             "UPDATE interview_room SET capacity_checked_at = starts_at - interval '1 hour' " +
