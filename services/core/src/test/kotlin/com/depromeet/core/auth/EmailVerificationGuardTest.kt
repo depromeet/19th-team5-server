@@ -8,7 +8,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.mock.env.MockEnvironment
 
-/** `local`이 아닌 프로필에서 이메일 인증 설정이 안전하지 않으면 core가 켜지지 않는다 (ADR-0055) */
+/** `local`이 아닌 프로필에서 이메일 인증 설정이 안전하지 않으면 core가 켜지지 않는다 (ADR-0056) */
 class EmailVerificationGuardTest {
     private fun guard(
         profile: String,

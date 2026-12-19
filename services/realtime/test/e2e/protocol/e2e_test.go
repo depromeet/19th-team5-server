@@ -62,6 +62,28 @@ func httpBaseURL(wsURL string) string {
 	}
 }
 
+// verifiedEmailToken verifies email the way signup requires and returns the
+// verification token. Core's local and dev profiles fix the code to 111111.
+func verifiedEmailToken(ctx context.Context, t *testing.T, coreURL, email string) string {
+	t.Helper()
+	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/email-verifications", "", map[string]string{
+		"email":   email,
+		"purpose": "SIGNUP",
+	}, nil)
+	var confirmed struct {
+		VerificationToken string `json:"verificationToken"`
+	}
+	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/email-verifications/confirm", "", map[string]string{
+		"email":   email,
+		"purpose": "SIGNUP",
+		"code":    "111111",
+	}, &confirmed)
+	if confirmed.VerificationToken == "" {
+		t.Fatal("email verification returned empty verificationToken")
+	}
+	return confirmed.VerificationToken
+}
+
 // doJSON sends body as JSON to targetURL with an optional bearer token and,
 // when out is not nil, decodes the JSON response into out.
 func doJSON(ctx context.Context, t *testing.T, method, targetURL, token string, body, out any) {

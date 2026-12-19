@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * 같은 이메일의 요청이 동시에 와도 AUTH-04 규칙과 토큰 1회 사용이 지켜지는지 본다 (ADR-0055).
+ * 같은 이메일의 요청이 동시에 와도 AUTH-04 규칙과 토큰 1회 사용이 지켜지는지 본다 (ADR-0056).
  * 쿨타임은 끄고(0초) 일일 한도 5회와 오입력 5회를 그대로 둔다. 쿨타임의 동시 요청은 [EmailVerificationApiTest]에서 본다.
  */
 @Import(TestcontainersConfiguration::class, CapturingMailerConfig::class)

@@ -26,26 +26,10 @@ func TestAuthAndTicketToRealtime(t *testing.T) {
 		AccessToken string `json:"accessToken"`
 	}
 	email := fmt.Sprintf("e2e-%d@example.com", time.Now().UnixNano())
-	// Signup needs a verification token. Core's local and dev profiles fix the code to 111111.
-	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/email-verifications", "", map[string]string{
-		"email":   email,
-		"purpose": "SIGNUP",
-	}, nil)
-	var confirmed struct {
-		VerificationToken string `json:"verificationToken"`
-	}
-	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/email-verifications/confirm", "", map[string]string{
-		"email":   email,
-		"purpose": "SIGNUP",
-		"code":    "111111",
-	}, &confirmed)
-	if confirmed.VerificationToken == "" {
-		t.Fatal("email verification returned empty verificationToken")
-	}
 	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/signup", "", map[string]string{
 		"email":             email,
 		"password":          "e2e-test-1234",
-		"verificationToken": confirmed.VerificationToken,
+		"verificationToken": verifiedEmailToken(ctx, t, coreURL, email),
 	}, &tokens)
 	if tokens.AccessToken == "" {
 		t.Fatal("signup returned empty accessToken")

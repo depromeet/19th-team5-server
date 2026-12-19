@@ -95,7 +95,7 @@ flowchart LR
 | `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다. `local`이 아닌 프로필의 core는 기본값이면 기동을 거부한다 |
 | `DB_PASSWORD` | `core` | `postgres`(`POSTGRES_PASSWORD`), `core`(`SPRING_DATASOURCE_PASSWORD`) | DB 비밀번호. Postgres는 데이터 볼륨을 처음 만들 때만 적용하므로 기존 DB에서 바꾸려면 먼저 `ALTER ROLE core PASSWORD ...`를 실행한다([DEPLOY.md](../../DEPLOY.md)). 공개 레포의 기본값 `core`는 로컬 전용이라 `local`이 아닌 프로필의 core는 이 값이면 기동을 거부한다 |
 | `DEV_SEED_PASSWORD` | `1234` | `core` (`dev.seed.password`) | [시험 계정](dev-seed.md) 비밀번호. `local`이 아닌 프로필의 core는 기본값 `1234`이면 기동을 거부한다 |
-| `EMAIL_CODE_SECRET` | `local-dev-email-code-secret` | `core` (`AUTH_EMAIL_CODE_SECRET`) | 이메일 인증코드 HMAC 키([ADR-0055](../adr/0055-auth-pass-email-verification-by-token.md)). `local`이 아닌 프로필의 core는 비어 있거나 기본값이면 기동을 거부한다 |
+| `EMAIL_CODE_SECRET` | `local-dev-email-code-secret` | `core` (`AUTH_EMAIL_CODE_SECRET`) | 이메일 인증코드 HMAC 키([ADR-0056](../adr/0056-auth-pass-email-verification-by-token.md)). `local`이 아닌 프로필의 core는 비어 있거나 기본값이면 기동을 거부한다 |
 | `EMAIL_FIXED_CODE` | `111111` | `core` (`AUTH_EMAIL_FIXED_CODE`) | 인증코드를 항상 이 값으로 만들고 메일은 보내지 않는다. 메일 발송 수단이 정해지기 전 dev 서버용이다. 빈 값(`EMAIL_FIXED_CODE=`)이면 고정하지 않는다. `dev`가 아닌 프로필의 core는 값이 있으면 기동을 거부한다. 켜 두면 이메일만 알아도 그 계정의 비밀번호를 재설정할 수 있으므로 실사용자 데이터를 넣기 전에 끈다 |
 | `SIGNING_KEY_SOURCE` | `ephemeral` | `core` (`AUTH_JWT_SIGNING_KEY_SOURCE`) | 서명 키 보관소. `ephemeral`은 `local`·`dev` 프로필의 임시 키, `secretsmanager`는 AWS Secrets Manager([ADR-0010](../adr/0010-auth-signing-key-in-secrets-manager.md)). 절차는 [DEPLOY.md](../../DEPLOY.md) "서명 키" |
 | `SIGNING_KEY_SECRET_ID` | (비어 있음) | `core` (`AUTH_JWT_SIGNING_KEY_SECRET_ID`) | 읽을 시크릿 이름(`moing/dev/jwt-signing`). `secretsmanager`면 필수 |

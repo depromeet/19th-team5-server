@@ -1,4 +1,4 @@
--- 이메일 인증코드와 검증 토큰 (docs/design/auth.md 「이메일 인증」, ADR-0055, 정책 AUTH-04)
+-- 이메일 인증코드와 검증 토큰 (docs/design/auth.md 「이메일 인증」, ADR-0056, 정책 AUTH-04)
 -- 이메일·용도마다 한 행이다. 새 코드를 보내면 같은 행을 덮어쓴다.
 -- 코드는 서버 비밀값을 쓴 HMAC-SHA256, 검증 토큰은 SHA-256 해시(16진수 64자)로만 저장한다.
 CREATE TABLE email_verification (

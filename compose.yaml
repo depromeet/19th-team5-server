@@ -79,7 +79,7 @@ services:
       # 시크릿 하나만 읽는 IAM 사용자의 키. 서명 키 자체가 아니다. 서버 .env에만 둔다
       AUTH_JWT_SIGNING_KEY_ACCESS_KEY: ${SIGNING_KEY_AWS_ACCESS_KEY:-}
       AUTH_JWT_SIGNING_KEY_SECRET_KEY: ${SIGNING_KEY_AWS_SECRET_KEY:-}
-      # 이메일 인증코드 HMAC 키. 기본값은 로컬 전용이라 local이 아닌 프로필은 이 값이면 기동을 거부한다 (ADR-0055)
+      # 이메일 인증코드 HMAC 키. 기본값은 로컬 전용이라 local이 아닌 프로필은 이 값이면 기동을 거부한다 (ADR-0056)
       AUTH_EMAIL_CODE_SECRET: ${EMAIL_CODE_SECRET:-local-dev-email-code-secret}
       # 인증코드 고정값. 메일 발송 수단이 정해지기 전까지 dev 서버에서 FE가 쓴다. 정의 안 됨이면 111111, 빈 값이면 고정하지 않는다.
       # dev가 아닌 프로필에서는 값이 있으면 기동을 거부한다
