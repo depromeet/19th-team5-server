@@ -23,6 +23,10 @@ data class ResultKeywordResponse(
 
 @Schema(description = "면접관 한 명이 낸 평가. 면접관은 닉네임·아바타로 보이고 회원 ID와 예약 ID는 없다")
 data class ResultInterviewerResponse(
+    @field:Schema(description = "면접관 예약 ID. 좋아요를 보낼 때 가리키는 값이고 회원 ID가 아니다", example = "701")
+    val interviewerId: Long,
+    @field:Schema(description = "내가 이 면접관에게 좋아요를 보냈는가", example = "true")
+    val liked: Boolean,
     @field:Schema(description = "탈퇴한 면접관이면 null", example = "단단한 곰")
     val nickname: String?,
     @field:Schema(description = "탈퇴한 면접관이면 null", example = "1")
@@ -60,6 +64,8 @@ data class ResultResponse(
                 interviewers =
                     result.interviewers.map { interviewer ->
                         ResultInterviewerResponse(
+                            interviewerId = interviewer.interviewerId,
+                            liked = interviewer.liked,
                             nickname = interviewer.nickname,
                             avatarId = interviewer.avatarId,
                             keywords = interviewer.keywords.map { ResultKeywordResponse(it.name, it.label, it.group.name) },

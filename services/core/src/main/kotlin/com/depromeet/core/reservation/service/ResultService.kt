@@ -14,14 +14,19 @@ import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.repository.EvaluationRepository
+import com.depromeet.core.reservation.repository.InterviewerLikeRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
+import com.depromeet.core.reservation.repository.RoomInterviewer
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
+import java.time.Instant
 
-/** 면접관 한 명이 낸 평가. 면접관은 닉네임·아바타로 보인다. 키워드는 합산하지 않고 면접관별로 둔다 */
+/** 면접관 한 명이 낸 평가. 면접관은 닉네임·아바타로 보이고, [interviewerId]는 좋아요를 보낼 때 가리키는 면접관 예약 ID다. 키워드는 합산하지 않고 면접관별로 둔다 */
 data class ResultInterviewer(
+    val interviewerId: Long,
+    val liked: Boolean,
     val nickname: String?,
     val avatarId: Int?,
     val keywords: List<EvaluationKeyword>,
@@ -48,6 +53,7 @@ data class FeedbackResult(
 class ResultService(
     private val reservationRepository: ReservationRepository,
     private val evaluationRepository: EvaluationRepository,
+    private val likeRepository: InterviewerLikeRepository,
     private val memberService: MemberService,
     private val participationService: ParticipationService,
     private val authorizationService: AuthorizationService,
@@ -77,14 +83,10 @@ class ResultService(
                 val evaluations = evaluationRepository.findAllByIntervieweeReservationIdOrderByInterviewerReservationId(reservationId)
                 val byInterviewer = evaluations.associateBy { it.interviewerReservationId }
                 val interviewers = evaluationRepository.findRoomInterviewers(reservation.roomId)
-                val required =
-                    interviewers.filter {
-                        it.status != ReservationStatus.CANCELED.name && it.status != ReservationStatus.NO_SHOW.name && !it.withdrawn
-                    }
-                val allSubmitted = required.isNotEmpty() && required.all { it.reservationId in byInterviewer }
-                if (!EvaluationPolicy.isResultOpenAt(found.room.startsAt, now, allSubmitted)) {
+                if (!isOpen(found.room.startsAt, now, interviewers, byInterviewer.keys)) {
                     throw BusinessException(ErrorCode.RESULT_NOT_READY)
                 }
+                val liked = likeRepository.findGivenInterviewerIds(reservationId).toSet()
                 FeedbackResult(
                     room = found.room,
                     interviewers =
@@ -93,6 +95,8 @@ class ResultService(
                             .mapNotNull { interviewer ->
                                 byInterviewer[interviewer.reservationId]?.let { evaluation ->
                                     ResultInterviewer(
+                                        interviewerId = interviewer.reservationId,
+                                        liked = interviewer.reservationId in liked,
                                         nickname = interviewer.nickname,
                                         avatarId = interviewer.avatarId,
                                         keywords = evaluation.keywords.sortedWith(compareBy<EvaluationKeyword> { it.group }.thenBy { it }),
@@ -105,5 +109,40 @@ class ResultService(
                 )
             },
         )
+    }
+
+    /**
+     * 이 면접자 예약의 결과가 열렸는지. 좋아요는 결과 봉투와 같은 판정으로 연다 (docs/design/like.md).
+     * 판정은 [result]와 같은 [isOpen]을 쓴다.
+     */
+    fun isResultOpen(
+        intervieweeReservationId: Long,
+        roomId: Long,
+        startsAt: Instant,
+        now: Instant,
+    ): Boolean =
+        checkNotNull(
+            transaction.execute {
+                val evaluatedBy =
+                    evaluationRepository
+                        .findAllByIntervieweeReservationIdOrderByInterviewerReservationId(intervieweeReservationId)
+                        .map { it.interviewerReservationId }
+                        .toSet()
+                isOpen(startsAt, now, evaluationRepository.findRoomInterviewers(roomId), evaluatedBy)
+            },
+        )
+
+    private fun isOpen(
+        startsAt: Instant,
+        now: Instant,
+        interviewers: List<RoomInterviewer>,
+        evaluatedBy: Set<Long>,
+    ): Boolean {
+        val required =
+            interviewers.filter {
+                it.status != ReservationStatus.CANCELED.name && it.status != ReservationStatus.NO_SHOW.name && !it.withdrawn
+            }
+        val allSubmitted = required.isNotEmpty() && required.all { it.reservationId in evaluatedBy }
+        return EvaluationPolicy.isResultOpenAt(startsAt, now, allSubmitted)
     }
 }

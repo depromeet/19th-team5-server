@@ -7,6 +7,7 @@ import com.depromeet.core.global.security.AuthorizationService
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.repository.EvaluationRepository
+import com.depromeet.core.reservation.repository.InterviewerLikeRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.service.ParticipationService
 import com.depromeet.core.reservation.service.ResultService
@@ -36,6 +37,8 @@ class ResultBoundaryTest {
     @Autowired lateinit var jdbc: JdbcTemplate
 
     @Autowired lateinit var evaluationRepository: EvaluationRepository
+
+    @Autowired lateinit var likeRepository: InterviewerLikeRepository
 
     @Autowired lateinit var reservationRepository: ReservationRepository
 
@@ -139,6 +142,7 @@ class ResultBoundaryTest {
         return ResultService(
             reservationRepository,
             evaluationRepository,
+            likeRepository,
             memberService,
             ParticipationService(reservationRepository, clock),
             AuthorizationService(clock),
