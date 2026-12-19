@@ -47,7 +47,7 @@ class IntervieweeDocumentApiTest {
         )
         interviewerToken = signup("interviewer@example.com")
         intervieweeToken = signup("a@example.com")
-        room = insertRoom(startsAt = Instant.now().plus(Duration.ofMinutes(30)))
+        room = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
         insertReservation(room, memberId("interviewer@example.com"), "INTERVIEWER")
         interviewee1 = insertReservation(room, onboard("a@example.com", "차분한 수달", "UNDER_1Y"), "INTERVIEWEE")
         interviewee2 = insertReservation(room, insertMember("b@example.com", "조용한 고래", "Y1_TO_3"), "INTERVIEWEE")
@@ -123,7 +123,7 @@ class IntervieweeDocumentApiTest {
 
     @Test
     fun `다른 방 면접자의 서류는 섞이지 않는다`() {
-        val other = insertRoom(Instant.now().plus(Duration.ofMinutes(30)))
+        val other = insertRoom(Instant.now().minus(Duration.ofMinutes(5)))
         insertReservation(other, insertMember("c@example.com", "다른 방 면접자", "OVER_3Y"), "INTERVIEWEE")
 
         val body =
@@ -156,10 +156,10 @@ class IntervieweeDocumentApiTest {
     }
 
     @Test
-    fun `시작 1시간 전보다 이르면 409 DOCUMENTS_NOT_OPEN`() {
+    fun `대기실 오픈(예약 시각) 전이면 409 DOCUMENTS_NOT_OPEN`() {
         jdbc.update(
             "UPDATE interview_room SET starts_at = ? WHERE id = ?",
-            Timestamp.from(Instant.now().plus(Duration.ofMinutes(90))),
+            Timestamp.from(Instant.now().plus(Duration.ofMinutes(10))),
             room,
         )
 

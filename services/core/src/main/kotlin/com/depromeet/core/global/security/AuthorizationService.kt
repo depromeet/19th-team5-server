@@ -81,7 +81,7 @@ class AuthorizationService(
         val room = resource.room ?: return false
         return hasReservationRole(room, context.subjectId, ReservationRole.INTERVIEWER) &&
             hasReservationRole(room, resource.targetMemberId, ReservationRole.INTERVIEWEE) &&
-            !now.isBefore(room.startsAt.minusSeconds(ONE_HOUR_SECONDS)) &&
+            !now.isBefore(room.startsAt) &&
             !now.isAfter(room.evaluationDeadline)
     }
 
@@ -91,7 +91,7 @@ class AuthorizationService(
     ): Boolean {
         val room = roomFacts(context) ?: return false
         return isRoomParticipant(room, context.subjectId) &&
-            !now.isBefore(room.startsAt.minusSeconds(ROOM_OPEN_SECONDS)) &&
+            !now.isBefore(room.startsAt) &&
             !now.isAfter(room.interviewEndsAt)
     }
 
@@ -169,9 +169,4 @@ class AuthorizationService(
         }
 
     private fun Long?.isValidMemberId(): Boolean = this != null && this > 0
-
-    private companion object {
-        const val ONE_HOUR_SECONDS = 60 * 60L
-        const val ROOM_OPEN_SECONDS = 15 * 60L
-    }
 }

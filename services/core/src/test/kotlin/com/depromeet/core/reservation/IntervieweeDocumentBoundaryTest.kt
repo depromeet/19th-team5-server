@@ -29,7 +29,7 @@ import java.time.ZoneOffset
 
 /**
  * 시각을 고정해 열람 구간의 경계를 정확히 본다. 설계: docs/design/evaluation.md 「서류 열람」.
- * 볼 수 있는 시간은 `startsAt - 1시간 <= now <= startsAt + 55분`이다. 1마이크로초로 경계를 가른다.
+ * 볼 수 있는 시간은 `startsAt <= now <= startsAt + 55분`이다. 1마이크로초로 경계를 가른다.
  */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
@@ -63,7 +63,7 @@ class IntervieweeDocumentBoundaryTest {
     }
 
     @Test
-    fun `시작 1시간 전 1마이크로초 전에는 닫혀 있고 정각부터 열린다`() {
+    fun `대기실 오픈(예약 시각) 1마이크로초 전에는 닫혀 있고 정각부터 열린다`() {
         assertThatThrownBy { listAt(OPENS.minus(MICRO)) }
             .isInstanceOfSatisfying(BusinessException::class.java) { assertThat(it.errorCode).isEqualTo(ErrorCode.DOCUMENTS_NOT_OPEN) }
 
@@ -143,7 +143,7 @@ class IntervieweeDocumentBoundaryTest {
     private companion object {
         val MEMBER = setOf(MemberRole.MEMBER)
         val START: Instant = Instant.parse("2026-12-10T11:00:00Z")
-        val OPENS: Instant = START.minus(Duration.ofHours(1))
+        val OPENS: Instant = START
 
         // 면접 당일 23:59:59 KST (START는 20:00 KST)
         val DEADLINE: Instant = Instant.parse("2026-12-10T14:59:59Z")
