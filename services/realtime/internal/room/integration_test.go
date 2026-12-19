@@ -771,3 +771,89 @@ func TestVoiceWaitingSeatingAndFinishOverWebSocket(t *testing.T) {
 		t.Fatalf("after FINISHED, WebSocket did not stay open: %v", err)
 	}
 }
+
+func TestRoomNoShowCancelClosesVoice(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	var lc net.ListenConfig
+	udp, err := lc.ListenPacket(ctx, "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ListenPacket() failed: %v", err)
+	}
+	tcp, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		if closeErr := udp.Close(); closeErr != nil {
+			t.Errorf("udp.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
+	driver := pion.NewDriver(udp, tcp, pion.Options{})
+	t.Cleanup(func() {
+		t.Helper()
+		if err := driver.Close(); err != nil {
+			t.Errorf("Driver.Close() failed: %v", err)
+		}
+	})
+
+	open := time.Now().Add(-10*time.Minute + 600*time.Millisecond)
+	start := time.Now().Add(time.Hour)
+	voiceSrv := signaling.NewServer(driver, slog.New(slog.DiscardHandler))
+	roomSrv := room.NewServer(
+		mapVerifier{"t1": "m1", "t2": "m2"},
+		staticStore{
+			{MemberID: "m1", Nickname: "I1", Role: room.RoleInterviewer, Avatar: "1"},
+			{MemberID: "m2", Nickname: "E1", Role: room.RoleInterviewee, Avatar: "1"},
+		},
+		room.Options{
+			Logger: slog.New(slog.DiscardHandler),
+			NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
+				return voiceSrv.NewRoom(send)
+			},
+			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), _ string, _ room.Reservation) room.InterviewRoom {
+				return interview.NewRoom(send, interview.Options{
+					Schedule: interview.Schedule{
+						WaitingRoomOpenTime: open,
+						StartTime:           start,
+						Duration:            30 * time.Minute,
+					},
+					ExpectedInterviewees: 1,
+					OnStageChange:        onStageChange,
+				})
+			},
+		},
+	)
+	ts := httptest.NewServer(roomSrv)
+	t.Cleanup(func() {
+		t.Helper()
+		// Best-effort server shutdown during test cleanup.
+		_ = roomSrv.Shutdown(context.WithoutCancel(ctx))
+		ts.Close()
+	})
+
+	c1 := newWSVoiceClient(t, ts.URL, "t1")
+	c2 := newWSVoiceClient(t, ts.URL, "t2")
+	t.Cleanup(func() {
+		t.Helper()
+		c1.close()
+		c2.close()
+	})
+
+	if _, err := c1.connectAndJoinRoom(ctx, "interview-noshow"); err != nil {
+		t.Fatalf("c1 join room failed: %v", err)
+	}
+	if _, err := c2.connectAndJoinRoom(ctx, "interview-noshow"); err != nil {
+		t.Fatalf("c2 join room failed: %v", err)
+	}
+	if err := c1.joinVoice(ctx); err != nil {
+		t.Fatalf("c1 join voice failed: %v", err)
+	}
+
+	// 1:1 attendance triggers CANCELED at open + 10m and closes voice immediately.
+	if err := c1.waitStage("CANCELED"); err != nil {
+		t.Fatalf("c1 waitStage(CANCELED): %v", err)
+	}
+	if err := c2.waitStage("CANCELED"); err != nil {
+		t.Fatalf("c2 waitStage(CANCELED): %v", err)
+	}
+}
