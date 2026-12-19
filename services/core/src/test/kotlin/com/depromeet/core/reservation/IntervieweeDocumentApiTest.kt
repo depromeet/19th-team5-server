@@ -34,6 +34,9 @@ class IntervieweeDocumentApiTest {
     @Autowired
     lateinit var jdbc: JdbcTemplate
 
+    @Autowired
+    lateinit var entityManagerFactory: jakarta.persistence.EntityManagerFactory
+
     private lateinit var interviewerToken: String
     private lateinit var intervieweeToken: String
     private var room = 0L
@@ -113,6 +116,44 @@ class IntervieweeDocumentApiTest {
                 .response.contentAsString
 
         assertThat(body).doesNotContain("uploading.pdf")
+    }
+
+    @Test
+    fun `면접자 두 명이 모두 포트폴리오를 가져도 각자 자기 것만 나온다`() {
+        portfolio(memberId("a@example.com"), "a1.pdf", 1, "COMPLETE", Instant.now().minus(Duration.ofHours(2)))
+        portfolio(memberId("a@example.com"), "a2.pdf", 2, "COMPLETE", Instant.now().minus(Duration.ofHours(1)))
+        portfolio(memberId("b@example.com"), "b1.pdf", 3, "COMPLETE", Instant.now().minus(Duration.ofHours(3)))
+
+        mockMvc
+            .get(path(room)) { bearer(interviewerToken) }
+            .andExpect {
+                jsonPath("$.items[0].intervieweeId") { value(interviewee1.toInt()) }
+                jsonPath("$.items[0].portfolios.length()") { value(2) }
+                jsonPath("$.items[0].portfolios[0].fileName") { value("a2.pdf") }
+                jsonPath("$.items[0].portfolios[1].fileName") { value("a1.pdf") }
+                jsonPath("$.items[1].intervieweeId") { value(interviewee2.toInt()) }
+                jsonPath("$.items[1].portfolios.length()") { value(1) }
+                jsonPath("$.items[1].portfolios[0].fileName") { value("b1.pdf") }
+                jsonPath("$.items[1].portfolios[0].sizeBytes") { value(3) }
+            }
+    }
+
+    @Test
+    fun `포트폴리오는 면접자 수와 상관없이 쿼리 한 번으로 읽는다`() {
+        portfolio(memberId("a@example.com"), "a.pdf", 1, "COMPLETE", Instant.now())
+        portfolio(memberId("b@example.com"), "b.pdf", 1, "COMPLETE", Instant.now())
+        val statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory::class.java).statistics
+        statistics.isStatisticsEnabled = true
+        try {
+            statistics.clear()
+            mockMvc.get(path(room)) { bearer(interviewerToken) }.andExpect { status { isOk() } }
+
+            val hql =
+                "select p from Portfolio p where p.memberId in :memberIds and p.status = 'COMPLETE' order by p.completedAt desc, p.id desc"
+            assertThat(statistics.getQueryStatistics(hql).executionCount).isEqualTo(1L)
+        } finally {
+            statistics.isStatisticsEnabled = false
+        }
     }
 
     @Test
