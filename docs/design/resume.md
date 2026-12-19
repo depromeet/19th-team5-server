@@ -1,6 +1,6 @@
 # 서류 설계
 
-담당: 노을 | 최종 갱신: 2026-12-10
+담당: 노을 | 최종 갱신: 2026-12-19
 
 ## 개요
 
@@ -58,7 +58,7 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 
 - `ck_experience_start_month`: `EXTRACT(DAY FROM start_month) = 1`
 - `ck_experience_end_month`: `end_month IS NULL OR (EXTRACT(DAY FROM end_month) = 1 AND end_month >= start_month)`
-- 인덱스 `idx_experience_member`: `(member_id, start_month DESC, id DESC)`. 목록 조회와 탈퇴 삭제가 쓴다
+- 인덱스 `idx_experience_member`: `(member_id, id)`. 목록 조회와 탈퇴 삭제가 쓴다
 
 ### 입력 규칙
 
@@ -80,7 +80,7 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 
 ### 목록 정렬
 
-`start_month DESC, id DESC`. 최근에 시작한 경험이 먼저이고, 같은 달이면 나중에 등록한 것이 먼저다 (개발 임시값).
+`id ASC`. 별도 정렬 없이 등록한 순서대로 보여준다 (정책 `DOC-02`). 시작 월은 정렬에 쓰지 않는다.
 
 ## 흐름
 
@@ -127,13 +127,13 @@ core의 `resume` 모듈이 면접자 서류 세 가지(경험·경력, 자기소
 | --- | --- | --- |
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` PK | |
 | `member_id` | `BIGINT` NOT NULL FK → `member` | |
-| `content` | `VARCHAR(15000)` NOT NULL | 1,500자 × 10 |
+| `content` | `VARCHAR(20000)` NOT NULL | 2,000자 × 10 (`V12`에서 15000에서 넓혔다) |
 | `created_at`, `updated_at` | `TIMESTAMPTZ` NOT NULL | |
 
 - 회원 한 명이 여러 개를 가진다. `member_id`에 유일 제약이 없고 개수 제한도 없다 (경험·경력과 같다)
-- 자소서는 자유 형식이라 제목이 없다 (ONB-14). 제목 컬럼은 `V9`에서 지웠다. 본문 길이(1,500자)는 정책이 정하지 않아 개발 임시값이다. 노션 정책 문서에 「개발 임시값」으로 표시한다. 디자인이 나오면 다시 맞춘다
+- 자소서는 자유 형식이라 제목이 없다 (ONB-14). 제목 컬럼은 `V9`에서 지웠다. 본문은 2,000자까지다 (정책 `DOC-03`)
 - 입력 규칙은 경험·경력과 같다: 보이는 글자로 센다, 공백만이면 거절, 제어 문자 거절(본문의 줄바꿈 `\n`만 허용), 그림 이모지 거절, 앞뒤 공백은 지우지 않고 저장한다. 그래서 이 검사는 경험·경력과 한 곳(`ResumeText`)을 쓴다
-- 인덱스 `idx_cover_letter_member`: `(member_id, id DESC)`. 목록(나중에 등록한 것 먼저)과 탈퇴 삭제가 쓴다
+- 인덱스 `idx_cover_letter_member`: `(member_id, id DESC)`. 목록(등록한 순서대로, 인덱스를 거꾸로 훑는다)과 탈퇴 삭제가 쓴다
 - 쓰는 트랜잭션은 경험·경력과 같이 회원 행을 `FOR SHARE`로 잠근 뒤 자소서 행을 다룬다 ([ADR-0035](../adr/0035-resume-lock-member-row-before-writing-documents.md)). 개수 제한이 없어서 등록끼리 서로 막을 이유가 없다
 - 수정은 `content` 하나만 바꾼다. 바뀐 값 전체를 다시 볼 일이 없으므로 자소서 행은 잠그지 않고 `UPDATE ... WHERE id = ? AND member_id = ?`로 쓴다. 같은 자소서를 동시에 고치면 나중에 커밋한 쪽이 이긴다
 
@@ -158,7 +158,7 @@ Content-Type: application/merge-patch+json
 ### 다른 도메인에 주는 것
 
 - 예약: 면접자 예약 자격(RSV-08) 판단에 쓸 `hasAnyDocument(memberId)`. 경험·자소서·포트폴리오 중 하나라도 있으면 참이다. 포트폴리오는 `COMPLETE`만 세고(`PENDING`은 서류가 아니다), `PROFILE_INCOMPLETE`의 `requiredOneOf`는 `["EXPERIENCE", "COVER_LETTER", "PORTFOLIO"]`다. 예약 서비스는 `ExperienceService.hasAny`, `CoverLetterService.hasAny`, `PortfolioService.hasAny`를 부른다
-- 면접관 열람: `resume:read` 판단을 통과한 뒤 쓸 `findAllByMember(memberId)`(경험), `findAllByMemberIdOrderByIdDesc(memberId)`(자소서). 열람 API는 `ExperienceService.findAllOf`, `CoverLetterService.findAllOf`를 쓴다 ([evaluation.md](evaluation.md))
+- 면접관 열람: `resume:read` 판단을 통과한 뒤 쓸 `findAllByMember(memberId)`(경험), `findAllByMemberIdOrderByIdAsc(memberId)`(자소서). 열람 API는 `ExperienceService.findAllOf`, `CoverLetterService.findAllOf`를 쓴다 ([evaluation.md](evaluation.md))
 
 ## 포트폴리오
 
@@ -285,7 +285,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 
 - 새 에러 코드는 `PORTFOLIO_UPLOAD_INCOMPLETE` 하나다. 나머지는 초안에 있던 코드다
 - 수정 API는 없다. 파일을 바꾸려면 삭제하고 다시 올린다
-- 자소서 응답: `id`, `content`, `createdAt`, `updatedAt`. 목록은 `items`, 나중에 등록한 것 먼저, 없으면 `items: []`
+- 자소서 응답: `id`, `content`, `createdAt`, `updatedAt`. 목록은 `items`, 등록한 순서대로, 없으면 `items: []`
 - 자소서 `PATCH`: `content`만 보낸다. 빈 본문 `{}`, 모르는 키, `null`, 문자열이 아닌 값은 400
 - `POST` 응답에 `Location` 헤더는 넣지 않는다. 단건 조회 API가 없다
 
@@ -327,7 +327,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 | --- | --- | --- |
 | 4개 API | 토큰 없음 / 탈퇴 회원 토큰 | 401 `INVALID_TOKEN` |
 | 목록 | 서류 없음 | 200, `items: []` |
-| 목록 | 시작 월이 다른 3개, 같은 달 2개 | 정렬 순서대로 |
+| 목록 | 시작 월이 제각각인 4개 | 시작 월과 상관없이 등록한 순서대로 |
 | 목록 | 다른 회원의 경험 | 보이지 않는다 |
 | 등록 | 정상, `endMonth: null` | 201, DB에 저장, 응답 `endMonth: null` |
 | 등록 | `description` 700자(결합 문자 포함) / 701자 | 201 / 400 |

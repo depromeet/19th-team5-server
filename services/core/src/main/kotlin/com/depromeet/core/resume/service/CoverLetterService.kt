@@ -29,11 +29,11 @@ class CoverLetterService(
 
     fun list(memberId: Long): List<CoverLetter> {
         memberService.findActive(memberId) ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
-        return coverLetterRepository.findAllByMemberIdOrderByIdDesc(memberId)
+        return coverLetterRepository.findAllByMemberIdOrderByIdAsc(memberId)
     }
 
     /** 면접관이 면접자 서류를 볼 때. 권한은 부르는 쪽이 이미 확인했다 */
-    fun findAllOf(memberId: Long): List<CoverLetter> = coverLetterRepository.findAllByMemberIdOrderByIdDesc(memberId)
+    fun findAllOf(memberId: Long): List<CoverLetter> = coverLetterRepository.findAllByMemberIdOrderByIdAsc(memberId)
 
     fun create(
         memberId: Long,

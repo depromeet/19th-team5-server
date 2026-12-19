@@ -42,7 +42,7 @@ class Member(
     var status: MemberStatus = MemberStatus.ACTIVE
         protected set
 
-    /** 프로필 세 값은 온보딩에서 한 번에 정한다. 온보딩 전과 탈퇴 뒤에는 모두 NULL (ADR-0022) */
+    /** 닉네임·아바타는 온보딩에서 한 번에 정한다. 경력 구분은 선택이라 온보딩 뒤에도 NULL일 수 있다. 온보딩 전과 탈퇴 뒤에는 모두 NULL (ADR-0022) */
     @Column
     var nickname: String? = null
         protected set

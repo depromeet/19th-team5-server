@@ -46,7 +46,7 @@ data class FeedbackResult(
  * 결과 봉투 (docs/design/evaluation.md 「결과 봉투」).
  *
  * - 예약한 면접자 본인만 본다. 남의 예약, 없는 예약, 면접관 예약, 취소된 예약은 구분하지 않고 404다
- * - 평가 마감이 지나기 전에는 409 `RESULT_NOT_READY` (EVL-14 개발 임시값)
+ * - 면접관이 낸 평가표부터 즉시 보인다 (정책 EVL-03). 평가표가 하나도 없고 평가 마감 전이면 409 `RESULT_NOT_READY`
  * - 예약과 방은 한 쿼리로 읽는다. 따로 읽으면 그 사이 방 취소가 끼어들 수 있다
  */
 @Service
@@ -72,15 +72,17 @@ class ResultService(
         if (reservation.role != ReservationRole.INTERVIEWEE || reservation.status == ReservationStatus.CANCELED) {
             throw BusinessException(ErrorCode.NOT_FOUND)
         }
+        val now = clock.instant()
         authorizationService.check(
             Permission.FEEDBACK_READ,
             AuthorizationContext(memberId, roles, AuthorizationResource.Owned(reservation.memberId)),
         )
-        if (!EvaluationPolicy.isResultOpenAt(found.room.startsAt, clock.instant())) throw BusinessException(ErrorCode.RESULT_NOT_READY)
-
         return checkNotNull(
             transaction.execute {
                 val evaluations = evaluationRepository.findAllByIntervieweeReservationIdOrderByInterviewerReservationId(reservationId)
+                if (!EvaluationPolicy.isResultOpenAt(found.room.startsAt, now, evaluations.isNotEmpty())) {
+                    throw BusinessException(ErrorCode.RESULT_NOT_READY)
+                }
                 FeedbackResult(
                     room = found.room,
                     keywords =

@@ -15,7 +15,7 @@ data class ResultRoomResponse(
 data class ResultKeywordResponse(
     @field:Schema(example = "SPECIFIC_EXAMPLE")
     val code: String,
-    @field:Schema(description = "화면에 보여 줄 이름(개발 임시값)", example = "구체적 사례")
+    @field:Schema(description = "화면에 보여 줄 이름(개발 임시값)", example = "구체적인 사례")
     val label: String,
     @field:Schema(description = "GOOD(좋았던 점) 또는 IMPROVEMENT(개선점)", example = "GOOD")
     val type: String,

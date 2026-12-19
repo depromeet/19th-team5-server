@@ -117,7 +117,7 @@ class MemberService(
         id: Long,
         nickname: String,
         avatarId: Int,
-        careerLevel: CareerLevel,
+        careerLevel: CareerLevel?,
     ): Member {
         if (!NicknamePolicy.isValid(nickname) || !Avatar.isValid(avatarId)) throw BusinessException(ErrorCode.INVALID_REQUEST)
         getActive(id)

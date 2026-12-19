@@ -9,8 +9,8 @@ import org.springframework.data.jpa.repository.Query
 
 /** 서류는 항상 주인 조건을 붙여 찾는다. 남의 것과 없는 것이 같은 결과(없음)가 된다 (docs/design/resume.md 「공통」) */
 interface ExperienceRepository : JpaRepository<Experience, Long> {
-    /** 최근에 시작한 것 먼저, 같은 달이면 나중에 등록한 것 먼저. `idx_experience_member`를 탄다 */
-    fun findAllByMemberIdOrderByStartMonthDescIdDesc(memberId: Long): List<Experience>
+    /** 별도 정렬 없이 등록한 순서대로 (정책 DOC-02). `idx_experience_member`를 탄다 */
+    fun findAllByMemberIdOrderByIdAsc(memberId: Long): List<Experience>
 
     /**
      * 수정할 경험을 잠그고 읽는다. 같은 경험을 동시에 고치는 두 요청이 서로 읽은 값으로 검사해

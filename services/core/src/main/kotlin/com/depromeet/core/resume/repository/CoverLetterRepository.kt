@@ -7,8 +7,8 @@ import org.springframework.data.jpa.repository.Query
 
 /** 서류는 항상 주인 조건을 붙여 찾는다. 남의 것과 없는 것이 같은 결과(없음)가 된다 (docs/design/resume.md 「공통」) */
 interface CoverLetterRepository : JpaRepository<CoverLetter, Long> {
-    /** 나중에 등록한 것 먼저. `idx_cover_letter_member`를 탄다 */
-    fun findAllByMemberIdOrderByIdDesc(memberId: Long): List<CoverLetter>
+    /** 등록한 순서대로 (정책 DOC-03). `idx_cover_letter_member`를 거꾸로 훑는다 */
+    fun findAllByMemberIdOrderByIdAsc(memberId: Long): List<CoverLetter>
 
     fun findByIdAndMemberId(
         id: Long,

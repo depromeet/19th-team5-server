@@ -15,14 +15,14 @@ import org.springframework.http.ResponseEntity
 import org.springframework.security.oauth2.jwt.Jwt
 
 private const val INPUT_RULES =
-    "- `content` 1~1,500글자(줄바꿈 허용). 화면에 보이는 글자로 센다. 길이는 개발 임시값이다\n" +
+    "- `content` 1~2,000글자(줄바꿈 허용). 화면에 보이는 글자로 센다\n" +
         "- 그림 이모지(😀, ❤️)는 400. 글자 모양 기호(★, ▶)는 된다. 앞뒤 공백은 그대로 저장한다. 공백만 있으면 400\n" +
         "- 한 회원이 여러 개를 등록할 수 있고 개수 제한은 없다"
 
 /** [CoverLetterController]의 API 문서. 명세: 노션 멤버 API 명세, 설계: docs/design/resume.md */
 @Tag(name = "자기소개서", description = "내 자기소개서만 다룬다. 탈퇴한 회원의 토큰은 401 INVALID_TOKEN")
 interface CoverLetterApi {
-    @Operation(summary = "자기소개서 목록", description = "나중에 등록한 것 먼저. 없으면 `items: []`")
+    @Operation(summary = "자기소개서 목록", description = "등록한 순서대로. 없으면 `items: []`")
     fun list(jwt: Jwt): CoverLetterListResponse
 
     @Operation(summary = "자기소개서 등록", description = INPUT_RULES)

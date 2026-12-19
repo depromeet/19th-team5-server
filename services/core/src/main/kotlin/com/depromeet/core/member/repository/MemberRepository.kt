@@ -36,7 +36,7 @@ interface MemberRepository : JpaRepository<Member, Long> {
     fun findByIdForReservation(id: Long): Member?
 
     /**
-     * 프로필이 비어 있을 때만 세 값을 한 번에 저장한다 (ADR-0022).
+     * 프로필이 비어 있을 때만 닉네임·아바타와 경력 구분(선택, null이면 비워 둔다)을 한 번에 저장한다 (ADR-0022).
      * 동시에 두 요청이 와도 두 번째 UPDATE는 커밋된 첫 값을 보고 0을 돌려준다. 잠그지 않아도 한 번만 저장된다.
      */
     @Transactional
@@ -52,7 +52,7 @@ interface MemberRepository : JpaRepository<Member, Long> {
         id: Long,
         nickname: String,
         avatarId: Short,
-        careerLevel: CareerLevel,
+        careerLevel: CareerLevel?,
         now: Instant,
     ): Int
 

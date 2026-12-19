@@ -28,7 +28,7 @@ import java.time.ZoneOffset
 
 /**
  * 시각을 고정해 결과 공개 경계를 정확히 본다. 설계: docs/design/evaluation.md 「결과 봉투」.
- * 평가 마감 정각까지는 평가표를 낼 수 있어서 결과는 닫혀 있고, 마감을 1마이크로초 넘긴 순간부터 열린다.
+ * 평가표가 하나라도 제출됐으면 바로 열리고(정책 EVL-03), 하나도 없으면 평가 마감 정각까지 닫혀 있다가 마감을 1마이크로초 넘긴 순간부터 열린다.
  */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
@@ -45,6 +45,7 @@ class ResultBoundaryTest {
 
     private var intervieweeId = 0L
     private var reservation = 0L
+    private var room = 0L
 
     @BeforeEach
     fun setUp() {
@@ -53,29 +54,42 @@ class ResultBoundaryTest {
                 "RESTART IDENTITY CASCADE",
         )
         intervieweeId = insertMember("me@example.com")
-        val room = insertRoom(START)
+        room = insertRoom(START)
         reservation = insertReservation(room, intervieweeId, "INTERVIEWEE")
     }
 
     @Test
-    fun `마감 정각에는 아직 닫혀 있다`() {
+    fun `평가표가 제출되면 마감 전이어도 바로 열린다`() {
+        val interviewer = insertReservation(room, insertMember("i@example.com"), "INTERVIEWER")
+        jdbc.update(
+            "INSERT INTO evaluation (interviewer_reservation_id, interviewee_reservation_id, created_at) VALUES (?, ?, now())",
+            interviewer,
+            reservation,
+        )
+
+        assertThatCode { resultAt(ENDS) }.doesNotThrowAnyException()
+        assertThatCode { resultAt(DEADLINE) }.doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `평가표가 없으면 마감 정각에는 아직 닫혀 있다`() {
         assertThatThrownBy { resultAt(DEADLINE) }
             .isInstanceOfSatisfying(BusinessException::class.java) { assertThat(it.errorCode).isEqualTo(ErrorCode.RESULT_NOT_READY) }
     }
 
     @Test
-    fun `마감을 1마이크로초 넘긴 순간부터 열린다`() {
+    fun `평가표가 없어도 마감을 1마이크로초 넘긴 순간부터 열린다`() {
         assertThatCode { resultAt(DEADLINE.plus(MICRO)) }.doesNotThrowAnyException()
     }
 
     @Test
-    fun `면접이 끝나는 순간과 마감 직전에도 닫혀 있다`() {
+    fun `평가표가 없으면 면접이 끝나는 순간과 마감 직전에도 닫혀 있다`() {
         assertThatThrownBy { resultAt(ENDS) }.isInstanceOf(BusinessException::class.java)
         assertThatThrownBy { resultAt(DEADLINE.minus(MICRO)) }.isInstanceOf(BusinessException::class.java)
     }
 
     @Test
-    fun `열린 뒤에는 며칠이 지나도 볼 수 있다`() {
+    fun `마감이 지나면 며칠이 지나도 볼 수 있다`() {
         assertThatCode { resultAt(DEADLINE.plus(Duration.ofDays(30))) }.doesNotThrowAnyException()
     }
 
@@ -130,7 +144,9 @@ class ResultBoundaryTest {
         val MEMBER = setOf(MemberRole.MEMBER)
         val START: Instant = Instant.parse("2026-12-10T11:00:00Z")
         val ENDS: Instant = START.plus(Duration.ofMinutes(30))
-        val DEADLINE: Instant = ENDS.plus(Duration.ofMinutes(5))
+
+        // 면접 당일 23:59:59 KST (START는 20:00 KST)
+        val DEADLINE: Instant = Instant.parse("2026-12-10T14:59:59Z")
         val MICRO: Duration = Duration.ofNanos(1000)
     }
 }

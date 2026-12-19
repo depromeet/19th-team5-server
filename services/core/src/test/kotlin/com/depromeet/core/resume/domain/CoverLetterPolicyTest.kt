@@ -5,14 +5,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
-/** 규칙: docs/design/resume.md `cover_letter`. 길이는 개발 임시값이다 */
+/** 규칙: docs/design/resume.md `cover_letter` */
 class CoverLetterPolicyTest {
     @Test
-    fun `본문은 보이는 글자로 1500자까지`() {
-        assertThat(CoverLetterPolicy.isValidContent("가".repeat(1500))).isTrue()
-        assertThat(CoverLetterPolicy.isValidContent("가".repeat(1501))).isFalse()
-        assertThat(CoverLetterPolicy.isValidContent("é".repeat(1500))).isTrue()
-        assertThat(CoverLetterPolicy.isValidContent("é".repeat(1501))).isFalse()
+    fun `본문은 보이는 글자로 2000자까지`() {
+        assertThat(CoverLetterPolicy.isValidContent("가".repeat(2000))).isTrue()
+        assertThat(CoverLetterPolicy.isValidContent("가".repeat(2001))).isFalse()
+        assertThat(CoverLetterPolicy.isValidContent("é".repeat(2000))).isTrue()
+        assertThat(CoverLetterPolicy.isValidContent("é".repeat(2001))).isFalse()
     }
 
     @ParameterizedTest

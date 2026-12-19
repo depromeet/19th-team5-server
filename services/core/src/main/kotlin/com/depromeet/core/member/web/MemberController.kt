@@ -59,7 +59,7 @@ class MemberController(
     ): MemberResponse {
         val memberId = jwt.memberId()
         authorizationService.check(Permission.PROFILE_COMPLETE, selfContext(memberId))
-        return responseOf(memberService.onboard(memberId, request.nickname!!, request.avatarId!!, request.careerLevel!!))
+        return responseOf(memberService.onboard(memberId, request.nickname!!, request.avatarId!!, request.careerLevel))
     }
 
     /**

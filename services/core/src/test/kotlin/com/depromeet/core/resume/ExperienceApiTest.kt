@@ -87,7 +87,7 @@ class ExperienceApiTest {
     }
 
     @Test
-    fun `시작 월이 최근인 것 먼저, 같은 달이면 나중에 등록한 것 먼저`() {
+    fun `시작 월과 상관없이 등록한 순서대로`() {
         create(token, body(title = "A", start = "2022-01", end = "2022-05"))
         create(token, body(title = "B", start = "2024-03"))
         create(token, body(title = "C", start = "2023-07", end = "2023-08"))
@@ -99,7 +99,7 @@ class ExperienceApiTest {
                 .andReturn()
                 .response.contentAsString
         assertThat(Regex("\"title\":\"([^\"]+)\"").findAll(body).map { it.groupValues[1] }.toList())
-            .containsExactly("D", "B", "C", "A")
+            .containsExactly("A", "B", "C", "D")
     }
 
     @Test

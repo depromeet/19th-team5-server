@@ -57,9 +57,9 @@ class ResumeSchemaTest {
     }
 
     @Test
-    fun `자소서 본문은 코드 포인트 15001개부터 저장되지 않는다`() {
-        assertThatCode { insertCoverLetter(content = "가".repeat(15000)) }.doesNotThrowAnyException()
-        assertThatThrownBy { insertCoverLetter(content = "가".repeat(15001)) }.isInstanceOf(DataIntegrityViolationException::class.java)
+    fun `자소서 본문은 코드 포인트 20001개부터 저장되지 않는다`() {
+        assertThatCode { insertCoverLetter(content = "가".repeat(20000)) }.doesNotThrowAnyException()
+        assertThatThrownBy { insertCoverLetter(content = "가".repeat(20001)) }.isInstanceOf(DataIntegrityViolationException::class.java)
     }
 
     @Test
