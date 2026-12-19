@@ -92,9 +92,13 @@ flowchart LR
 | `S3_ACCESS_KEY` | 로컬 더미 키 | `core` (`PORTFOLIO_STORAGE_ACCESS_KEY`) | S3 액세스 키 ID. 실제 키는 서버 `.env`에만 둔다 |
 | `S3_SECRET_KEY` | 로컬 더미 키 | `core` (`PORTFOLIO_STORAGE_SECRET_KEY`) | S3 시크릿 키. 레포, 문서, 채팅에 적지 않는다 |
 | `S3_INIT_BUCKET` | `true` | `core` (`PORTFOLIO_STORAGE_INIT_BUCKET`) | 시작할 때 버킷과 CORS를 만든다(local 프로필만 해당, dev에서는 만들지 않는다). 실제 S3는 `false` |
-| `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다 |
-| `DB_PASSWORD` | `core` | `postgres`(`POSTGRES_PASSWORD`), `core`(`SPRING_DATASOURCE_PASSWORD`) | DB 비밀번호. Postgres는 데이터 볼륨을 처음 만들 때만 적용하므로 기존 DB에서 바꾸려면 먼저 `ALTER ROLE core PASSWORD ...`를 실행한다([DEPLOY.md](../../DEPLOY.md)). 공개 레포의 기본값 `core`는 로컬 전용이다 |
-| `DEV_SEED_PASSWORD` | `1234` | `core` (`dev.seed.password`) | [시험 계정](dev-seed.md) 비밀번호 |
+| `REALTIME_CORE_TOKEN` | `local-dev-token` | `realtime`, `core`(`AUTH_GRPC_TOKENS`로 전달) | `realtime` → `core` gRPC 공유 Bearer 토큰. 두 서비스가 같은 값을 쓴다. `local`이 아닌 프로필의 core는 기본값이면 기동을 거부한다 |
+| `DB_PASSWORD` | `core` | `postgres`(`POSTGRES_PASSWORD`), `core`(`SPRING_DATASOURCE_PASSWORD`) | DB 비밀번호. Postgres는 데이터 볼륨을 처음 만들 때만 적용하므로 기존 DB에서 바꾸려면 먼저 `ALTER ROLE core PASSWORD ...`를 실행한다([DEPLOY.md](../../DEPLOY.md)). 공개 레포의 기본값 `core`는 로컬 전용이라 `local`이 아닌 프로필의 core는 이 값이면 기동을 거부한다 |
+| `DEV_SEED_PASSWORD` | `1234` | `core` (`dev.seed.password`) | [시험 계정](dev-seed.md) 비밀번호. `local`이 아닌 프로필의 core는 기본값 `1234`이면 기동을 거부한다 |
+| `SIGNING_KEY_SOURCE` | `ephemeral` | `core` (`AUTH_JWT_SIGNING_KEY_SOURCE`) | 서명 키 보관소. `ephemeral`은 `local`·`dev` 프로필의 임시 키, `secretsmanager`는 AWS Secrets Manager([ADR-0010](../adr/0010-auth-signing-key-in-secrets-manager.md)). 절차는 [DEPLOY.md](../../DEPLOY.md) "서명 키" |
+| `SIGNING_KEY_SECRET_ID` | (비어 있음) | `core` (`AUTH_JWT_SIGNING_KEY_SECRET_ID`) | 읽을 시크릿 이름(`moing/dev/jwt-signing`). `secretsmanager`면 필수 |
+| `SIGNING_KEY_REGION` | (비어 있음) | `core` (`AUTH_JWT_SIGNING_KEY_REGION`) | 시크릿이 있는 리전. `secretsmanager`면 필수 |
+| `SIGNING_KEY_AWS_ACCESS_KEY`, `SIGNING_KEY_AWS_SECRET_KEY` | (비어 있음) | `core` (`AUTH_JWT_SIGNING_KEY_ACCESS_KEY`, `..._SECRET_KEY`) | 시크릿 하나만 읽는 IAM 사용자의 키. 서명 키가 아니다. 함께 주거나 함께 비운다(비우면 AWS 기본 체인). 서버 `.env`에만 둔다 |
 | `REALTIME_DEMO_INTERVIEW_IDS` | (비어 있음) | `realtime` (`-demo_interview_ids`) | 시연방으로 쓸 면접방 ID 목록(쉼표로 구분). 절차는 [`DEPLOY.md`](../../DEPLOY.md) "시연방" |
 
 ## 개발·시연 워크플로
@@ -187,7 +191,8 @@ flowchart LR
 
 ### 알려진 한계
 
-- **core `dev` 프로필**(`SPRING_PROFILES_ACTIVE=dev`): Swagger UI가 열려 있고, 비밀번호가 알려진 시험 계정이 있으며, 서명 키가 재시작마다 바뀌어 로그인이 모두 풀린다. 실사용자 데이터를 넣기 전에 운영 프로필과 서명 키 저장소([ADR-0010](../adr/0010-auth-signing-key-in-secrets-manager.md))로 바꾼다.
+- **core `dev` 프로필**(`SPRING_PROFILES_ACTIVE=dev`): Swagger UI가 열려 있고, 비밀번호가 알려진 시험 계정이 있으며, 서명 키가 기본값(`SIGNING_KEY_SOURCE=ephemeral`)이면 재시작마다 바뀌어 로그인이 모두 풀린다. 실사용자 데이터를 넣기 전에 `SIGNING_KEY_SOURCE=secretsmanager`로 바꾸고([ADR-0010](../adr/0010-auth-signing-key-in-secrets-manager.md), [DEPLOY.md](../../DEPLOY.md) "서명 키") 운영 프로필로 올린다.
+- **서버의 IAM 키**: 서명 키는 Secrets Manager에 있지만, core가 그 시크릿을 읽는 IAM 사용자의 키는 서버 `.env`에 평문으로 남는다. 서버가 털리면 이 키로 시크릿을 읽을 수 있다. Lightsail 인스턴스에 IAM 역할을 줄 수 있는지는 확인하지 못했다. 피해 범위를 줄이려고 사용자 권한을 시크릿 하나의 읽기로 제한했다.
 - **재부팅**: `compose.yaml`에 `restart` 정책이 없어 VM이 재부팅되면 컨테이너가 다시 뜨지 않는다. Caddy는 systemd로 뜬다.
 - **단일 VM, 백업 없음**: VM이나 `postgres-data` 볼륨을 잃으면 데이터가 사라진다.
 - **배포 중 끊김**: 새 버전을 띄우면 core와 함께 realtime이 재시작해 진행 중인 방과 음성이 모두 끊긴다. Caddy가 설정을 다시 읽어도(`reload`, 패키지 업그레이드) 열린 WebSocket이 모두 끊긴다(Caddy `reverse_proxy` "Streaming").

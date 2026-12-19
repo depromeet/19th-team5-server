@@ -84,7 +84,7 @@ COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 
 docker compose --profile local-s3 stop seaweedfs
 ```
 
-`dev` 프로필에서는 core가 버킷이나 CORS를 만들거나 덮어쓰지 않으므로 `S3_INIT_BUCKET`은 적지 않는다(`local` 프로필 전용 값이다). `DEV_SEED_PASSWORD`는 반드시 적는다. 없으면 공개된 기본값 `1234`가 쓰인다.
+`dev` 프로필에서는 core가 버킷이나 CORS를 만들거나 덮어쓰지 않으므로 `S3_INIT_BUCKET`은 적지 않는다(`local` 프로필 전용 값이다). `REALTIME_CORE_TOKEN`, `DB_PASSWORD`, `DEV_SEED_PASSWORD`는 반드시 새 값으로 적는다. 없으면 공개된 기본값(`local-dev-token`, `core`, `1234`)이 쓰이는데, `local`이 아닌 프로필의 core는 이 값이면 기동을 거부한다(`InsecureDefaultsGuard`). 로그에는 어느 항목인지 이름만 나오고 값은 나오지 않는다. S3 키는 검사하지 않는다(위의 SeaweedFS를 쓰면 더미 키가 정상이다).
 
 `.env`는 서버에서 직접 편집하고 `chmod 600 .env`로 권한을 줄인다. 키는 레포, Notion, 채팅에 적지 않는다.
 
@@ -106,7 +106,109 @@ docker compose up -d --wait
 
 `.env`의 `DB_PASSWORD` 줄이 이미 있으면 새로 덧붙이지 말고 그 줄을 바꾼다. `postgres` 컨테이너의 환경이 바뀌므로 `up`이 postgres와 core를 다시 만든다(데이터 볼륨은 그대로). 끝나면 `/actuator/health`가 `UP`이고 로그인이 되는지 본다.
 
-되돌리려면 `ALTER ROLE core PASSWORD 'core'`를 실행하고 `.env.bak`을 `.env`로 복사한 뒤 `docker compose up -d --wait`를 한다. 값을 나중에 알아야 하면(DB에 직접 접속할 때) 서버의 `.env`에서 읽는다. 키처럼 레포, Notion, 채팅에 적지 않는다.
+실패하면 `.env`의 `DB_PASSWORD`를 DB에 적용된 값에 맞춰 다시 `docker compose up -d --wait`를 한다. `core`로는 되돌리지 않는다. 비밀번호가 `core`이면 core가 기동을 거부한다. 가드가 없는 이전 버전으로 돌아가야 하면 이전 커밋을 `git checkout`한 뒤 `docker compose up -d --build --wait`를 한다.
+
+값을 나중에 알아야 하면(DB에 직접 접속할 때) 서버의 `.env`에서 읽는다. 키처럼 레포, Notion, 채팅에 적지 않는다.
+
+`.env.bak`에는 옛 비밀번호가 평문으로 남는다. 로그인과 `/actuator/health`를 확인해 되돌릴 일이 없다고 판단하면 바로 지운다.
+
+```bash
+rm .env.bak
+```
+
+### 서명 키 (Secrets Manager)
+
+기본값은 core가 켜질 때마다 만드는 임시 키다. 재시작하면 로그인이 모두 풀린다. 실사용자 데이터를 넣기 전에 Secrets Manager로 바꾼다([ADR-0010](docs/adr/0010-auth-signing-key-in-secrets-manager.md)). 개인키는 `.env`에 두지 않는다. `.env`에는 시크릿의 이름과, 그 시크릿 하나만 읽을 수 있는 IAM 사용자의 키를 둔다.
+
+시크릿에는 아래 JSON을 넣는다. `pem`은 PKCS#8(`BEGIN PRIVATE KEY`)이고 `kid`는 `YYYY-MM-keyN` 형식이다.
+
+```json
+{"signing_kid":"2026-12-key1","keys":[{"kid":"2026-12-key1","pem":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"}]}
+```
+
+**만들기** (AWS 담당자가 한다. 키는 채팅, 레포, Notion에 적지 않는다)
+
+1. 맥이나 서버가 아닌 곳에서 키 파일을 권한 600으로 만든다. 값은 화면에 출력하지 않는다.
+
+```bash
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out key.pem
+python3 -c "import json;p=open('key.pem').read().strip();json.dump({'signing_kid':'2026-12-key1','keys':[{'kid':'2026-12-key1','pem':p}]},open('secret.json','w'))"
+shred -u key.pem 2>/dev/null || rm -P key.pem   # macOS는 rm -P
+```
+
+2. AWS CloudShell(팀 계정, 서버와 같은 리전)에 `secret.json`을 올리고 시크릿을 만든다. 올린 뒤 맥과 CloudShell의 파일을 모두 지운다.
+
+```bash
+aws secretsmanager create-secret --name moing/dev/jwt-signing --secret-string file://secret.json --region ap-southeast-2
+shred -u secret.json 2>/dev/null || rm -f secret.json
+```
+
+3. 이 시크릿 하나만 읽는 IAM 사용자를 만든다.
+
+```bash
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+aws iam create-user --user-name moing-core-dev-reader
+aws iam put-user-policy --user-name moing-core-dev-reader --policy-name read-jwt-signing --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":"arn:aws:secretsmanager:ap-southeast-2:'"$ACCOUNT"':secret:moing/dev/jwt-signing-*"}]}'
+aws iam create-access-key --user-name moing-core-dev-reader
+```
+
+액세스 키는 마지막 명령의 출력에 한 번만 나온다. 서버 `.env`에 직접 입력하고 화면을 지운다.
+
+**서버 `.env`에 더하기**
+
+```bash
+SIGNING_KEY_SOURCE=secretsmanager
+SIGNING_KEY_SECRET_ID=moing/dev/jwt-signing
+SIGNING_KEY_REGION=ap-southeast-2
+SIGNING_KEY_AWS_ACCESS_KEY=<moing-core-dev-reader의 액세스 키 ID>
+SIGNING_KEY_AWS_SECRET_KEY=<위 키의 시크릿>
+```
+
+`source`가 `secretsmanager`인데 시크릿 이름이나 리전이 비어 있거나, 시크릿을 읽지 못하거나 형식이 틀리면 core가 켜지지 않는다. 로그에는 시크릿 이름과 이유만 나오고 키 값은 나오지 않는다. 액세스 키와 시크릿 키는 함께 주거나 함께 비운다(비우면 AWS 기본 체인을 쓴다).
+
+**확인**
+
+```bash
+docker compose up -d --wait core realtime
+curl -s https://<도메인>/.well-known/jwks.json
+```
+
+`kid`가 시크릿의 `2026-12-key1`이고 `local-key1`이 아니어야 한다. 응답에 `n`, `e`만 있고 `d`, `p`, `q`는 없어야 한다. core가 재시작하면 realtime도 함께 재시작한다(`compose.yaml`의 `restart: true`).
+
+**교체**는 ADR-0010의 4단계를 따른다. 시크릿 값을 `put-secret-value`로 바꾼 뒤 core를 재시작하는 것을 단계마다 반복한다. 유출이 의심되면 목록을 새 키 하나로 바꾸고 `signing_kid`도 그 키로 바꾼 뒤 core와 realtime을 재시작한다. 읽기 전용 IAM 사용자의 키는 위 S3 키와 같은 방식(새 키 → 교체 → 옛 키 비활성화)으로 바꾼다.
+
+### gRPC 토큰 바꾸기
+
+`REALTIME_CORE_TOKEN`은 realtime이 core를 부를 때 보내는 공유 토큰이다([ADR-0009](docs/adr/0009-auth-grpc-shared-token.md)). `compose.yaml`이 같은 변수를 core(`AUTH_GRPC_TOKENS`)와 realtime에 모두 넘기므로 `.env`의 한 줄만 바꾸면 둘이 함께 바뀐다. 한쪽만 바뀌면 모든 gRPC 호출이 `UNAUTHENTICATED`로 거절되므로 같은 `up`에서 둘을 함께 다시 만든다.
+
+core가 옛 토큰과 새 토큰을 함께 받을 수는 있지만(`AUTH_GRPC_TOKENS`는 쉼표 목록), `compose.yaml`이 한 변수만 넘겨서 지금 구성으로는 겹쳐 둘 수 없다. 그래서 바꾸는 동안 realtime이 다시 뜰 때까지 연결이 끊긴다. realtime을 다시 만들면 열린 방과 음성이 모두 끊기므로 시연이나 면접 중에는 하지 않는다. 서버에서 실행하고 값은 화면에 출력하지 않는다.
+
+```bash
+cd ~/19th-team5-server
+cp .env .env.bak && chmod 600 .env.bak
+NEW=$(openssl rand -hex 32)
+sed -i "s|^REALTIME_CORE_TOKEN=.*|REALTIME_CORE_TOKEN=$NEW|" .env
+unset NEW
+docker compose up -d --wait
+```
+
+`.env`에 `REALTIME_CORE_TOKEN` 줄이 없으면 `sed`가 아무것도 바꾸지 않으므로(기본값 `local-dev-token`이 쓰이던 상태라 core는 이미 기동을 거부했을 것이다) 먼저 줄을 추가한다. 끝나면 core와 realtime이 healthy인지, 방에 입장되는지(realtime이 core에 참가자를 물어본다) 본다. 토큰이 어긋나면 realtime의 gRPC 호출이 `UNAUTHENTICATED`로 실패한다. 확인이 끝나면 `rm .env.bak`으로 옛 토큰이 든 백업을 지운다.
+
+### 시험 계정 비밀번호 바꾸기
+
+`DEV_SEED_PASSWORD`는 `dev` 프로필의 시험 계정(`@moing.test`) 비밀번호다. core는 켜질 때마다 시험 계정의 비밀번호 해시를 이 값으로 맞추므로(`DevSeedRunner`), DB를 건드리지 않고 `.env`만 바꾸고 core를 다시 만들면 된다.
+
+```bash
+cd ~/19th-team5-server
+cp .env .env.bak && chmod 600 .env.bak
+NEW=$(openssl rand -hex 12)
+sed -i "s|^DEV_SEED_PASSWORD=.*|DEV_SEED_PASSWORD=$NEW|" .env
+unset NEW
+docker compose up -d --wait core
+```
+
+core를 다시 만들면 `dev` 프로필의 서명 키가 새로 만들어져 로그인이 모두 풀리고, 시험 데이터도 지우고 다시 만든다. 바뀐 비밀번호는 서버 `.env`를 직접 열어 확인하고 팀 비공개 공간으로 공유한다. 레포, Notion, 채팅에는 적지 않는다. 확인이 끝나면 `rm .env.bak`.
 
 ## 5. 띄우기
 

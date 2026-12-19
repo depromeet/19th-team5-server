@@ -2,6 +2,7 @@ package com.depromeet.core.auth.jwt
 
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
 
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Component
  */
 @Component
 @Profile("local", "dev")
+@ConditionalOnProperty(prefix = "auth.jwt.signing-key", name = ["source"], havingValue = "ephemeral", matchIfMissing = true)
 class EphemeralSigningKeySource : SigningKeySource {
     private val log = LoggerFactory.getLogger(javaClass)
 
