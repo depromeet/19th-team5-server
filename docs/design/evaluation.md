@@ -20,7 +20,6 @@ core의 `reservation` 모듈이 면접관의 평가표 제출과 면접관 보�
 
 **비목표**
 
-- 결과 봉투의 질문 기록(EVL-05). 질문 데이터(준비 질문 API)가 생긴 뒤에 채운다. 지금은 `questions`가 빈 배열이다
 - 한 줄 평 신고·가리기(EVL-16), 좋아요(EVL-15), 준비 질문(EVL-02)
 
 ## 서버별 역할
@@ -126,7 +125,7 @@ CREATE TABLE evaluation_keyword (
 - **면접관 번호**: 그 방의 면접관 예약을 예약 ID 순으로 센 번호다(취소된 예약은 평가표가 없으면 세지 않는다). 제출 순서와 상관없이 고정이라 먼저 본 번호가 바뀌지 않는다. 탈퇴한 면접관은 `nickname`·`avatarId`가 null이고 평가는 남는다(ACC-13)
 - 평가표를 낸 면접관이 한 명도 없는데 공개 시각이 지났으면 200에 빈 `interviewers`다. 평가가 없었다는 것도 면접자가 알아야 하는 정보다
 - `ticketBalance`는 조회 시점 잔액([ADR-0037](../adr/0037-reservation-derive-ticket-balance-from-reservations.md))이다
-- `questions`는 항상 빈 배열이다. 응답 모양은 명세와 같아서 채울 때 프론트가 바뀌지 않는다
+- `questions`는 면접 중 realtime `CreateInterviewQuestion`으로 `asked_question`(V20)에 저장된 실시간 질문 목록이다(`EVL-03`, `INT-14`). `{ questionId, text, askedAt }` 모양으로 출제 시각(`asked_at`, `id`) 순으로 담는다. `questionId`는 WebSocket `interview.state.currentQuestion.questionId`와 같은 문자열이라 면접자 클라이언트가 로컬 답변 녹음을 매칭하는 데 쓴다. 탈퇴한 면접관이 출제한 질문도 유지한다(`ACC-13`). 출제된 질문이 없으면 빈 배열이다
 - `intervieweeCount`·`interviewerCount`는 내가 면접자·면접관으로 참여한 횟수다([참여 횟수](participation-count.md)). 활동 레벨은 폐지했다(`MEM-08`)
 
 ### 서류 열람 `GET /api/v1/interview-rooms/{roomId}/interviewees`

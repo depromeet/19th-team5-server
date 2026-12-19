@@ -17,7 +17,6 @@ realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/Ge
 
 **비목표**
 
-- 질문 이력 저장, 결과 봉투의 `questions` 채우기.
 - TLS와 mTLS. v1은 평문이고 서버를 나누기 전에 새 ADR로 바꾼다 (ADR-0009).
 - 대기실 오픈 전·면접 종료 판단. realtime이 시작 시각과 `duration`으로 한다 ([면접 진행 설계](interview.md)).
 
@@ -75,6 +74,12 @@ sequenceDiagram
 ### 쓰기 RPC
 
 `RecordAttendance`, `ReportDropout`, `FinishInterview`, `CancelInterview`는 [예약 설계](reservation.md) 「면접 수명 주기」를 따른다. 공통으로 `name`은 위 형식 검사를 하고, `member_id`가 양의 정수가 아니거나 시각이 없거나 `Timestamp` 범위를 벗어나거나 취소 이유가 `REASON_UNSPECIFIED`면 `INVALID_ARGUMENT`다.
+
+`CreateInterviewQuestion`은 realtime이 면접 중 출제한 질문을 `asked_question`(V20)에 저장하고 `question_id`를 돌려준다 ([ADR-0054](../adr/0054-interview-save-question-before-share.md)).
+
+- 입력 검증(`INVALID_ARGUMENT`): `parent` 형식(`Long` 초과 시 `NOT_FOUND`), `interview_question` 필수, 양의 정수이면서 서로 다른 `interviewer_member_id`·`target_member_id`, `text`(1~200 확장 자소, 공백만·제어 문자 불가, `InterviewQuestionPolicy.isValidQuestion`), 유효한 `ask_time`, 36자 UUID 형식의 `request_id`.
+- 멱등성(AIP-155): 방 상태보다 `request_id` 조회를 먼저 한다. 같은 `request_id`가 이미 있으면 방이 종료된 뒤라도 같은 방의 요청이면 최초 저장 응답을 그대로 돌려주고, 다른 방이면 `FAILED_PRECONDITION`이다. 동시 재시도는 `ON CONFLICT (request_id) DO NOTHING RETURNING id`로 한 행만 남기고 기존 행을 다시 읽어 응답한다.
+- 상태 검사: 방 없음·공개 전·해당 역할의 유효한 예약 없음(탈퇴 포함)은 `NOT_FOUND`, 취소·종료된 방과 노쇼 참가자는 `FAILED_PRECONDITION`이다.
 
 ## 구현
 
