@@ -267,8 +267,8 @@ type Options struct {
 
 // Room runs the interview stage of one interview room. All methods return
 // without blocking and are applied one at a time in the order they are called.
-// Join, Receive, Leave, and Dropout keep using ctx after they return, so
-// callers should pass a context that outlives the call, such as one from
+// Join, Receive, Leave, Dropout, and ReleaseNoShowCheck keep using ctx after
+// they return, so callers should pass a context that outlives the call, such as one from
 // [context.WithoutCancel].
 type Room struct {
 	send                 func(ctx context.Context, participantID string, msg []byte)
@@ -300,6 +300,8 @@ type Room struct {
 	timerGen       int
 	noShowTimer    *time.Timer
 	noShowTimerGen int
+	noShowHolds    int
+	noShowDue      bool
 }
 
 // NewRoom creates a [Room] that delivers outgoing interview.* messages
@@ -343,6 +345,23 @@ func (r *Room) Leave(ctx context.Context, participantID string) {
 // ROLE_EMPTY.
 func (r *Room) Dropout(ctx context.Context, participantID string) {
 	r.post(func() { r.dropout(ctx, participantID) })
+}
+
+// HoldNoShowCheck delays the no-show check until every hold is released, so
+// that a participant who entered before the deadline is counted.
+func (r *Room) HoldNoShowCheck() {
+	r.post(func() { r.noShowHolds++ })
+}
+
+// ReleaseNoShowCheck ends one hold and runs a delayed no-show check once no
+// hold remains.
+func (r *Room) ReleaseNoShowCheck(ctx context.Context) {
+	r.post(func() {
+		r.noShowHolds--
+		if r.noShowHolds == 0 && r.noShowDue {
+			r.checkNoShow(ctx, r.noShowTimerGen)
+		}
+	})
 }
 
 // Close stops the stage timer. Call it when the interview room is removed or
@@ -650,6 +669,11 @@ func (r *Room) checkNoShow(ctx context.Context, gen int) {
 	if gen != r.noShowTimerGen {
 		return
 	}
+	if r.noShowHolds > 0 {
+		r.noShowDue = true
+		return
+	}
+	r.noShowDue = false
 	interviewers, interviewees := r.countAttendedRoles()
 	if interviewers == 0 || interviewees == 0 || interviewers+interviewees < 3 {
 		r.cancelReason = cancelReasonInsufficientParticipants
@@ -685,6 +709,7 @@ func (r *Room) stopTimer() {
 		r.noShowTimer = nil
 	}
 	r.noShowTimerGen++
+	r.noShowDue = false
 }
 
 func (r *Room) state() statePayload {

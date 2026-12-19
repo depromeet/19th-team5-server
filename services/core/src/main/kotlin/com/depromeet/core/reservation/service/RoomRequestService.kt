@@ -66,7 +66,7 @@ class RoomRequestService(
                         RoomRequestPolicy.isValidStart(input.startsAt, now)
                 if (!valid) throw BusinessException(ErrorCode.INVALID_REQUEST)
                 if (member.nickname == null) throw BusinessException(ErrorCode.NOT_ONBOARDED)
-                if (member.status == MemberStatus.RESTRICTED) throw BusinessException(ErrorCode.MEMBER_RESTRICTED)
+                if (member.statusAt(now) == MemberStatus.RESTRICTED) throw BusinessException(ErrorCode.MEMBER_RESTRICTED)
 
                 val used = countThisWeek(memberId, now)
                 if (used >= RoomRequestPolicy.WEEKLY_LIMIT) throw BusinessException(ErrorCode.ROOM_REQUEST_LIMIT_EXCEEDED)

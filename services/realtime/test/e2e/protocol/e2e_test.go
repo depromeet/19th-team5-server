@@ -3,6 +3,8 @@
 // Package protocol_test runs black-box end-to-end tests against a running
 // postgres + core + realtime stack, the local compose.yaml or the shared dev
 // server, with a Go client that speaks HTTP, WebSocket and WebRTC directly.
+// TestInterviewLifecycle is the exception: it runs only on the local compose
+// stack and reads and writes its database.
 package protocol_test
 
 import (

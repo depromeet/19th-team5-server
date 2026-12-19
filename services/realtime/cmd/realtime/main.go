@@ -460,9 +460,7 @@ func (c coreClient) CreateInterviewQuestion(ctx context.Context, interviewID str
 }
 
 // reservationFromProto converts a GetInterview response and rejects one that
-// breaks the contract's validity rules (RFC-0001, RFC-0002). During the
-// rollout transition before core populates waiting_room_open_time, a nil value
-// is accepted as zero time.
+// breaks the contract's validity rules (RFC-0001, RFC-0002).
 func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 	if err := in.GetStartTime().CheckValid(); err != nil {
 		return room.Reservation{}, fmt.Errorf("invalid start_time: %w", err)
@@ -475,15 +473,12 @@ func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 		return room.Reservation{}, fmt.Errorf("invalid duration: %v is not positive", duration)
 	}
 	startTime := in.GetStartTime().AsTime()
-	var openTime time.Time
-	if in.GetWaitingRoomOpenTime() != nil {
-		if err := in.GetWaitingRoomOpenTime().CheckValid(); err != nil {
-			return room.Reservation{}, fmt.Errorf("invalid waiting_room_open_time: %w", err)
-		}
-		openTime = in.GetWaitingRoomOpenTime().AsTime()
-		if openTime.After(startTime) {
-			return room.Reservation{}, fmt.Errorf("invalid waiting_room_open_time %v: after start_time %v", openTime, startTime)
-		}
+	if err := in.GetWaitingRoomOpenTime().CheckValid(); err != nil {
+		return room.Reservation{}, fmt.Errorf("invalid waiting_room_open_time: %w", err)
+	}
+	openTime := in.GetWaitingRoomOpenTime().AsTime()
+	if openTime.After(startTime) {
+		return room.Reservation{}, fmt.Errorf("invalid waiting_room_open_time %v: after start_time %v", openTime, startTime)
 	}
 	out := room.Reservation{
 		Members: make([]room.Member, 0, len(in.GetParticipants())),

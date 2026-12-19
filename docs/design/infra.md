@@ -138,6 +138,7 @@ flowchart LR
 | `E2E_DEMO_INTERVIEW_ID` | (비어 있음) | realtime의 `-demo_interview_ids`에 든 시연방 ID 하나. 비어 있으면 면접 시나리오를 건너뛴다 |
 | `E2E_SEED_PASSWORD` | `1234` | 시험 계정 비밀번호. `DEV_SEED_PASSWORD`와 같은 값이어야 한다 |
 | `E2E_APP_ORIGIN` | `http://localhost:3000` | 브라우저 테스트의 페이지 출처. realtime의 `REALTIME_ORIGINS`에 들어 있어야 한다. 포트폴리오 E2E에서는 설정했을 때만 S3 응답의 CORS 헤더를 확인한다(기본값 없음) |
+| `E2E_LIFECYCLE` | (비어 있음) | 설정하면 시연방이 아닌 방의 수명 주기 시나리오를 돌린다. 로컬 Compose 전용이다 |
 | `E2E_EXPECT_UPLOAD_HOST` | (확인 안 함) | 포트폴리오 E2E 전용. 업로드 URL의 호스트가 이 값과 같은지 확인해 서버가 실제 S3를 쓰는지 본다 |
 
 **시나리오**
@@ -148,6 +149,7 @@ flowchart LR
   - 미리 있던 예약은 그대로 쓰고, 테스트가 만든 예약만 끝날 때 취소한다. 시험 계정이 필요하므로 core가 `local` 또는 `dev` 프로필이어야 한다.
   - 서로의 음성을 받으면 고른 ICE 경로(UDP 또는 ICE-TCP와 서버 주소)를 로그(Go)와 annotation(Playwright)으로 남긴다. 서버에서 음성이 어느 경로로 붙는지 확인하는 데 쓴다.
   - 브라우저 테스트는 페이지를 `E2E_APP_ORIGIN`에 띄우고 `/api`를 core로 넘긴다(FE 배포의 rewrite와 같은 동일 출처 호출). WebSocket과 WebRTC는 realtime에 직접 붙는다.
+- 수명 주기(둘 다, `E2E_LIFECYCLE`): 실제 시간표를 따르는 방. 블랙박스의 예외로 `docker compose exec postgres psql`로 방을 넣고 시각을 당기므로 로컬 Compose에서만 돈다. `protocol`은 노쇼·인원 미달 취소·중도 이탈·종료 뒤 평가표를 확인하고 약 17분 걸린다(`-timeout 30m`). `browser`는 출석 기록만 확인한다. `e2e-*@example.com` 회원과 `[E2E]` 방이 남는다
 - 공용 개발 서버에는 시연방을 상시로 두고, 그 ID를 realtime의 `REALTIME_DEMO_INTERVIEW_IDS`에 넣는다. E2E는 그중 한 방(`E2E_DEMO_INTERVIEW_ID`)을 쓰고, FE 시연은 목록의 방을 모두 쓸 수 있다. 서버 주소와 비밀번호는 공개 레포에 적지 않는다.
 - 테스트가 취소한 예약 행은 시험 계정 것이라 core가 재시작할 때 지워진다. 인증 시나리오가 가입한 `e2e-*@example.com` 회원은 남으므로 공용 서버에서 돌린 뒤에는 지운다.
 

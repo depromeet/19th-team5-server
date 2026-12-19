@@ -13,6 +13,7 @@ import java.time.Instant
 /** realtime에 줄 면접 정보 (docs/design/core-grpc.md) */
 data class InterviewInfo(
     val roomId: Long,
+    val waitingRoomOpensAt: Instant,
     val startsAt: Instant,
     val duration: Duration,
     val participants: List<InterviewParticipant>,
@@ -62,7 +63,9 @@ class InterviewQueryService(
                     InterviewParticipant(p.memberId, nickname, avatarId.toInt(), p.role)
                 }
             }
-        return InterviewLookup.Found(InterviewInfo(roomId, room.startsAt + PREPARATION_LENGTH, INTERVIEW_LENGTH, participants))
+        return InterviewLookup.Found(
+            InterviewInfo(roomId, room.startsAt, room.startsAt + PREPARATION_LENGTH, INTERVIEW_LENGTH, participants),
+        )
     }
 
     private companion object {

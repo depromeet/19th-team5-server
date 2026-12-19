@@ -159,6 +159,6 @@ service InterviewService {
 - [x] `room.setReady`와 `participants[].ready`를 프론트엔드에서 대기실 UI에 계속 쓰는지, 이번 기회에 제거할지 → 제거([ADR-0054](../adr/0054-interview-save-question-before-share.md))
 - [ ] `MEM-05`(면접관 외형 랜덤 적용)를 core가 `GetInterview`의 `avatar_id`로 내려줄지, 클라이언트가 `role == INTERVIEWER`일 때 로컬 렌더링할지
 - [ ] `MEM-07`(회원 정보 공개 범위: 경력 구분, 면접 참여 횟수)을 `room.participants`에 포함할지, 별도 REST API로 조회할지
-- [ ] `INT-09`의 "공통 질문"이 단일 면접자 지정(`targetParticipantId`)으로 충분한지, 면접자 전원 동시 지정이 필요한지
-- [ ] realtime 재시작 시 출석 이력 복구를 위해 `GetInterview`의 `Participant`에 `attended` 필드를 추가할지
+- [x] `INT-09`의 "공통 질문"이 단일 면접자 지정(`targetParticipantId`)으로 충분한지, 면접자 전원 동시 지정이 필요한지 → 지금 계약(단일 지정)을 그대로 둔다
+- [x] realtime 재시작 시 출석 이력 복구를 위해 `GetInterview`의 `Participant`에 `attended` 필드를 추가할지 → 추가하지 않는다
 - [x] 5분 유예 중 WebSocket이 끊긴 참가자의 음성(WebRTC) 연결을 5분 내내 유지할지, 일정 시간(예: 30초) 뒤 미디어만 먼저 닫고 재접속 시 `voice.join`으로 다시 맺게 할지 → 5분 내내 유지([ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md))

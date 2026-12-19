@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.time.Clock
 
 /**
  * 회원 API는 모두 「내 것」만 다룬다. URL에 회원 ID를 받지 않고 액세스 토큰의 `sub`만 쓴다.
@@ -42,6 +43,7 @@ class MemberController(
     private val authorizationService: AuthorizationService,
     private val reservationService: ReservationService,
     private val participationService: ParticipationService,
+    private val clock: Clock,
 ) : MemberApi {
     @GetMapping
     override fun me(
@@ -128,6 +130,7 @@ class MemberController(
             member,
             reservationService.ticketBalance(checkNotNull(member.id)),
             participationService.of(checkNotNull(member.id)),
+            clock.instant(),
         )
 
     private fun selfContext(memberId: Long) =

@@ -158,14 +158,16 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
     /** 권한 판단에 넘기는 방 참가 사실. 취소된 예약도 상태와 함께 준다 (참가 중인지는 권한 판단이 정한다) */
     @Query(
         """
-        select new com.depromeet.core.reservation.domain.RoomReservationFact(v.roomId, v.memberId, v.role, v.status, m.status)
+        select new com.depromeet.core.reservation.domain.RoomReservationFact(
+            v.roomId, v.memberId, v.role, v.status, m.status, v.droppedOutAt
+        )
         from Reservation v, Member m
         where v.roomId = :roomId and m.id = v.memberId
         """,
     )
     fun findRoomFacts(roomId: Long): List<RoomReservationFact>
 
-    /** 이 방의 면접자: 취소되지 않았고 탈퇴하지 않은 면접자 예약 전부 (예약 ID 순). 탈퇴한 회원은 빠진다 (ACC-13) */
+    /** 이 방의 면접자: 취소·노쇼가 아니고 탈퇴하지 않은 면접자 예약 전부 (예약 ID 순). 탈퇴한 회원은 빠진다 (ACC-13) */
     @Query(
         """
         select new com.depromeet.core.reservation.domain.IntervieweeProfile(v.id, v.memberId, m.nickname, m.careerLevel)
@@ -173,6 +175,7 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         where v.roomId = :roomId and m.id = v.memberId
           and v.role = com.depromeet.core.reservation.domain.ReservationRole.INTERVIEWEE
           and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED
+          and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.NO_SHOW
           and m.status <> com.depromeet.core.member.domain.MemberStatus.WITHDRAWN
         order by v.id
         """,
@@ -250,6 +253,114 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         """,
     )
     fun cancelAllOfRoom(
+        roomId: Long,
+        now: Instant,
+    ): Int
+
+    /** 그 방의 취소되지 않은 예약자 회원 ID (ID 순). 노쇼 확정이 방 행보다 먼저 이 순서로 회원 행을 잠근다 */
+    @Query(
+        """
+        select v.memberId from Reservation v
+        where v.roomId = :roomId
+          and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED
+        order by v.memberId
+        """,
+    )
+    fun findMemberIds(roomId: Long): List<Long>
+
+    /** 출석 기록. `RESERVED`인 예약만 바뀐다. 방 행을 잠근 채 부른다 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        """
+        update Reservation v
+        set v.status = com.depromeet.core.reservation.domain.ReservationStatus.ATTENDED,
+            v.attendedAt = :attendTime, v.updatedAt = :now
+        where v.id = :id and v.status = com.depromeet.core.reservation.domain.ReservationStatus.RESERVED
+        """,
+    )
+    fun markAttended(
+        id: Long,
+        attendTime: Instant,
+        now: Instant,
+    ): Int
+
+    /** 대기실에 들어오지 않은 예약을 노쇼로 확정하고 그 회원 ID를 준다. 방 행을 잠근 채 부른다 */
+    @Query(
+        value =
+            """
+            UPDATE reservation SET status = 'NO_SHOW', updated_at = :now
+            WHERE room_id = :roomId AND status = 'RESERVED'
+            RETURNING member_id
+            """,
+        nativeQuery = true,
+    )
+    fun markNoShows(
+        roomId: Long,
+        now: Instant,
+    ): List<Long>
+
+    /** 이 방에 출석한 탈퇴하지 않은 회원 수. 그 뒤 중도 이탈했어도 센다 */
+    @Query(
+        value =
+            """
+            SELECT count(*)
+            FROM reservation v JOIN member m ON m.id = v.member_id
+            WHERE v.room_id = :roomId AND v.role = :role AND v.attended_at IS NOT NULL AND m.status <> 'WITHDRAWN'
+            """,
+        nativeQuery = true,
+    )
+    fun countAttended(
+        roomId: Long,
+        role: String,
+    ): Long
+
+    /**
+     * 중도 이탈로 확정할 내 예약. 방이 취소돼 환불된 예약도 출석했었다면 대상이다. realtime은 이탈 보고와 방 취소 통지를
+     * 따로 보내 취소가 먼저 올 수 있다 (docs/design/reservation.md 「면접 수명 주기」).
+     */
+    @Query(
+        value =
+            """
+            SELECT * FROM reservation
+            WHERE room_id = :roomId AND member_id = :memberId
+              AND (status <> 'CANCELED' OR (cancel_reason = 'ROOM_CANCELED' AND attended_at IS NOT NULL))
+            ORDER BY id DESC LIMIT 1
+            """,
+        nativeQuery = true,
+    )
+    fun findForDropout(
+        roomId: Long,
+        memberId: Long,
+    ): Reservation?
+
+    /** 중도 이탈. 노쇼와 같이 처리하되 [Reservation.droppedOutAt]으로 구분한다 (INT-11) */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        """
+        update Reservation v
+        set v.status = com.depromeet.core.reservation.domain.ReservationStatus.NO_SHOW,
+            v.cancelReason = null, v.droppedOutAt = :dropoutTime, v.updatedAt = :now
+        where v.id = :id
+        """,
+    )
+    fun markDroppedOut(
+        id: Long,
+        dropoutTime: Instant,
+        now: Instant,
+    ): Int
+
+    /** 면접 중 방 취소. 출석한 예약만 취소한다(환불). 미출석자와 이탈자는 남는다 (TKT-02). 방 행을 잠근 채 부른다 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        """
+        update Reservation v
+        set v.status = com.depromeet.core.reservation.domain.ReservationStatus.CANCELED,
+            v.cancelReason = com.depromeet.core.reservation.domain.ReservationCancelReason.ROOM_CANCELED,
+            v.updatedAt = :now
+        where v.roomId = :roomId and v.status = com.depromeet.core.reservation.domain.ReservationStatus.ATTENDED
+        """,
+    )
+    fun cancelAttendedOfRoom(
         roomId: Long,
         now: Instant,
     ): Int

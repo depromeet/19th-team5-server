@@ -107,7 +107,7 @@ class EvaluationService(
                 val target = targets.firstOrNull { it.id == input.intervieweeId } ?: throw BusinessException(ErrorCode.NOT_FOUND)
 
                 val now = clock.instant()
-                if (!EvaluationPolicy.isOpenAt(room.startsAt, now)) throw BusinessException(ErrorCode.EVALUATION_CLOSED)
+                if (!EvaluationPolicy.isOpenAt(room.startsAt, now, room.finishedAt)) throw BusinessException(ErrorCode.EVALUATION_CLOSED)
                 authorizationService.check(
                     Permission.EVALUATION_SUBMIT,
                     context(memberId, roles, AuthorizationResource.RoomAction(facts, target.memberId)),
@@ -134,7 +134,7 @@ class EvaluationService(
             roomId = id,
             reservations = reservationRepository.findRoomFacts(id),
             startsAt = room.startsAt,
-            interviewEndsAt = EvaluationPolicy.interviewEndsAt(room.startsAt),
+            interviewEndsAt = EvaluationPolicy.finishedAt(room.startsAt, room.finishedAt),
             evaluationDeadline = EvaluationPolicy.deadline(room.startsAt),
         )
     }

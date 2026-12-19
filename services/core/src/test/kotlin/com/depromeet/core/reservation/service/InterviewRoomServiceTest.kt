@@ -122,7 +122,15 @@ class InterviewRoomServiceTest {
         val startsAt = inDays(3)
         val view = service.create(adminId, request(startsAt))
 
-        assertThat(view.room.opensAt).isEqualTo(startsAt.atZone(InterviewRoomPolicy.ZONE).toLocalDate().atStartOfDay(InterviewRoomPolicy.ZONE).toInstant())
+        assertThat(
+            view.room.opensAt,
+        ).isEqualTo(
+            startsAt
+                .atZone(InterviewRoomPolicy.ZONE)
+                .toLocalDate()
+                .atStartOfDay(InterviewRoomPolicy.ZONE)
+                .toInstant(),
+        )
     }
 
     @Test

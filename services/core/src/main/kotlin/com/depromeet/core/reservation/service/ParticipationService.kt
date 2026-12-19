@@ -16,9 +16,8 @@ data class ParticipationCounts(
 /**
  * 면접자·면접관 참여 횟수 계산 (정책 MEM-07, MEM-08, docs/design/participation-count.md).
  *
- * 참여 횟수 = 끝난 방(시작 + 50분이 지남)의 취소·노쇼가 아닌 예약 수를 예약한 역할별로 센다. 활동 레벨은 폐지했다.
- * 입장 확정(`ATTENDED`) 계약이 생기기 전이라 `RESERVED`도 센다. 계약이 생기면 [COUNTED]만 `ATTENDED`로 좁힌다.
- * 5분 이상 중도 이탈(INT-11)을 빼는 것도 그 계약이 있어야 한다. 지금은 예약 상태로 구분할 수 없어 세지 않는다.
+ * 참여 횟수 = 끝난 방(시작 + 50분이 지남)에서 출석한(`ATTENDED`) 예약 수를 예약한 역할별로 센다. 활동 레벨은 폐지했다.
+ * 취소, 노쇼, 5분 이상 중도 이탈(`NO_SHOW`)은 세지 않는다.
  */
 @Service
 class ParticipationService(
@@ -42,6 +41,6 @@ class ParticipationService(
     }
 
     private companion object {
-        val COUNTED = listOf(ReservationStatus.RESERVED, ReservationStatus.ATTENDED)
+        val COUNTED = listOf(ReservationStatus.ATTENDED)
     }
 }

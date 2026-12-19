@@ -31,11 +31,18 @@ class DailyRoomGenerationServiceTest {
         day: Int,
         hour: Int,
         minute: Int = 0,
-    ): Instant = LocalDate.of(2030, 1, day).atTime(hour, minute).atZone(zone).toInstant()
+    ): Instant =
+        LocalDate
+            .of(2030, 1, day)
+            .atTime(hour, minute)
+            .atZone(zone)
+            .toInstant()
 
     @BeforeEach
     fun setUp() {
-        jdbc.execute("TRUNCATE reservation, interview_room, room_generation_day, refresh_token, refresh_token_family, member RESTART IDENTITY CASCADE")
+        jdbc.execute(
+            "TRUNCATE reservation, interview_room, room_generation_day, refresh_token, refresh_token_family, member RESTART IDENTITY CASCADE",
+        )
     }
 
     private fun startsOf(day: Int): List<String> =
@@ -118,7 +125,8 @@ class DailyRoomGenerationServiceTest {
     @Test
     fun `운영자가 먼저 등록한 방이 있어도 만들고 서로 겹쳐도 막지 않는다`() {
         jdbc.update(
-            "INSERT INTO interview_room (title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, created_at, updated_at) " +
+            "INSERT INTO interview_room " +
+                "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, created_at, updated_at) " +
                 "VALUES ('직접 등록', 'PERSONALITY', ?, ?, 1, 1, now(), now())",
             Timestamp.from(kst(10, 20)),
             Timestamp.from(kst(10, 0)),

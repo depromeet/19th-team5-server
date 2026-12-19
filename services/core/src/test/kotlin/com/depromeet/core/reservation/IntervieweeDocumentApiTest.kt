@@ -114,6 +114,7 @@ class IntervieweeDocumentApiTest {
         val a = memberId("a@example.com")
         insertReservation(insertRoom(startsAt = Instant.now().minus(Duration.ofHours(3))), a, "INTERVIEWEE")
         insertReservation(insertRoom(startsAt = Instant.now().minus(Duration.ofHours(4))), a, "INTERVIEWER")
+        jdbc.update("UPDATE reservation SET status = 'ATTENDED' WHERE member_id = ? AND room_id <> ?", a, room)
 
         mockMvc
             .get(path(room)) { bearer(interviewerToken) }

@@ -29,6 +29,7 @@ data class MemberResponse(
             member: Member,
             ticketBalance: Int,
             participation: ParticipationCounts,
+            now: Instant,
         ): MemberResponse =
             MemberResponse(
                 email = member.email,
@@ -36,8 +37,8 @@ data class MemberResponse(
                 avatarId = member.avatarId?.toInt(),
                 careerLevel = member.careerLevel,
                 role = member.role,
-                status = member.status,
-                warningCount = member.warningCount,
+                status = member.statusAt(now),
+                warningCount = member.warningCountAt(now),
                 intervieweeCount = participation.interviewee,
                 interviewerCount = participation.interviewer,
                 ticketBalance = ticketBalance,

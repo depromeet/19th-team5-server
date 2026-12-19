@@ -22,6 +22,9 @@ export default defineConfig({
       args: [
         "--use-fake-device-for-media-stream",
         "--use-fake-ui-for-media-stream",
+        // The page is served by the test on the app origin, so Chrome would
+        // otherwise block its WebSocket to the local realtime.
+        "--disable-features=LocalNetworkAccessChecks",
       ],
     },
   },

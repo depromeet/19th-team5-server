@@ -68,6 +68,16 @@ class InterviewRoom(
     var capacityCheckedAt: Instant? = null
         protected set
 
+    /** 대기실 노쇼를 확정한 시각. null이면 아직 확정하지 않았다 (INT-01) */
+    @Column
+    var attendanceCheckedAt: Instant? = null
+        protected set
+
+    /** realtime이 알린 실제 종료 시각. 알림이 없으면 null이고 시작 50분 뒤에 끝난 것으로 본다 (INT-08) */
+    @Column
+    var finishedAt: Instant? = null
+        protected set
+
     @Column(nullable = false, updatable = false)
     var createdAt: Instant = now
         protected set
@@ -89,6 +99,21 @@ class InterviewRoom(
 
     fun markCapacityChecked(now: Instant) {
         capacityCheckedAt = now
+        updatedAt = now
+    }
+
+    fun markAttendanceChecked(now: Instant) {
+        attendanceCheckedAt = now
+        updatedAt = now
+    }
+
+    /** 이미 끝난 방은 처음 알린 시각을 그대로 둔다 */
+    fun finish(
+        finishTime: Instant,
+        now: Instant,
+    ) {
+        if (finishedAt != null) return
+        finishedAt = finishTime
         updatedAt = now
     }
 

@@ -62,11 +62,18 @@ object EvaluationPolicy {
         now: Instant,
     ): Boolean = now >= startsAt && now <= deadline(startsAt)
 
+    /** 면접이 실제로 끝난 시각. 조기 종료(INT-08)는 앞당길 뿐 뒤로 미루지 않는다. 알림이 없으면 [interviewEndsAt]이다 */
+    fun finishedAt(
+        startsAt: Instant,
+        finishedAt: Instant?,
+    ): Instant = minOf(finishedAt ?: interviewEndsAt(startsAt), interviewEndsAt(startsAt))
+
     /** 면접이 끝난 때부터 마감 정각까지. 권한 규칙 `EVALUATION_SUBMIT`과 같은 구간이다 */
     fun isOpenAt(
         startsAt: Instant,
         now: Instant,
-    ): Boolean = now >= interviewEndsAt(startsAt) && now <= deadline(startsAt)
+        finishedAt: Instant? = null,
+    ): Boolean = now >= finishedAt(startsAt, finishedAt) && now <= deadline(startsAt)
 
     /** 한 줄 평은 한 줄이라 줄바꿈도 막는다. 비어 있거나 공백뿐이면 없는 것으로 본다(호출하는 쪽이 null로 바꾼다) */
     fun isValidComment(raw: String): Boolean = !VisibleText.hasControlChar(raw) && VisibleText.fits(raw, COMMENT_MAX)

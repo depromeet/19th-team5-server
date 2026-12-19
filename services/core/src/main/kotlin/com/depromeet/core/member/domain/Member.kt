@@ -56,9 +56,14 @@ class Member(
     var careerLevel: CareerLevel? = null
         protected set
 
-    /** 노쇼 경고 횟수. 쌓는 규칙은 예약 설계에서 정한다 */
+    /** 노쇼 경고 횟수 (MEM-11). 제한이 풀린 뒤의 값은 [warningCountAt]으로 읽는다 */
     @Column(nullable = false)
     var warningCount: Int = 0
+        protected set
+
+    /** 노쇼 경고 2회로 제한된 경우 풀리는 시각 (MEM-11). 지난 값은 다음 경고까지 그대로 남는다 */
+    @Column
+    var restrictedUntil: Instant? = null
         protected set
 
     @Column(nullable = false, updatable = false)
@@ -68,6 +73,15 @@ class Member(
     @Column(nullable = false)
     var updatedAt: Instant = now
         protected set
+
+    /** [now]의 상태. 노쇼 제한은 저장하지 않고 [restrictedUntil]로 계산한다 */
+    fun statusAt(now: Instant): MemberStatus {
+        val penalized = restrictedUntil?.let { it > now } == true
+        return if (status == MemberStatus.ACTIVE && penalized) MemberStatus.RESTRICTED else status
+    }
+
+    /** [now]의 노쇼 경고 횟수. 제한이 풀리면 0부터 다시 센다 */
+    fun warningCountAt(now: Instant): Int = if (restrictedUntil?.let { it <= now } == true) 0 else warningCount
 
     fun changePasswordHash(
         passwordHash: String,

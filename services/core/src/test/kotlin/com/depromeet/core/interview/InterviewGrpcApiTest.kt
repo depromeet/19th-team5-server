@@ -1,10 +1,14 @@
 package com.depromeet.core.interview
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.interview.grpc.v1.CancelInterviewRequest
+import com.depromeet.core.interview.grpc.v1.FinishInterviewRequest
 import com.depromeet.core.interview.grpc.v1.GetInterviewRequest
 import com.depromeet.core.interview.grpc.v1.Interview
 import com.depromeet.core.interview.grpc.v1.InterviewServiceGrpc
 import com.depromeet.core.interview.grpc.v1.Participant
+import com.depromeet.core.interview.grpc.v1.RecordAttendanceRequest
+import com.depromeet.core.interview.grpc.v1.ReportDropoutRequest
 import io.grpc.ManagedChannel
 import io.grpc.Metadata
 import io.grpc.Status
@@ -23,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
+import com.google.protobuf.Timestamp as Timestamp2
 
 /**
  * 설계: docs/design/core-grpc.md. realtime이 부르는 InterviewService/GetInterview.
@@ -148,6 +153,7 @@ class InterviewGrpcApiTest {
         val interview = get("interviews/$room")
 
         assertThat(interview.name).isEqualTo("interviews/$room")
+        assertThat(interview.waitingRoomOpenTime.seconds).isEqualTo(startsAt.epochSecond)
         assertThat(interview.startTime.seconds).isEqualTo(startsAt.plusSeconds(20 * 60).epochSecond)
         assertThat(interview.duration.seconds).isEqualTo(30 * 60L)
         assertThat(interview.participantsList.map { it.memberId }).containsExactly("$first", "$interviewer", "$second")
@@ -205,7 +211,85 @@ class InterviewGrpcApiTest {
         assertThat(get("interviews/$room").participantsList).isEmpty()
     }
 
+    // ---------- 쓰기 RPC ----------
+
+    @Test
+    fun `출석, 중도 이탈, 종료, 취소를 예약과 방에 남긴다`() {
+        val room = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
+        val member = insertMember("a@example.com", "첫째", 1)
+        insertReservation(room, member, "INTERVIEWEE")
+        val name = "interviews/$room"
+
+        record(name, "$member")
+        assertThat(column("SELECT status FROM reservation")).isEqualTo("ATTENDED")
+        stub().reportDropout(
+            ReportDropoutRequest
+                .newBuilder()
+                .setName(name)
+                .setMemberId("$member")
+                .setDropoutTime(timestamp())
+                .build(),
+        )
+        assertThat(column("SELECT status FROM reservation")).isEqualTo("NO_SHOW")
+        stub().finishInterview(
+            FinishInterviewRequest
+                .newBuilder()
+                .setName(name)
+                .setFinishTime(timestamp())
+                .build(),
+        )
+        assertThat(column("SELECT finished_at::text FROM interview_room")).isNotNull()
+        stub().cancelInterview(cancelRequest(name, CancelInterviewRequest.Reason.ROLE_EMPTY))
+        assertThat(column("SELECT canceled_at::text FROM interview_room")).isNotNull()
+    }
+
+    @Test
+    fun `쓰기 요청의 형식 오류는 INVALID_ARGUMENT이다`() {
+        val room = insertRoom()
+        val name = "interviews/$room"
+
+        assertThat(codeOf { record(name, "abc") }).isEqualTo(Status.Code.INVALID_ARGUMENT)
+        assertThat(codeOf { record(name, "1", time = null) }).isEqualTo(Status.Code.INVALID_ARGUMENT)
+        assertThat(codeOf { stub().cancelInterview(cancelRequest(name, CancelInterviewRequest.Reason.REASON_UNSPECIFIED)) })
+            .isEqualTo(Status.Code.INVALID_ARGUMENT)
+    }
+
+    @Test
+    fun `예약이 없으면 NOT_FOUND, 취소된 방이면 FAILED_PRECONDITION이다`() {
+        val room = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
+        val member = insertMember("a@example.com", "첫째", 1)
+
+        assertThat(codeOf { record("interviews/$room", "$member") }).isEqualTo(Status.Code.NOT_FOUND)
+        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", room)
+        assertThat(codeOf { record("interviews/$room", "$member") }).isEqualTo(Status.Code.FAILED_PRECONDITION)
+    }
+
     // ---------- 헬퍼 ----------
+
+    private fun timestamp(): Timestamp2 = Timestamp2.newBuilder().setSeconds(Instant.now().epochSecond).build()
+
+    private fun record(
+        name: String,
+        memberId: String,
+        time: Timestamp2? = timestamp(),
+    ) {
+        val request = RecordAttendanceRequest.newBuilder().setName(name).setMemberId(memberId)
+        time?.let { request.setAttendTime(it) }
+        stub().recordAttendance(request.build())
+    }
+
+    private fun cancelRequest(
+        name: String,
+        reason: CancelInterviewRequest.Reason,
+    ): CancelInterviewRequest =
+        CancelInterviewRequest
+            .newBuilder()
+            .setName(name)
+            .setReason(reason)
+            .setCancelTime(timestamp())
+            .build()
+
+    private fun column(sql: String): String? = jdbc.queryForObject(sql, String::class.java)
 
     private fun insertMember(
         email: String,

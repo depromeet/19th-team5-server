@@ -150,7 +150,8 @@ class ResultApiTest {
 
     @Test
     fun `questions는 빈 배열이고 참여 횟수가 있고 활동 레벨은 없고 면접권 잔액은 조회 시점 값이다`() {
-        // 가입 2장 - 면접자 예약 1장 = 1장. setUp의 방은 이틀 전에 시작했으니 면접자 참여 1번이다
+        // 가입 2장 - 면접자 예약 1장 = 1장. setUp의 방은 이틀 전에 시작했으니 출석했으면 면접자 참여 1번이다
+        jdbc.update("UPDATE reservation SET status = 'ATTENDED' WHERE id = ?", interviewee)
         mockMvc
             .get(result(interviewee)) { bearer(intervieweeToken) }
             .andExpect {
@@ -163,11 +164,12 @@ class ResultApiTest {
     }
 
     @Test
-    fun `참여 횟수는 끝난 방의 취소·노쇼가 아닌 예약만 면접자와 면접관 역할별로 센다`() {
+    fun `참여 횟수는 끝난 방의 출석한 예약만 면접자와 면접관 역할별로 센다`() {
         val me = memberId("me@example.com")
-        // setUp: 이틀 전 시작한 방의 면접자 예약 1건이 이미 있다 (면접자 1)
-        insertReservation(insertRoom(startsAt = minutesAgo(120)), me, "INTERVIEWER") // 면접관 1
-        insertReservation(insertRoom(startsAt = minutesAgo(360)), me, "INTERVIEWER") // 면접관 2
+        // setUp: 이틀 전 시작한 방의 면접자 예약 1건이 이미 있다. 출석으로 바꿔 면접자 1
+        jdbc.update("UPDATE reservation SET status = 'ATTENDED' WHERE id = ?", interviewee)
+        insertReservation(insertRoom(startsAt = minutesAgo(120)), me, "INTERVIEWER", status = "ATTENDED") // 면접관 1
+        insertReservation(insertRoom(startsAt = minutesAgo(360)), me, "INTERVIEWER", status = "ATTENDED") // 면접관 2
         insertReservation(insertRoom(startsAt = minutesAgo(180)), me, "INTERVIEWEE", status = "CANCELED") // 취소
         insertReservation(insertRoom(startsAt = minutesAgo(240)), me, "INTERVIEWEE", status = "NO_SHOW") // 노쇼
         insertReservation(insertRoom(startsAt = minutesAgo(10)), me, "INTERVIEWEE") // 아직 끝나지 않음

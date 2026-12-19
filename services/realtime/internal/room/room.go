@@ -141,6 +141,12 @@ type InterviewRoom interface {
 	// Dropout permanently removes participantID after its grace period expires
 	// during SEATING or INTERVIEWING without blocking.
 	Dropout(ctx context.Context, participantID string)
+	// HoldNoShowCheck delays the no-show check while a participant's first
+	// attendance is being recorded, without blocking.
+	HoldNoShowCheck()
+	// ReleaseNoShowCheck ends one hold without blocking. The caller joins the
+	// participant first if the attendance was recorded.
+	ReleaseNoShowCheck(ctx context.Context)
 	// Close stops the interview stage timers without blocking when the
 	// interview room is removed.
 	Close()
@@ -989,6 +995,9 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 				return
 			}
 			r.attending[s.memberID] = []*session{s}
+			if r.interview != nil {
+				r.interview.HoldNoShowCheck()
+			}
 			r.hub.recordAttendance(ctx, r, s.memberID, now)
 			return
 		}
@@ -1003,6 +1012,9 @@ func (r *room) handleAttendanceRecorded(ctx context.Context, memberID string, er
 	}
 	sessions := r.attending[memberID]
 	delete(r.attending, memberID)
+	if r.interview != nil {
+		defer r.interview.ReleaseNoShowCheck(ctx)
+	}
 
 	if err != nil {
 		code, reason := coreErrorCloseCode(err)

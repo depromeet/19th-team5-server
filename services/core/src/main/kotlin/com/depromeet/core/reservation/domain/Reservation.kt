@@ -65,6 +65,16 @@ class Reservation(
     var rewardedAt: Instant? = null
         protected set
 
+    /** 대기실에 처음 들어온 시각. realtime이 알린다 (INT-01) */
+    @Column
+    var attendedAt: Instant? = null
+        protected set
+
+    /** 면접 중 5분 유예가 끝나 이탈로 확정된 시각 (INT-11). 상태는 `NO_SHOW`다 */
+    @Column
+    var droppedOutAt: Instant? = null
+        protected set
+
     @Column(nullable = false, updatable = false)
     var createdAt: Instant = now
         protected set
