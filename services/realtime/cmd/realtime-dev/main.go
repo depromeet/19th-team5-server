@@ -143,10 +143,10 @@ type devReservationStore struct {
 func (s devReservationStore) Reservation(_ context.Context, _ string) (room.Reservation, error) {
 	return room.Reservation{
 		Members: []room.Member{
-			{MemberID: "m1", Nickname: "면접관1", Role: room.RoleInterviewer, Avatar: "1"},
-			{MemberID: "m2", Nickname: "면접관2", Role: room.RoleInterviewer, Avatar: "2"},
-			{MemberID: "m3", Nickname: "면접자1", Role: room.RoleInterviewee, Avatar: "1"},
-			{MemberID: "m4", Nickname: "면접자2", Role: room.RoleInterviewee, Avatar: "2"},
+			{MemberID: "m1", Nickname: "면접관1", Role: room.RoleInterviewer, Avatar: "1", CareerLevel: "OVER_3Y", IntervieweeCount: 1, InterviewerCount: 3},
+			{MemberID: "m2", Nickname: "면접관2", Role: room.RoleInterviewer, Avatar: "2", CareerLevel: "Y1_TO_3", IntervieweeCount: 2, InterviewerCount: 1},
+			{MemberID: "m3", Nickname: "면접자1", Role: room.RoleInterviewee, Avatar: "1", CareerLevel: "UNDER_1Y", IntervieweeCount: 0, InterviewerCount: 0},
+			{MemberID: "m4", Nickname: "면접자2", Role: room.RoleInterviewee, Avatar: "2", IntervieweeCount: 1, InterviewerCount: 0},
 		},
 		Schedule: room.Schedule{
 			WaitingRoomOpenTime: time.Now(),

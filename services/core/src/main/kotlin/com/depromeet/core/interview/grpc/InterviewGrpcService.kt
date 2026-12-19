@@ -17,6 +17,7 @@ import com.depromeet.core.interview.grpc.v1.ReportDropoutResponse
 import com.depromeet.core.interview.service.InterviewInfo
 import com.depromeet.core.interview.service.InterviewLookup
 import com.depromeet.core.interview.service.InterviewQueryService
+import com.depromeet.core.member.domain.CareerLevel
 import com.depromeet.core.reservation.domain.InterviewQuestionPolicy
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.service.AskedQuestionService
@@ -257,7 +258,16 @@ class InterviewGrpcService(
                                 ReservationRole.INTERVIEWER -> Participant.Role.INTERVIEWER
                                 ReservationRole.INTERVIEWEE -> Participant.Role.INTERVIEWEE
                             },
-                        ).build()
+                        ).setCareerLevel(
+                            when (it.careerLevel) {
+                                null -> Participant.CareerLevel.CAREER_LEVEL_UNSPECIFIED
+                                CareerLevel.UNDER_1Y -> Participant.CareerLevel.UNDER_1Y
+                                CareerLevel.Y1_TO_3 -> Participant.CareerLevel.Y1_TO_3
+                                CareerLevel.OVER_3Y -> Participant.CareerLevel.OVER_3Y
+                            },
+                        ).setIntervieweeCount(it.intervieweeCount)
+                        .setInterviewerCount(it.interviewerCount)
+                        .build()
                 },
             ).build()
 

@@ -192,6 +192,56 @@ func TestRoomJoinIgnoresUnknownFieldsAndRejectsAlreadyJoined(t *testing.T) {
 	})
 }
 
+func TestRoomParticipantsProfileFields(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		members := []Member{
+			{MemberID: "m1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "1", CareerLevel: "OVER_3Y", IntervieweeCount: 1, InterviewerCount: 3},
+			{MemberID: "m2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "2"},
+		}
+		h := newHub(&fakeStore{members: members}, slog.New(slog.DiscardHandler))
+		c1, c2 := &fakeConn{}, &fakeConn{}
+		h.newSession("m1", c1).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		h.newSession("m2", c2).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
+		synctest.Wait()
+
+		msgs := c2.messages()
+		var got map[string]any
+		if err := json.Unmarshal([]byte(msgs[len(msgs)-1]), &got); err != nil {
+			t.Fatalf("json.Unmarshal(room.participants) error = %v", err)
+		}
+		want := map[string]any{
+			"type": "room.participants",
+			"payload": map[string]any{
+				"participants": []any{
+					map[string]any{
+						"participantId":    "p1",
+						"nickname":         "Alice",
+						"role":             "INTERVIEWER",
+						"avatar":           "1",
+						"careerLevel":      "OVER_3Y",
+						"intervieweeCount": float64(1),
+						"interviewerCount": float64(3),
+						"state":            "CONNECTED",
+					},
+					map[string]any{
+						"participantId":    "p2",
+						"nickname":         "Bob",
+						"role":             "INTERVIEWEE",
+						"avatar":           "2",
+						"intervieweeCount": float64(0),
+						"interviewerCount": float64(0),
+						"state":            "CONNECTED",
+					},
+				},
+			},
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("room.participants payload mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
 func TestRoomJoinCloseCodes(t *testing.T) {
 	tests := []struct {
 		name       string

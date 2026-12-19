@@ -185,7 +185,7 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
     /** realtime에 줄 참가자: 취소되지 않았고 탈퇴하지 않은 회원의 예약 전부 (예약 ID 순). 탈퇴한 회원은 빠진다 (ADR-0038) */
     @Query(
         """
-        select new com.depromeet.core.reservation.domain.RoomParticipant(v.memberId, m.nickname, m.avatarId, v.role)
+        select new com.depromeet.core.reservation.domain.RoomParticipant(v.id, v.memberId, m.nickname, m.avatarId, m.careerLevel, v.role)
         from Reservation v, Member m
         where v.roomId = :roomId and m.id = v.memberId
           and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED

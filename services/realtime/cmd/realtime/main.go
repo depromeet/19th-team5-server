@@ -498,17 +498,36 @@ func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 		default:
 			return room.Reservation{}, fmt.Errorf("participant %q has invalid role %v", p.GetMemberId(), p.GetRole())
 		}
+		var careerLevel string
+		switch p.GetCareerLevel() {
+		case interviewpb.Participant_CAREER_LEVEL_UNSPECIFIED:
+		case interviewpb.Participant_UNDER_1Y:
+			careerLevel = "UNDER_1Y"
+		case interviewpb.Participant_Y1_TO_3:
+			careerLevel = "Y1_TO_3"
+		case interviewpb.Participant_OVER_3Y:
+			careerLevel = "OVER_3Y"
+		default:
+			return room.Reservation{}, fmt.Errorf("participant %q has invalid career_level %v", p.GetMemberId(), p.GetCareerLevel())
+		}
 		switch {
 		case p.GetMemberId() == "":
 			return room.Reservation{}, errors.New("participant has empty member_id")
 		case p.GetAvatarId() <= 0:
 			return room.Reservation{}, fmt.Errorf("participant %q has invalid avatar_id %d", p.GetMemberId(), p.GetAvatarId())
+		case p.GetIntervieweeCount() < 0:
+			return room.Reservation{}, fmt.Errorf("participant %q has negative interviewee_count %d", p.GetMemberId(), p.GetIntervieweeCount())
+		case p.GetInterviewerCount() < 0:
+			return room.Reservation{}, fmt.Errorf("participant %q has negative interviewer_count %d", p.GetMemberId(), p.GetInterviewerCount())
 		}
 		out.Members = append(out.Members, room.Member{
-			MemberID: p.GetMemberId(),
-			Nickname: p.GetNickname(),
-			Role:     role,
-			Avatar:   strconv.Itoa(int(p.GetAvatarId())),
+			MemberID:         p.GetMemberId(),
+			Nickname:         p.GetNickname(),
+			Role:             role,
+			Avatar:           strconv.Itoa(int(p.GetAvatarId())),
+			CareerLevel:      careerLevel,
+			IntervieweeCount: int(p.GetIntervieweeCount()),
+			InterviewerCount: int(p.GetInterviewerCount()),
 		})
 	}
 	return out, nil
