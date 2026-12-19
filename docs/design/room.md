@@ -1,6 +1,6 @@
 # 면접방 설계
 
-담당: happyhun | 최종 갱신: 2026-12-19
+담당: happyhun | 최종 갱신: 2026-12-20
 
 ## 개요
 
@@ -11,7 +11,7 @@
 **목표**
 
 - 예약된 참가자만 방에 들어온다. 접속 인증은 [인증/인가 설계](auth.md)의 티켓으로, 참가 여부는 core의 참가자 목록으로 확인한다.
-- 참가자는 방에 누가 있는지(닉네임, 역할, 아바타)와 각자 지금 연결돼 있는지, 준비를 마쳤는지를 안다.
+- 참가자는 방에 누가 있는지(닉네임, 역할, 아바타, 경력 구분, 참여 횟수)와 각자 지금 연결돼 있는지 안다(`MEM-05`, `MEM-07`, `MEM-08`).
 - WebSocket이 잠깐 끊겨도 5분 안에 다시 붙으면 다시 입장하지 않고 이어진다(`INT-11`). 음성 연결도 그동안 유지된다.
 - 방 안 기능은 WebSocket 하나 위에서 같은 메시지 형식으로 오간다.
 - 상대 참가자에게 회원 ID를 보내지 않는다.
@@ -66,7 +66,7 @@ sequenceDiagram
 
 - 방 참가자 ID는 계정이 그 방에 처음 들어올 때 정하고, 방이 메모리에 있는 동안 바뀌지 않는다. 퇴장했다가 다시 들어와도 같은 ID를 받는다. 형식은 `p1`, `p2`처럼 방 안에서 들어온 순서대로 붙인다.
 - 참가자 목록에는 지금 방에 있는 참가자만 넣는다. 연결된 참가자와 끊긴 뒤 유예 중인 참가자가 해당하고, 아직 들어오지 않았거나 나간 참가자는 넣지 않는다.
-- 아바타는 core가 `GetInterview`로 돌려준 아바타 번호(`avatar_id`)를 10진 문자열로 바꿔 전달하고, 그 밖에는 해석하지 않는다.
+- 아바타는 core가 `GetInterview`로 돌려준 아바타 번호(`avatar_id`)를 10진 문자열로 바꿔 전달하고, 그 밖에는 해석하지 않는다. 면접관 아바타는 core가 `Avatar.IDS` 중 예약 ID로 골라 내려준다(`MEM-05`).
 - 목록이 바뀔 때마다 바뀐 부분이 아니라 목록 전체를 방의 모든 연결에 보낸다.
 
 | 상태 | 뜻 |
@@ -151,7 +151,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `interviewId` | string | 면접 ID. 필수이며 빈 문자열을 허용하지 않는다. core의 예약 데이터에서 정한 값이다 |
 | `participantId` | string | 방 참가자 ID |
-| `participants` | array | 참가자마다 `participantId`, `nickname`, `role`(`INTERVIEWER`, `INTERVIEWEE`), `avatar`(string), `state`(`CONNECTED`, `RECONNECTING`). 목록에 들어온 순서로 정렬한다. 퇴장했다가 다시 들어오면 참가자 ID는 그대로지만 맨 뒤에 온다 |
+| `participants` | array | 참가자마다 `participantId`, `nickname`, `role`(`INTERVIEWER`, `INTERVIEWEE`), `avatar`(string), `careerLevel`(선택, `UNDER_1Y`·`Y1_TO_3`·`OVER_3Y`, 미입력 시 생략), `intervieweeCount`(int, 0 이상), `interviewerCount`(int, 0 이상), `state`(`CONNECTED`, `RECONNECTING`). 목록에 들어온 순서로 정렬한다. 퇴장했다가 다시 들어오면 참가자 ID는 그대로지만 맨 뒤에 온다 |
 
 `room.error`의 `INVALID_MESSAGE`는 아래 경우에 보낸다. `metadata`에는 `cause`와 `field`가 있다.
 
@@ -184,7 +184,7 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 
 **gRPC** (realtime → core)
 
-- `GetInterview(name)`: 대기실 오픈 시각(`waiting_room_open_time`), 면접 시작 시각(`start_time`), 면접 전체 길이(`duration`), 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)과 [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
+- `GetInterview(name)`: 대기실 오픈 시각(`waiting_room_open_time`), 면접 시작 시각(`start_time`), 면접 전체 길이(`duration`), 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호, 경력 구분, 면접자·면접관 참여 횟수를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)과 [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
 - `RecordAttendance(name, member_id, attend_time)`: 비시연방 최초 입장 시 `room.joined` 전송 전에 호출해 출석을 기록한다(멱등, fail-closed).
 - `ReportDropout(name, member_id, dropout_time)`: 비시연방의 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 비동기로 core에 보고한다.
 - `FinishInterview(name, finish_time)`: 비시연방이 정상 종료 또는 면접관 조기 종료로 `FINISHED`에 들어가면 실제 종료 시각을 비동기로 core에 보고한다.

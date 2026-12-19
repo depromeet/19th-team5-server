@@ -149,9 +149,12 @@ WebSocket이 끊기면 참가자 상태가 `RECONNECTING`으로 바뀌고, 5분 
 
 - `interviewId` (`string`, 필수): core 예약 데이터의 면접방 ID 문자열입니다.
 - `participantId` (`string`): 방 안에서 부여된 참가자 ID입니다. 방이 메모리에 남아 있는 동안 재입장해도 같은 ID를 받습니다.
-- `participants` (`array`): 방에 들어온 순서대로 정렬된 참가자 목록입니다. 각 항목은 `{ participantId, nickname, role, avatar, state }`로 구성됩니다.
+- `participants` (`array`): 방에 들어온 순서대로 정렬된 참가자 목록입니다. 각 항목은 `{ participantId, nickname, role, avatar, careerLevel?, intervieweeCount, interviewerCount, state }`로 구성됩니다.
   - `role`: `"INTERVIEWER"` 또는 `"INTERVIEWEE"`
-  - `avatar`: 아바타 번호 10진 문자열 (예: `"1"`)
+  - `avatar`: 아바타 번호 10진 문자열 (`"1"` 또는 `"2"`). 면접관은 예약 ID 기준으로 고정 선택된 외형이 내려갑니다(`MEM-05`)
+  - `careerLevel`? (`string`): 경력 구분(`"UNDER_1Y"`, `"Y1_TO_3"`, `"OVER_3Y"`). 미입력 시 필드가 생략됩니다(`MEM-06`, `MEM-07`)
+  - `intervieweeCount` (`number`): 끝난 출석 면접의 면접자 참여 횟수 (0 이상 정수, `MEM-08`)
+  - `interviewerCount` (`number`): 끝난 출석 면접의 면접관 참여 횟수 (0 이상 정수, `MEM-08`)
   - `state`: `"CONNECTED"` 또는 `"RECONNECTING"` (5분 유예 중)
 
 방 입장 (`FE → 서버`):
@@ -188,13 +191,18 @@ WebSocket이 끊기면 참가자 상태가 `RECONNECTING`으로 바뀌고, 5분 
         "nickname": "면접관A",
         "role": "INTERVIEWER",
         "avatar": "1",
+        "careerLevel": "OVER_3Y",
+        "intervieweeCount": 1,
+        "interviewerCount": 3,
         "state": "CONNECTED"
       },
       {
         "participantId": "p2",
         "nickname": "면접자B",
         "role": "INTERVIEWEE",
-        "avatar": "3",
+        "avatar": "2",
+        "intervieweeCount": 0,
+        "interviewerCount": 0,
         "state": "RECONNECTING"
       }
     ]

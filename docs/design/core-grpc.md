@@ -1,10 +1,10 @@
 # core gRPC 서버 설계
 
-담당: 노을 | 최종 갱신: 2026-12-19
+담당: 노을 | 최종 갱신: 2026-12-20
 
 ## 개요
 
-realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/GetInterview`를 core가 제공한다. 응답은 면접 시작 시각, 길이, 예약된 참가자(회원 ID, 닉네임, 역할, 아바타)다. 계약(`proto/depromeet/interview/v1/interview.proto`)과 상태 코드 대응은 [ADR-0030](../adr/0030-room-get-interview-over-grpc.md)과 [RFC-0001](../rfc/0001-room-interview-grpc.md)이 정했고, 이 문서는 core 쪽 구현만 다룬다. 계약은 #95에서 `duration` 하나로 정리됐고, 이 문서는 그 계약을 core에 구현한 내용이다.
+realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/GetInterview`를 core가 제공한다. 응답은 대기실 오픈 시각, 면접 시작 시각, 길이, 예약된 참가자(회원 ID, 닉네임, 역할, 아바타, 경력 구분, 참여 횟수)다. 계약(`proto/depromeet/interview/v1/interview.proto`)과 상태 코드 대응은 [ADR-0030](../adr/0030-room-get-interview-over-grpc.md)과 [RFC-0001](../rfc/0001-room-interview-grpc.md)이 정했고, 이 문서는 core 쪽 구현만 다룬다. 계약은 #95에서 `duration` 하나로 정리됐고, 이 문서는 그 계약을 core에 구현한 내용이다.
 
 ## 목표와 비목표
 
@@ -12,7 +12,7 @@ realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/Ge
 
 - `GetInterview`를 core에 구현한다. realtime 코드는 바꾸지 않는다.
 - 호출자 인증은 공유 토큰으로 한다 ([ADR-0009](../adr/0009-auth-grpc-shared-token.md)). 토큰 교체 중에는 두 개를 함께 받는다.
-- 계약의 응답 유효성 규칙(`start_time`, `duration`, `member_id`, `role`, `avatar_id`)을 core가 항상 지킨다. 어기면 realtime은 방 전체를 `1013`으로 닫는다.
+- 계약의 응답 유효성 규칙(`waiting_room_open_time`, `start_time`, `duration`, `member_id`, `role`, `avatar_id`, `career_level`, `interviewee_count`, `interviewer_count`)을 core가 항상 지킨다. 어기면 realtime은 방 전체를 `1013`으로 닫는다.
 - 로컬 compose와 테스트에서 realtime ↔ core가 실제 예약 데이터로 붙는다.
 
 **비목표**
@@ -62,7 +62,10 @@ sequenceDiagram
 | `participants[].member_id` | `reservation.member_id` 문자열 (WebSocket 티켓 `sub`와 같다) |
 | `participants[].nickname` | `member.nickname` |
 | `participants[].role` | `INTERVIEWER` / `INTERVIEWEE` |
-| `participants[].avatar_id` | `member.avatar_id` |
+| `participants[].avatar_id` | 면접자는 `member.avatar_id`, 면접관은 `Avatar.IDS` 중 예약 ID로 결정(`MEM-05`). `member.avatar_id`는 바꾸지 않는다 |
+| `participants[].career_level` | `member.career_level`(`UNDER_1Y`, `Y1_TO_3`, `OVER_3Y`). 미입력 시 `CAREER_LEVEL_UNSPECIFIED` |
+| `participants[].interviewee_count` | 끝난 출석 면접의 면접자 참여 횟수(`ParticipationService.ofAll`, `MEM-08`) |
+| `participants[].interviewer_count` | 끝난 출석 면접의 면접관 참여 횟수(`ParticipationService.ofAll`, `MEM-08`) |
 
 ### 참가자 범위
 
@@ -96,7 +99,7 @@ sequenceDiagram
 | --- | --- |
 | `interview/grpc/InterviewGrpcService.kt` | `InterviewServiceGrpcKt` 구현. 이름 검사와 오류 변환만 한다 |
 | `interview/grpc/ServiceTokenInterceptor.kt` | `authorization` 검사 |
-| `interview/service/InterviewQueryService.kt` | 읽기 전용 트랜잭션에서 방과 참가자 조회, `Interview` 입력 모델 생성 |
+| `interview/service/InterviewQueryService.kt` | 읽기 전용 트랜잭션에서 방·참가자 조회, 면접관 아바타 선택, `ParticipationService.ofAll` 참여 횟수 배치 조회 및 `Interview` 입력 모델 생성 |
 | `reservation/repository/ReservationRepository.kt` | 참가자 조회 쿼리 추가 (회원 조인, 취소·탈퇴 제외, 예약 ID 순) |
 
 서비스는 도메인 예외(`InterviewLookupResult` 같은 봉인 타입)를 돌려주고, gRPC 상태 코드 변환은 `InterviewGrpcService` 한 곳에서만 한다. REST 쪽 `ErrorCode`와 섞지 않는다.
