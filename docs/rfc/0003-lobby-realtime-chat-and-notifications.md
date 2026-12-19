@@ -151,3 +151,4 @@ sequenceDiagram
 - [x] `LOB-02`에서 로비 채널 배정 기준(빈자리가 가장 적은 채널 우선 채우기 vs 균등 분산) → **빈자리가 가장 적은 채널 우선 채우기**(동률 시 채널 ID 오름차순, [ADR-0058](../adr/0058-lobby-endpoint-and-channel-sync.md))
 - [ ] 공용 개발 서버(Vercel `/api` rewrite + Caddy)에서 core SSE 스트리밍이 정상 유지되는지 여부
 - [x] `AUTH-06`·`AUTH-07`·`MEM-13`(비밀번호 변경·재설정·탈퇴 시 자동 로그아웃)에서 이미 열려 있는 로비 WebSocket을 즉시 끊어야 하는지 → **기존 [인증/인가 설계](../design/auth.md) 원칙 유지**(액세스 토큰·티켓 재발급 차단 + 채팅 전송 시 탈퇴 차단 `4003`, [ADR-0058](../adr/0058-lobby-endpoint-and-channel-sync.md))
+- [x] 금칙어 차단 주체(`LOB-05`): FE에서 금칙어 라이브러리를 붙이기로 합의되어 FE/BE 사전 불일치를 막기 위해 **FE 단일 처리**로 조정([ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md))

@@ -19,6 +19,7 @@
 | [reservation.md](reservation.md) | 예약, 내 예약 조회, 예약 취소 |
 | [interview-prep.md](interview-prep.md) | 면접자 서류, 준비 질문, 내 질문 보관함 |
 | [feedback.md](feedback.md) | 평가표, 결과, 면접관 좋아요 |
+| [lobby.md](lobby.md) | 3D 로비 월드 채팅 최근 이력 조회 |
 | [admin.md](admin.md) | 운영자 API (면접방 등록·취소, 개설 요청 검토) |
 
 ---

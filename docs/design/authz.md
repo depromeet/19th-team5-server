@@ -138,7 +138,8 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 
 | 권한 | 허용 | 조건 | 검사 |
 | --- | --- | --- | --- |
-| `chat:send` | `MEMBER` | 로비 채팅 | 미정 (채팅 설계에서 결정) |
+| `lobby-chat:read` | 로그인한 회원 | 로비 월드 채팅 최근 50건 이력 조회. 이용 제한 회원 포함 (`LOB-04`) | core |
+| `chat:send` | `MEMBER` | 로비 월드 채팅 전송 (`/ws/lobby`) | realtime + core (`LobbyService`) |
 | `chat:report` | `MEMBER` | 신고 저장·전달 경로 미정 | 미정 (core 저장 경로 설계 필요) |
 | `notice:write` | `ADMIN` | v1은 DB에서 직접 | |
 | `notification:read` | 본인 | | core |
@@ -171,9 +172,9 @@ GET /api/v1/members/2/resume/files/1
 
 ### 서비스 호출자 (realtime → core)
 
-- core의 gRPC 서버(`InterviewService/GetInterview`)는 사람 회원이 부르는 API가 아니라 서비스 간 호출이다. Spring Security의 HTTP 필터 체인을 거치지 않으므로 `Permission` 표에 넣지 않고, 공유 토큰으로 호출자를 확인한다
+- core의 gRPC 서버(`InterviewService`, `LobbyService`)는 사람 회원이 부르는 API가 아니라 서비스 간 호출이다. Spring Security의 HTTP 필터 체인을 거치지 않으므로 `Permission` 표에 넣지 않고, 공유 토큰으로 호출자를 확인한다
 - 전역 gRPC 인터셉터(`ServiceTokenInterceptor`)가 `authorization: Bearer <토큰>`을 확인한다. 토큰 설정(`AUTH_GRPC_TOKENS`)이 비어 있으면 모든 호출을 거절한다. 토큰 교체 중에는 두 개를 함께 받는다 ([ADR-0009](../adr/0009-auth-grpc-shared-token.md), [core gRPC 설계](core-grpc.md))
-- 이 호출자는 한 가지 일만 한다: 방 하나의 시간표와 참가자(회원 ID, 닉네임, 역할, 아바타)를 읽는다. 서류, 평가, 질문 같은 회원 개인정보는 이 호출로 나가지 않는다
+- 이 호출자는 면접방 시간표·참가자 조회·출석/이탈/종료/취소·실시간 질문 저장(`InterviewService`)과 로비 회원 공개 프로필 조회·월드 채팅 저장(`LobbyService`)만 수행한다. 서류, 평가 같은 회원 개인정보는 이 호출로 나가지 않는다
 
 ## 현재 구현 라우트 매핑
 
@@ -223,6 +224,7 @@ GET /api/v1/members/2/resume/files/1
 | `GET /api/v1/room-requests/quota` | `room-request:create` |
 | `GET /api/v1/admin/room-requests` | `room-request:list` |
 | `PATCH /api/v1/admin/room-requests/{requestId}` | `room-request:review` |
+| `GET /api/v1/lobby/chat-messages` | `lobby-chat:read` |
 | `GET /v3/api-docs` | `PUBLIC` (API 문서, local·dev 프로필만) |
 | `GET /v3/api-docs.yaml` | `PUBLIC` (API 문서, local·dev 프로필만) |
 | `GET /v3/api-docs/swagger-config` | `PUBLIC` (API 문서, local·dev 프로필만) |

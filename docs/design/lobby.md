@@ -4,7 +4,7 @@
 
 ## 개요
 
-로그인 회원이 3D 로비(`/ws/lobby`)에 접속하면 최대 10명 단위 채널에 자동 배정해 같은 채널 접속자 간 아바타 위치·방향·자세(`space.*`)를 동기화하고, 전체 로비 실시간 접속자 수(`lobby.presence`)와 전체 통합 월드 채팅(`chat.*`)을 제공한다. 로비 연결과 채널 상태는 메모리에만 두고 서버가 재시작하면 사라지며, 월드 채팅 이력·금칙어 사전·회원 프로필의 단일 진실 원천은 core에 둔다.
+로그인 회원이 3D 로비(`/ws/lobby`)에 접속하면 최대 10명 단위 채널에 자동 배정해 같은 채널 접속자 간 아바타 위치·방향·자세(`space.*`)를 동기화하고, 전체 로비 실시간 접속자 수(`lobby.presence`)와 전체 통합 월드 채팅(`chat.*`)을 제공한다. 로비 연결과 채널 상태는 메모리에만 두고 서버가 재시작하면 사라지며, 월드 채팅 이력·회원 프로필의 단일 진실 원천은 core에 둔다(금칙어 차단은 FE/BE 사전 불일치를 막기 위해 FE 단일 담당, [ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md)).
 
 ## 목표와 비목표
 
@@ -13,7 +13,7 @@
 - 로그인 회원을 최대 10명 정원 채널에 자동 배정하고(빈 채널이 없으면 생성, 마지막 퇴장 시 제거), 같은 채널 참가자 목록(`lobby.participants`)과 아바타 상태(`space.*`)를 실시간 동기화한다 (`LOB-02`, `LOB-03`).
 - 같은 계정이 중복 접속하면 기존 로비 연결을 `4009 REPLACED`로 닫고 기존 채널 안에서 제자리 교체해 1자리만 점유한다 (`LOB-02`).
 - 전체 로비에 접속 중인 로그인 회원 수(`lobby.presence`)를 입장 즉시 전달하고, 변동 시 1초 디바운스로 전체 로비에 브로드캐스트한다 (`LOB-04`).
-- 전체 통합 월드 채팅(`chat.*`)의 전송 빈도 제한과 빠른 입력 검증을 realtime에서 수행하고, 글자 수(`COM-02`)·금칙어·답장 원본 조회·DB 저장은 core(`LobbyService.CreateChatMessage`)에 위임한다 (`LOB-04` ~ `LOB-07`).
+- 전체 통합 월드 채팅(`chat.*`)의 전송 빈도 제한과 빠른 입력 검증을 realtime에서 수행하고, 글자 수(`COM-02`)·답장 원본 조회·DB 저장은 core(`LobbyService.CreateChatMessage`)에 위임한다 (`LOB-04` ~ `LOB-07`).
 
 **비목표**
 
@@ -24,7 +24,7 @@
 
 ## 서버별 역할
 
-- **core (Kotlin)**: `LobbyService` gRPC 서버(`GetMember`, `CreateChatMessage`), 월드 채팅 DB 저장·최근 50건 조회 REST API·30일 보관 만료 배치·공용 금칙어 사전·회원 탈퇴 시 발신자 익명화(`"탈퇴한 사용자"`, `MEM-13`).
+- **core (Kotlin)**: `LobbyService` gRPC 서버(`GetMember`, `CreateChatMessage`), 월드 채팅 DB 저장(`lobby_chat_message`)·최근 50건 조회 REST API(`GET /api/v1/lobby/chat-messages`)·30일 보관 만료 배치(`LobbyChatCleanupScheduler`)·회원 탈퇴 시 발신자 익명화(`"탈퇴한 사용자"`, `member` 조인, `MEM-13`).
 - **realtime (Go)**: `/ws/lobby` WebSocket 연결·티켓 검증, 업그레이드 직후 `GetMember` 자동 입장, 10명 채널 자동 배정, `lobby.*` 메시지 처리 및 `lobby.presence` 1초 디바운스 브로드캐스트, 채널별 `space.*` 연동, 월드 채팅 초당 1회 제한·빠른 검증·전체 로비 브로드캐스트.
 
 ## 흐름
@@ -80,8 +80,8 @@ sequenceDiagram
     C->>R: chat.send { text, replyTargetMessageId? }
     Note over R: 빠른 검증(공백만·제어 문자·2,000 코드 포인트·ID 형식) → 초당 1회 제한
     R->>S: CreateChatMessage (request_id UUID)
-    alt 입력 오류 / 금칙어 / 답장 원본 없음 / 일시 장애
-        S-->>R: INVALID_ARGUMENT / ErrorInfo / NOT_FOUND / UNAVAILABLE
+    alt 입력 오류 / 답장 원본 없음 / 일시 장애
+        S-->>R: INVALID_ARGUMENT / NOT_FOUND / UNAVAILABLE
         R-->>C: chat.error (단건)
     else 접속 중 탈퇴
         S-->>R: PERMISSION_DENIED
@@ -92,9 +92,13 @@ sequenceDiagram
     end
 ```
 
-- **검증 책임 분담 ([ADR-0059](../adr/0059-lobby-world-chat-validation-and-broadcast.md))**:
+- **검증 책임 분담 ([ADR-0059](../adr/0059-lobby-world-chat-validation-and-broadcast.md), [ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md))**:
   - realtime은 gRPC 호출 전 빠른 차단만 수행한다 — 빈 문자열(`missing-field`), 공백만·제어 문자(`unicode.IsControl`, `\n`·`\r`·`\t` 포함)·2,000 코드 포인트 초과(core `VisibleText` 상한 `200 × 10`과 일치), 선택 필드 `replyTargetMessageId` 양의 정수 1~19자리 형식(`^[1-9][0-9]{0,18}$`), 참가자당 1초당 1회 토큰 버킷 제한(중복 접속 `4009` 제자리 교체 시에도 기존 제한기 인계).
-  - core(`LobbyService.CreateChatMessage`)는 확장 자소 클러스터 1~200자(`COM-02`, `VisibleText`), 공용 금칙어 사전 차단, 답장 원본 조회, DB 저장을 단일 지점에서 수행한다.
+  - core(`LobbyService.CreateChatMessage`)는 확장 자소 클러스터 1~200자(`COM-02`, `VisibleText`), 답장 원본 조회(미존재·30일 만료 시 `NOT_FOUND`), 탈퇴·온보딩 전 발신자 차단(`PERMISSION_DENIED`), `request_id` 멱등 DB 저장을 수행한다.
+  - 금칙어 차단은 FE/BE 사전 불일치를 막기 위해 FE에서 단일 처리한다([ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md)).
+- **저장·익명화·만료 (`lobby_chat_message`, `V22`)**:
+  - `sender_nickname`을 중복 저장하지 않고 `sender_member_id` FK로 `member`를 조인한다. 탈퇴 회원(`status = WITHDRAWN` 또는 `nickname IS NULL`)은 별도 갱신 없이 모든 채팅 이력과 답장 원본에서 즉시 `"탈퇴한 사용자"`로 반환된다(`MEM-13`, `LOB-07`).
+  - `reply_target_message_id`는 `ON DELETE SET NULL`로 두며, 최근 50건 조회(`GET /api/v1/lobby/chat-messages`)에서는 주 메시지와 답장 원본 `LEFT JOIN` 모두에 `created_at >= now - 30일` 조건을 걸어 1시간 주기 삭제 배치(`LobbyChatCleanupScheduler`) 실행 전에도 만료된 원본이 노출되지 않게 한다(`LOB-06`).
 - **비동기 호출과 전체 브로드캐스트**: `CreateChatMessage`는 read loop를 막지 않도록 고루틴에서 연결 취소를 끊은 5초 타임아웃 컨텍스트로 호출한다. 저장에 성공하면 발신자가 그사이 퇴장·교체되었더라도 현재 접속 중인 전체 로비에 `chat.message`를 브로드캐스트한다. 실패(`chat.error` 또는 `4003` 탈퇴 종료)는 발신 세션이 아직 활성일 때만 적용한다.
 
 ### 공간 동기화와의 경계
@@ -121,7 +125,7 @@ sequenceDiagram
 | `lobby.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 봉투 오류 및 처리하지 못한 `lobby.*` 메시지 |
 | `chat.send` | 클라이언트 → 서버 | `text`, `replyTargetMessageId`? | 전체 통합 월드 채팅 전송 (`LOB-04` ~ `LOB-07`) |
 | `chat.message` | 서버 → 클라이언트 | `messageId`, `senderNickname`, `text`, `createTime`, `replyTarget`? | 전체 로비 브로드캐스트 (`createTime`은 RFC 3339 UTC 밀리초 3자리 고정) |
-| `chat.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 월드 채팅 입력·빈도·금칙어·답장·장애 단건 오류 |
+| `chat.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 월드 채팅 입력·빈도·답장·장애 단건 오류 |
 
 `participants` 항목 필드(`MEM-07`):
 
@@ -153,9 +157,12 @@ sequenceDiagram
 | `INVALID_MESSAGE` | `missing-field` | `/payload/text` | `text` 누락 또는 빈 문자열 |
 | `INVALID_MESSAGE` | `invalid-field-value` | `/payload/text`, `/payload/replyTargetMessageId` | 공백만·제어 문자·글자 수 초과·잘못된 답장 대상 ID |
 | `RESOURCE_EXHAUSTED` | `rate-limited` | (없음) | 1초당 1회 전송 빈도 초과 |
-| `PROFANITY_DETECTED` | `profanity` | (없음) | 공용 금칙어 사전 비속어 포함 |
 | `FAILED_PRECONDITION` | `reply-target-not-found` | (없음) | 답장 원본 미존재 또는 30일 보관 만료 |
 | `UNAVAILABLE` | `core-unavailable` | (없음) | core `CreateChatMessage` 일시 장애·타임아웃·응답 계약 위반 |
+
+### REST API (`GET /api/v1/lobby/chat-messages`)
+
+- 로그인 회원(이용 제한 회원 포함, `Permission.LOBBY_CHAT_READ`, `LOB-04`)이 로비 진입 시 최근 30일 이내 메시지 중 최신 최대 50건을 시간 오름차순으로 조회한다. 상세 계약은 [로비 REST API 명세](../api/lobby.md)를 따른다.
 
 ### WebSocket Close Code
 
@@ -171,7 +178,7 @@ sequenceDiagram
 ### gRPC (`proto/depromeet/lobby/v1/lobby.proto`)
 
 - `LobbyService.GetMember`: `members/{member}`로 회원 공개 프로필 조회. 상세 계약과 응답 유효성 규칙은 [core gRPC 설계](core-grpc.md)를 따른다.
-- `LobbyService.CreateChatMessage`: 월드 채팅 검증·저장·답장 원본 조회. realtime은 금칙어 차단을 `INVALID_ARGUMENT` + `google.rpc.ErrorInfo(reason = "PROFANITY_DETECTED", domain = "depromeet.lobby.v1")`로 구분하고 응답 유효성을 검증한다(core 서버 구현은 후속 PR).
+- `LobbyService.CreateChatMessage`: 월드 채팅 검증·멱등 저장·답장 원본 조회. 상세 계약과 응답 유효성 규칙은 [core gRPC 설계](core-grpc.md)를 따른다.
 
 ## 관련 결정
 
@@ -180,3 +187,4 @@ sequenceDiagram
 - [ADR-0030: 면접방 예약 조회에 gRPC를 쓰고 core 응답을 계약으로 검증한다](../adr/0030-room-get-interview-over-grpc.md)
 - [ADR-0058: 로비는 전용 /ws/lobby 엔드포인트에서 업그레이드 직후 자동 입장하고 10명 채널에 빈자리 최소 우선으로 배정한다](../adr/0058-lobby-endpoint-and-channel-sync.md)
 - [ADR-0059: 월드 채팅은 realtime에서 빠른 차단과 초당 1회 제한만 맡고 core 저장 뒤 전체 로비에 브로드캐스트한다](../adr/0059-lobby-world-chat-validation-and-broadcast.md)
+- [ADR-0060: 월드 채팅 금칙어 차단은 FE에서 단일 처리한다](../adr/0060-lobby-profanity-filter-on-frontend.md)
