@@ -18,7 +18,11 @@ class FakePortfolioStorage : PortfolioStorage {
     /** 저장소를 부르는 순간에 끼어들어 볼 것이 있을 때. 예: 그때 DB 잠금이 풀려 있는가 */
     @Volatile var onCall: (() -> Unit)? = null
 
+    /** 읽기 링크 발급이 실패해야 하는 객체 키 */
+    val failingDownloadKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     fun reset() {
+        failingDownloadKeys.clear()
         objects.clear()
         deleted.clear()
         onCall = null
@@ -50,6 +54,7 @@ class FakePortfolioStorage : PortfolioStorage {
         fileName: String,
     ): PresignedDownload {
         onCall?.invoke()
+        check(objectKey !in failingDownloadKeys) { "읽기 링크 발급 실패(테스트)" }
         return PresignedDownload("http://fake/download/$objectKey", Instant.now().plusSeconds(300))
     }
 

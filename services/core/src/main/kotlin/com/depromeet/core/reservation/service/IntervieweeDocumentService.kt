@@ -16,9 +16,11 @@ import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.resume.domain.CoverLetter
 import com.depromeet.core.resume.domain.Experience
+import com.depromeet.core.resume.domain.Portfolio
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
 import com.depromeet.core.resume.service.PortfolioService
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Instant
@@ -60,6 +62,8 @@ class IntervieweeDocumentService(
     private val authorizationService: AuthorizationService,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     fun list(
         memberId: Long,
         roles: Set<MemberRole>,
@@ -96,14 +100,23 @@ class IntervieweeDocumentService(
                 participation = participations.getValue(it.memberId),
                 coverLetters = coverLetterService.findAllOf(it.memberId),
                 experiences = experienceService.findAllOf(it.memberId),
-                portfolios =
-                    portfolios[it.memberId].orEmpty().map { portfolio ->
-                        val link = portfolioService.fileLinkOf(portfolio)
-                        PortfolioDocument(portfolio.fileName, portfolio.sizeBytes, link.url, link.expiresAt)
-                    },
+                portfolios = portfolios[it.memberId].orEmpty().mapNotNull { portfolio -> documentOf(portfolio) },
             )
         }
     }
+
+    /**
+     * 읽기 링크를 만들지 못한 포트폴리오는 목록에서 뺀다. 한 파일 때문에 다른 서류까지 못 보게 하지 않는다.
+     * 로그에는 포트폴리오 ID와 예외 종류만 남긴다(링크와 예외 메시지는 남기지 않는다)
+     */
+    private fun documentOf(portfolio: Portfolio): PortfolioDocument? =
+        try {
+            val link = portfolioService.fileLinkOf(portfolio)
+            PortfolioDocument(portfolio.fileName, portfolio.sizeBytes, link.url, link.expiresAt)
+        } catch (e: Exception) {
+            log.warn("포트폴리오 {}의 읽기 링크를 만들지 못해 목록에서 뺍니다: {}", portfolio.id, e.javaClass.simpleName)
+            null
+        }
 
     private fun factsOf(room: InterviewRoom): RoomAuthorizationFacts {
         val id = checkNotNull(room.id)
