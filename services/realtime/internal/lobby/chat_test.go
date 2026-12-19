@@ -302,12 +302,6 @@ func TestChatStoreErrorMapping(t *testing.T) {
 			wantMeta:   map[string]any{"cause": "invalid-field-value", "field": "/payload/text"},
 		},
 		{
-			name:       "profanity",
-			storeErr:   fmt.Errorf("%w: blocked", ErrProfanity),
-			wantReason: "PROFANITY_DETECTED",
-			wantMeta:   map[string]any{"cause": "profanity"},
-		},
-		{
 			name:       "reply_target_not_found",
 			storeErr:   fmt.Errorf("%w: missing", ErrReplyTargetNotFound),
 			wantReason: "FAILED_PRECONDITION",
@@ -442,7 +436,7 @@ func TestChatSenderDisconnectsMidFlight(t *testing.T) {
 		store := fakeChatStore{fn: func(_ context.Context, _ ChatMessageInput) (ChatMessage, error) {
 			close(started)
 			<-release
-			return ChatMessage{}, ErrProfanity
+			return ChatMessage{}, ErrInvalidChatText
 		}}
 		h := newHub(nil, store, time.Second, nil)
 		defer h.shutdown()

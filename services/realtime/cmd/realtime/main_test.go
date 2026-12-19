@@ -32,7 +32,6 @@ import (
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobbypb"
-	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -1148,36 +1147,14 @@ func TestLobbyClientCreateChatMessage(t *testing.T) {
 }
 
 func TestLobbyClientCreateChatMessageErrors(t *testing.T) {
-	withErrorInfo := func(t *testing.T, reason, domain string) error {
-		t.Helper()
-		st, err := status.New(codes.InvalidArgument, "rejected").WithDetails(&errdetails.ErrorInfo{
-			Reason: reason,
-			Domain: domain,
-		})
-		if err != nil {
-			t.Fatalf("WithDetails() error = %v", err)
-		}
-		return st.Err()
-	}
-
 	tests := []struct {
 		name    string
 		grpcErr error
 		wantErr error
 	}{
 		{
-			name:    "invalid_argument_plain",
+			name:    "invalid_argument",
 			grpcErr: status.Error(codes.InvalidArgument, "too long"),
-			wantErr: lobby.ErrInvalidChatText,
-		},
-		{
-			name:    "profanity_error_info",
-			grpcErr: withErrorInfo(t, profanityErrorReason, lobbyErrorDomain),
-			wantErr: lobby.ErrProfanity,
-		},
-		{
-			name:    "different_error_info_domain",
-			grpcErr: withErrorInfo(t, profanityErrorReason, "other.domain.v1"),
 			wantErr: lobby.ErrInvalidChatText,
 		},
 		{
@@ -1210,7 +1187,7 @@ func TestLobbyClientCreateChatMessageErrors(t *testing.T) {
 				}
 				return
 			}
-			for _, sentinel := range []error{lobby.ErrInvalidChatText, lobby.ErrProfanity, lobby.ErrReplyTargetNotFound, lobby.ErrForbidden} {
+			for _, sentinel := range []error{lobby.ErrInvalidChatText, lobby.ErrReplyTargetNotFound, lobby.ErrForbidden} {
 				if errors.Is(err, sentinel) {
 					t.Errorf("CreateChatMessage() error = %v, must not wrap %v", err, sentinel)
 				}
@@ -1298,7 +1275,7 @@ func TestLobbyClientCreateChatMessageInvalidResponse(t *testing.T) {
 			if err == nil {
 				t.Fatal("CreateChatMessage() succeeded, want error")
 			}
-			for _, sentinel := range []error{lobby.ErrInvalidChatText, lobby.ErrProfanity, lobby.ErrReplyTargetNotFound, lobby.ErrForbidden} {
+			for _, sentinel := range []error{lobby.ErrInvalidChatText, lobby.ErrReplyTargetNotFound, lobby.ErrForbidden} {
 				if errors.Is(err, sentinel) {
 					t.Errorf("invalid response error %v must not wrap %v", err, sentinel)
 				}

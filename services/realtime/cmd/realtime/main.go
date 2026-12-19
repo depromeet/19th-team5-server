@@ -36,7 +36,6 @@ import (
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobbypb"
-	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -602,16 +601,10 @@ func memberFromProto(memberID string, in *lobbypb.Member) (lobby.Member, error) 
 	}, nil
 }
 
-const (
-	lobbyErrorDomain     = "depromeet.lobby.v1"
-	profanityErrorReason = "PROFANITY_DETECTED"
-)
-
 // CreateChatMessage validates and persists a world chat message via core. It
-// maps INVALID_ARGUMENT with ErrorInfo(PROFANITY_DETECTED, depromeet.lobby.v1)
-// to [lobby.ErrProfanity], other INVALID_ARGUMENT errors to
-// [lobby.ErrInvalidChatText], NOT_FOUND to [lobby.ErrReplyTargetNotFound], and
-// PERMISSION_DENIED to [lobby.ErrForbidden] (RFC-0003).
+// maps INVALID_ARGUMENT to [lobby.ErrInvalidChatText], NOT_FOUND to
+// [lobby.ErrReplyTargetNotFound], and PERMISSION_DENIED to
+// [lobby.ErrForbidden] (RFC-0003).
 func (c lobbyClient) CreateChatMessage(ctx context.Context, in lobby.ChatMessageInput) (lobby.ChatMessage, error) {
 	resp, err := c.core.CreateChatMessage(ctx, &lobbypb.CreateChatMessageRequest{
 		ChatMessage: &lobbypb.ChatMessage{
@@ -624,9 +617,6 @@ func (c lobbyClient) CreateChatMessage(ctx context.Context, in lobby.ChatMessage
 	if err != nil {
 		switch status.Code(err) {
 		case codes.InvalidArgument:
-			if isProfanityError(err) {
-				return lobby.ChatMessage{}, fmt.Errorf("%w: %w", lobby.ErrProfanity, err)
-			}
 			return lobby.ChatMessage{}, fmt.Errorf("%w: %w", lobby.ErrInvalidChatText, err)
 		case codes.NotFound:
 			return lobby.ChatMessage{}, fmt.Errorf("%w: %w", lobby.ErrReplyTargetNotFound, err)
@@ -636,17 +626,6 @@ func (c lobbyClient) CreateChatMessage(ctx context.Context, in lobby.ChatMessage
 		return lobby.ChatMessage{}, err
 	}
 	return chatMessageFromProto(resp, in.ReplyTargetMessageID != "")
-}
-
-func isProfanityError(err error) bool {
-	for _, detail := range status.Convert(err).Details() {
-		if info, ok := detail.(*errdetails.ErrorInfo); ok {
-			if info.GetReason() == profanityErrorReason && info.GetDomain() == lobbyErrorDomain {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func chatMessageFromProto(in *lobbypb.ChatMessage, wantReply bool) (lobby.ChatMessage, error) {
