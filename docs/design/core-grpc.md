@@ -58,8 +58,8 @@ sequenceDiagram
 | `Interview` 필드 | 값 |
 | --- | --- |
 | `name` | 요청받은 `interviews/{id}` 그대로 |
-| `start_time` | `interview_room.starts_at` |
-| `duration` | `RoomStatus.INTERVIEW_LENGTH`(30분). 수동 종료(RUN-10)가 생기면 이 한 곳만 바꾼다 |
+| `start_time` | 면접 시작 시각 = `interview_room.starts_at + 20분`(대기실 준비 `RoomStatus.PREPARATION_LENGTH`). 예약 시각 `starts_at`은 대기실 오픈이다 |
+| `duration` | `RoomStatus.INTERVIEW_LENGTH`(30분). 조기 종료(INT-08)가 생기면 이 한 곳만 바꾼다 |
 | `participants[].member_id` | `reservation.member_id` 문자열 (WebSocket 티켓 `sub`와 같다) |
 | `participants[].nickname` | `member.nickname` |
 | `participants[].role` | `INTERVIEWER` / `INTERVIEWEE` |

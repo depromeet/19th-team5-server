@@ -65,7 +65,7 @@ CREATE TABLE interview_room (
 CREATE INDEX idx_interview_room_starts_at ON interview_room (starts_at);
 ```
 
-- 종료 시각(`endsAt`)은 저장하지 않고 `starts_at + 30분`으로 계산한다. 30분을 어디서부터 셀지(RUN-11)와 조기 종료(RUN-10)가 미정이라, 정해지면 계산 한 곳만 바꾼다
+- 종료 시각(`endsAt`)은 저장하지 않고 `starts_at + 50분`(대기실 20분 + 면접 30분, RSV-05)으로 계산한다. 조기 종료(INT-08)가 생기면 계산 한 곳만 바꾼다
 - 취소는 `canceled_at`에 시각을 넣는다. 행은 지우지 않는다. 취소된 방의 예약도 내 예약에서 `CANCELED`로 보여야 한다
 - 목록은 하루치 `starts_at` 범위로 찾으므로 `starts_at` 인덱스 하나를 둔다
 
@@ -100,11 +100,13 @@ CREATE INDEX idx_reservation_member ON reservation (member_id);
 | --- | --- | --- |
 | `title` | 1~30글자(화면에 보이는 글자). 공백만, 제어 문자 불가 | 운영자 명세 |
 | `roomType` | `PERSONALITY` | RSV-04 |
-| `startsAt` | 지금보다 뒤 | 운영자 명세 |
+| `startsAt` | 지금보다 뒤. 한국 시각 고정 슬롯 정각(09·10·11·14·15·16·19·20·21시)만 | RSV-04 |
 | `intervieweeSeats`, `interviewerSeats` | 1~2 | RSV-03 |
 | `opensAt` | 선택. `startsAt`보다 앞. 지난 시각이면 등록하자마자 공개된다 | RSV-02 |
 
-- `opensAt`을 보내지 않으면 `startsAt`의 한국 날짜 오전 8시로 정한다. 그 시각이 `startsAt`보다 늦거나 같으면(시작이 오전 8시 이전) 전날 오전 8시다. 예: 12/3 07:00 시작 → 12/2 08:00 공개
+- `startsAt`은 예약 시각이자 대기실 오픈 시각이다. 면접 시작은 그 20분 뒤, 종료는 50분 뒤다 (RSV-05)
+- `opensAt`을 보내지 않으면 `startsAt`의 한국 날짜 00:00으로 정한다(RSV-04). 예: 12/3 20:00 시작 → 12/3 00:00 공개. 운영자가 다른 값을 보내면 그대로 쓴다(개발·점검용, 정책 값은 00:00)
+- 하루 9개 방을 매일 자동으로 만드는 일은 아직 없다. 운영자가 슬롯 시각으로 등록한다
 - 글자 수는 [서류 설계](resume.md)「입력 규칙」과 같은 방식으로 센다. 방 제목은 운영자만 쓰므로 이모지 규칙은 두지 않는다
 
 ## 흐름
@@ -118,10 +120,10 @@ CREATE INDEX idx_reservation_member ON reservation (member_id);
 | (안 보임, 404) | `now < opens_at` | 공개 전 |
 | `CANCELED` | `canceled_at`이 있음. 아래보다 먼저 본다 | |
 | `OPEN` | `now < starts_at - 1시간` | ~ 19:00 |
-| `LOCKED` | `now < starts_at - 15분` | 19:00 ~ 19:45 |
-| `WAITING` | `now < starts_at` | 19:45 ~ 20:00 |
-| `IN_PROGRESS` | `now < starts_at + 30분` | 20:00 ~ 20:30 |
-| `FINISHED` | 그 뒤 | 20:30 ~ |
+| `LOCKED` | `now < starts_at` | 19:00 ~ 20:00 |
+| `WAITING` (대기실, 준비 20분) | `now < starts_at + 20분` | 20:00 ~ 20:20 |
+| `IN_PROGRESS` (면접 30분) | `now < starts_at + 50분` | 20:20 ~ 20:50 |
+| `FINISHED` | 그 뒤 | 20:50 ~ |
 
 - `now`는 주입한 `Clock`으로 읽는다. 테스트에서 시각을 고정한다
 - 계산은 한 함수에 둔다. 예약(순서 2)과 권한 검사가 같은 경계를 쓴다
@@ -207,9 +209,10 @@ ORDER BY r.starts_at, r.id;
 | 경우 | 기대 |
 | --- | --- |
 | 시작 1시간 전 정각 / 1ms 전 | `LOCKED` / `OPEN` |
-| 시작 15분 전 정각, 시작 정각, 시작 30분 뒤 정각 | `WAITING`, `IN_PROGRESS`, `FINISHED` |
+| 시작 정각, 시작 20분 뒤 정각, 시작 50분 뒤 정각 | `WAITING`, `IN_PROGRESS`, `FINISHED` |
 | 취소된 방, 시각과 무관 | `CANCELED` |
-| `opensAt` 없음, 한국 시각 20:00 시작 / 07:00 시작 / 08:00 시작 | 같은 날 08:00 / 전날 08:00 / 전날 08:00 |
+| `opensAt` 없음, 한국 시각 20:00 시작 / 09:00 시작 | 같은 날 00:00 / 같은 날 00:00 |
+| 슬롯이 아닌 시작 시각(20:01, 12:00, 초가 0이 아님) | 400 `INVALID_REQUEST` |
 
 ### 스키마
 
@@ -427,7 +430,7 @@ FROM reservation WHERE member_id = :memberId;
 ```
 
 - 오류는 이 순서로 하나만 준다. 자리도 없고 면접권도 없으면 `ROOM_FULL`이다 (명세 「검증 순서」)
-- 시간이 겹치는지는 면접 길이가 모두 30분이라 시작 시각 차이로 본다. 같은 방이면 차이 0이라 같은 쿼리가 잡는다
+- 시간이 겹치는지는 방이 쓰는 구간이 모두 50분(대기실 20분 + 면접 30분)이라 시작 시각 차이로 본다. 차이가 50분 미만이면 겹치고, 끝 시각 정각에 시작하는 방은 예약할 수 있다(RSV-09). 같은 방이면 차이 0이라 같은 쿼리가 잡는다
 
 ```sql
 SELECT 1 FROM reservation v JOIN interview_room r ON r.id = v.room_id
@@ -482,7 +485,7 @@ LIMIT 1;
 }
 ```
 
-- `waitingRoomOpensAt` = 시작 15분 전, `cancelableUntil` = 시작 1시간 전, `endsAt` = 시작 30분 뒤. 모두 `RoomStatus`의 상수에서 계산한다
+- `waitingRoomOpensAt` = 시작 시각(대기실 오픈), `cancelableUntil` = 시작 1시간 전, `endsAt` = 시작 50분 뒤. 모두 `RoomStatus`의 상수에서 계산한다
 - 방 `status`는 `RoomStatus.of`다. 취소된 방은 `CANCELED`이고 예약의 `cancelReason`은 `ROOM_CANCELED`다
 - 내 예약 목록은 `{ "items": [상세...] }`이고 방 시작 시각 순(같으면 예약 `id` 순)이다. `?status=`로 거른다. 페이지는 나누지 않는다
 - 남의 예약, 없는 예약은 모두 404다. 응답에 다른 회원의 정보는 없다
@@ -530,7 +533,7 @@ LIMIT 1;
 - 검증 순서: 400 → `NOT_ONBOARDED` → `MEMBER_RESTRICTED` → 404 → `RESERVATION_LOCKED` → `ALREADY_RESERVED` → `ROOM_FULL` → `PROFILE_INCOMPLETE` → `NOT_ENOUGH_TICKETS`. 여러 조건이 겹쳐도 앞의 것 하나
 - 마감 경계: 시작 1시간 전 직전 예약·취소 201·204, 그 시각 409
 - 공개 전·없는 방 404, 취소된 방·시작한 방 `RESERVATION_LOCKED`
-- 시간이 겹치는 방(차이 29분 59초는 `ALREADY_RESERVED`, 30분은 통과), 같은 방 중복
+- 시간이 겹치는 방(차이 49분 59초는 `ALREADY_RESERVED`, 50분은 통과), 같은 방 중복
 - 면접관은 면접권 0장이어도 되고 서류가 없어도 된다. 면접자는 경험 0개면 `PROFILE_INCOMPLETE`(`requiredOneOf` 포함), 면접권 0장이면 `NOT_ENOUGH_TICKETS`
 - 면접자 예약 뒤 `ticketBalance`가 1 줄고, 취소하면 돌아온다. 다시 예약하면 새 `id`
 - 방 취소: 예약자 모두 `CANCELED`(`ROOM_CANCELED`), 면접자 잔액 복구, 다시 취소해도 같은 결과

@@ -78,9 +78,9 @@ CREATE TABLE evaluation_keyword (
 
 ## 제출 시간
 
-- 낼 수 있는 시간: `endsAt <= now <= deadline` (`endsAt = startsAt + 30분`, `deadline` = 면접이 끝난 날 한국 시각 23:59:59, 정책 `EVL-01`). 마감 정각까지는 된다. 자정을 걸친 면접은 끝난 날에 마감한다. 권한 규칙 `EVALUATION_SUBMIT`이 이미 이 구간으로 판단한다 ([권한 설계](authz.md))
+- 낼 수 있는 시간: `endsAt <= now <= deadline` (`endsAt = startsAt + 50분`, 대기실 20분 + 면접 30분, `deadline` = 면접이 끝난 날 한국 시각 23:59:59, 정책 `EVL-01`). 마감 정각까지는 된다. 자정을 걸친 면접은 끝난 날에 마감한다. 권한 규칙 `EVALUATION_SUBMIT`이 이미 이 구간으로 판단한다 ([권한 설계](authz.md))
 - 구간 밖(면접 전, 마감 뒤)은 둘 다 409 `EVALUATION_CLOSED`다. 면접 전에 내려는 요청은 정상 화면에서는 나오지 않아 코드를 따로 두지 않았다 (개발 임시값)
-- 조기 종료(RUN-10)와 30분 타이머 시작 기준(RUN-11)이 정해지면 `endsAt` 계산만 바꾼다
+- 조기 종료(INT-08)가 생기면 `endsAt` 계산만 바꾼다
 
 ## 흐름
 
