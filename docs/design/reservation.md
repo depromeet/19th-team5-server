@@ -106,7 +106,7 @@ CREATE INDEX idx_reservation_member ON reservation (member_id);
 
 - `startsAt`은 예약 시각이자 대기실 오픈 시각이다. 면접 시작은 그 20분 뒤, 종료는 50분 뒤다 (RSV-05)
 - `opensAt`을 보내지 않으면 `startsAt`의 한국 날짜 00:00으로 정한다(RSV-04). 예: 12/3 20:00 시작 → 12/3 00:00 공개. 운영자가 다른 값을 보내면 그대로 쓴다(개발·점검용, 정책 값은 00:00)
-- 하루 9개 방을 매일 자동으로 만드는 일은 아직 없다. 운영자가 슬롯 시각으로 등록한다
+- 하루 9개 방은 서버가 매일 자동으로 만든다(아래 「하루 방 자동 생성」). 운영자는 슬롯 시각으로 추가 등록할 수 있다
 - 글자 수는 [서류 설계](resume.md)「입력 규칙」과 같은 방식으로 센다. 방 제목은 운영자만 쓰므로 이모지 규칙은 두지 않는다
 
 ## 흐름
@@ -587,6 +587,38 @@ LIMIT 1;
 | 같은 방을 8개 스레드가 동시에 검사 | 한 번만 취소 |
 | 마이그레이션 시점에 마감된 방 | 검사한 것으로 표시, 취소하지 않음 |
 
+## 하루 방 자동 생성 (정책 RSV-04)
+
+하루 9개 고정 방(09·10·11·14·15·16·19·20·21시)을 서버가 매일 만든다. 결정 이유는 [ADR-0049](../adr/0049-reservation-generate-daily-rooms-with-day-record.md).
+
+### 데이터 (Flyway V13)
+
+- `room_generation_day(day DATE PK, generated_at TIMESTAMPTZ)`: 방을 만든 날
+
+### 흐름
+
+1. 스케줄러(`room-generation.interval`, 기본 10분)가 한국 날짜로 오늘과 내일에 대해 `ensureRooms`를 부른다
+2. 날짜마다 새 트랜잭션에서 `room_generation_day`에 그날을 `ON CONFLICT DO NOTHING`으로 넣는다. 0행이면 다른 서버나 이전 주기에서 만든 날이므로 건너뛴다
+3. 1행이면 그날 슬롯 중 `starts_at > now`인 것마다 방을 만든다: 제목 `인성 면접 HH:00`, `PERSONALITY`, 면접자·면접관 정원 2, `opens_at`은 그날 00:00
+4. 방 생성이 실패하면 날짜 기록도 취소되어 다음 주기에 다시 시도한다
+
+- 내일 방은 오늘 미리 만들어 두고 내일 00:00에 공개된다(목록과 상세는 `opens_at <= now`일 때만 보인다)
+- 서버를 하루 중간에 처음 켜면 오늘은 남은 슬롯만 만든다
+- 운영자가 취소한 슬롯은 다시 만들지 않는다. 운영자가 직접 등록한 방과 시작 시각이 겹쳐도 막지 않는다(`starts_at` 유니크 제약 없음)
+- `room-generation.enabled=false`면 스케줄러가 켜지지 않는다. 테스트는 `DailyRoomGenerationService`를 직접 부른다
+
+### 테스트
+
+| 경우 | 기대 |
+| --- | --- |
+| 첫 실행 | 오늘과 내일 9개씩 18개, 정각 슬롯, 정원 2:2, 공개 00:00 |
+| 같은 날 다시 실행 | 새로 만들지 않음 |
+| 다음 날 실행 | 그다음 날 9개를 더 만듦 |
+| 15:30 첫 실행 / 09:00 정각 실행 | 남은 슬롯만 / 09:00은 만들지 않음 |
+| 운영자가 취소한 슬롯 | 다시 만들지 않음 |
+| 운영자가 먼저 등록한 같은 시각 방 | 막지 않고 둘 다 있음 |
+| 8개 스레드 동시 실행 | 18개만 만들어짐 |
+
 ## 관련 결정
 
 - [ADR-0006: 방 역할은 토큰에 넣지 않고 예약 데이터에서 받는다](../adr/0006-auth-room-role-from-reservation.md)
@@ -596,3 +628,4 @@ LIMIT 1;
 - [ADR-0039: 면접방 상태는 저장하지 않고 시각으로 계산한다](../adr/0039-reservation-derive-room-status-from-time.md)
 - [ADR-0047: 방의 기준 시각 `starts_at`은 예약 시각(대기실 오픈)이고 방은 50분을 쓴다](../adr/0047-reservation-room-timeline-waiting-20-interview-30.md)
 - [ADR-0048: 인원 미달 방은 스케줄러가 마감 뒤에 한 번 검사해 취소한다](../adr/0048-reservation-cancel-understaffed-rooms-with-scheduler.md)
+- [ADR-0049: 하루 9개 방은 날짜 기록 테이블로 한 번만 만든다](../adr/0049-reservation-generate-daily-rooms-with-day-record.md)
