@@ -51,6 +51,7 @@ stateDiagram-v2
 - 서버가 현재 단계(`stage`)와 기준 시각의 단일 진실 원천이다. 클라이언트는 `serverTime`과 로컬 시각의 차이를 보정해 `stageEndTime`까지 남은 시간을 표시한다.
 - 첫 참가자가 입장할 때 시작 시각이 아직 지나지 않았으면 `WAITING`으로 시작하고 시작 시각까지 타이머를 건다. 비시연방이고 `waiting_room_open_time + 10분 < start_time`이면 대기실 오픈+10분에 노쇼 판정 타이머를 함께 건다(`RSV-05`, `INT-04`).
 - 노쇼 판정 시점에 대기실에 한 번이라도 출석한 인원(`INT-01`, 대기실 중 일시 퇴장자 포함)이 미달(면접관 0명, 면접자 0명, 또는 1:1)이면 `CANCELED`(`cancelReason: "INSUFFICIENT_PARTICIPANTS"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview`를 보고한다([ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)). 인원이 충족(1:2, 2:1, 2:2)되면 `SEATING`의 전원 착석 기준을 출석 면접자 수로 갱신한다(`INT-06`).
+  - 출석 기록(`RecordAttendance`)이 진행 중이면 판정을 미루고 마지막 결과가 온 뒤에 한다. 판정 직전에 들어온 참가자를 core와 같게 센다 ([ADR-0055](../adr/0055-reservation-core-confirms-no-show-by-time.md))
 - `WAITING`, `SEATING`, `INTERVIEWING`은 각각 종료 시각(`stageEndTime`)에 도달하면 다음 단계로 자동 전이한다.
 - core는 면접 전체 길이(`duration`)를 시작 시각부터 세어 준다. `INTERVIEWING`은 착석이 언제 끝났든 시작 시각 + `duration`에 끝난다([ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)).
 - `SEATING`은 실제로 들어간 시각부터 60초를 센다. 그래서 첫 입장이 시작 시각보다 늦으면 `INTERVIEWING`이 그만큼 짧아진다.
@@ -140,7 +141,7 @@ sequenceDiagram
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 출석 기록의 시작과 끝(노쇼 판정 보류·해제), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림(면접방이 음성 구독 그룹 전환과 `FINISHED`·`CANCELED` 음성 종료에 쓴다) |
 
 ## API

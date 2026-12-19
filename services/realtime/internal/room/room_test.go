@@ -816,6 +816,14 @@ func (f *fakeInterviewRoom) Dropout(_ context.Context, pid string) {
 	f.record("dropout:" + pid)
 }
 
+func (f *fakeInterviewRoom) HoldNoShowCheck() {
+	f.record("hold")
+}
+
+func (f *fakeInterviewRoom) ReleaseNoShowCheck(context.Context) {
+	f.record("release")
+}
+
 func (f *fakeInterviewRoom) Close() {
 	f.record("close")
 }
@@ -1297,7 +1305,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 
 			// The first Join starts the interview timers, which end the interview
 			// and let the room go.
-			if diff := cmp.Diff([]string{"join:p1:m1:INTERVIEWER", "leave:p1"}, ir.snapshot()); diff != "" {
+			if diff := cmp.Diff([]string{"hold", "join:p1:m1:INTERVIEWER", "leave:p1", "release"}, ir.snapshot()); diff != "" {
 				t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
 			}
 			h.shutdown(ctx)
@@ -1379,7 +1387,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 			if !ctxCanceled {
 				t.Error("shutdown did not cancel in-flight RecordAttendance context")
 			}
-			if diff := cmp.Diff([]string{"close"}, ir3.snapshot()); diff != "" {
+			if diff := cmp.Diff([]string{"hold", "close"}, ir3.snapshot()); diff != "" {
 				t.Errorf("InterviewRoom calls after shutdown during RecordAttendance diff (-want +got):\n%s", diff)
 			}
 		})

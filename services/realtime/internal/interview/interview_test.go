@@ -745,6 +745,50 @@ func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 	})
 }
 
+func TestNoShowCheckWaitsForAttendance(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		f := &fakeSender{}
+		var canceled bool
+		open := time.Now()
+		r := NewRoom(f.send, Options{
+			Schedule: Schedule{
+				WaitingRoomOpenTime: open,
+				StartTime:           open.Add(20 * time.Minute),
+				Duration:            30 * time.Minute,
+			},
+			ExpectedInterviewees: 1,
+			OnCancel: func(context.Context, string, time.Time) {
+				canceled = true
+			},
+		})
+		defer r.Close()
+
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
+		r.HoldNoShowCheck()
+		r.HoldNoShowCheck()
+		time.Sleep(noShowDeadline)
+		synctest.Wait()
+		if canceled {
+			t.Fatal("OnCancel called while an attendance is being recorded")
+		}
+
+		r.ReleaseNoShowCheck(ctx)
+		synctest.Wait()
+		if canceled {
+			t.Fatal("OnCancel called while one attendance is still being recorded")
+		}
+
+		r.Join(ctx, "p3", "m3", roleInterviewer)
+		r.ReleaseNoShowCheck(ctx)
+		synctest.Wait()
+		if canceled {
+			t.Error("OnCancel called with 2:1 attended participants, want no cancel")
+		}
+	})
+}
+
 func TestNoShowSufficientParticipantsAndAttendedSeating(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()

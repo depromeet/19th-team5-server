@@ -138,9 +138,10 @@ func TestRunWithLocalCore(t *testing.T) {
 	}
 	gs := grpc.NewServer()
 	interviewpb.RegisterInterviewServiceServer(gs, &fakeInterviewServer{resp: &interviewpb.Interview{
-		Name:      "interviews/31",
-		StartTime: timestamppb.New(time.Now().Add(time.Hour)),
-		Duration:  durationpb.New(4 * time.Minute),
+		Name:                "interviews/31",
+		WaitingRoomOpenTime: timestamppb.New(time.Now()),
+		StartTime:           timestamppb.New(time.Now().Add(time.Hour)),
+		Duration:            durationpb.New(4 * time.Minute),
 		Participants: []*interviewpb.Participant{
 			{MemberId: memberID, Nickname: "면접관", Role: interviewpb.Participant_INTERVIEWER, AvatarId: 1},
 		},
@@ -459,18 +460,6 @@ func TestReservationStore(t *testing.T) {
 	}
 }
 
-func TestReservationFromProtoAllowsNilWaitingRoomOpenTime(t *testing.T) {
-	resp := validResponse()
-	resp.WaitingRoomOpenTime = nil
-	got, err := reservationFromProto(resp)
-	if err != nil {
-		t.Fatalf("reservationFromProto(nil waiting_room_open_time) error = %v", err)
-	}
-	if !got.Schedule.WaitingRoomOpenTime.IsZero() {
-		t.Errorf("WaitingRoomOpenTime = %v, want zero", got.Schedule.WaitingRoomOpenTime)
-	}
-}
-
 func TestReservationStoreStatusErrors(t *testing.T) {
 	tests := []struct {
 		name string
@@ -528,8 +517,8 @@ func TestReservationStoreInvalidResponse(t *testing.T) {
 			modify: func(in *interviewpb.Interview) { in.Participants[0].AvatarId = 0 },
 		},
 		{
-			name:   "invalid_waiting_room_open_time",
-			modify: func(in *interviewpb.Interview) { in.WaitingRoomOpenTime = &timestamppb.Timestamp{Nanos: -1} },
+			name:   "missing_waiting_room_open_time",
+			modify: func(in *interviewpb.Interview) { in.WaitingRoomOpenTime = nil },
 		},
 		{
 			name:   "waiting_room_open_time_after_start_time",
