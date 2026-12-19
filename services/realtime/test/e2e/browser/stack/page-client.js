@@ -44,6 +44,14 @@ window.e2e = {
   api,
   send,
 
+  // disconnect drops the WebSocket but keeps the voice connection, as a lost
+  // network does. Messages received before are cleared.
+  disconnect() {
+    ws.onclose = null;
+    ws.close();
+    messages.length = 0;
+  },
+
   async connect(realtimeURL, interviewId) {
     const { ticket } = await api("POST", "/api/v1/auth/ws-ticket");
     ws = new WebSocket(`${realtimeURL}/ws?ticket=${encodeURIComponent(ticket)}`);
@@ -74,6 +82,10 @@ window.e2e = {
       if (event.candidate) send("voice.candidate", event.candidate.toJSON());
     };
     send("voice.join");
+  },
+
+  voiceState() {
+    return pc.connectionState;
   },
 
   // bytesReceived returns the audio bytes received from participantId.

@@ -3,6 +3,8 @@ package interview
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -194,6 +196,14 @@ func TestReceiveErrors(t *testing.T) {
 			field:  "",
 		},
 		{
+			name:   "ask_blank_text",
+			from:   "p1",
+			msg:    `{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2","text":" \n "}}`,
+			reason: reasonInvalidMessage,
+			cause:  causeInvalidFieldValue,
+			field:  "/payload/text",
+		},
+		{
 			name:   "sit_in_waiting",
 			from:   "p2",
 			msg:    `{"type":"interview.sit"}`,
@@ -207,8 +217,8 @@ func TestReceiveErrors(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx := t.Context()
 				r, f := newTestRoom(time.Minute)
-				r.Join(ctx, "p1", roleInterviewer)
-				r.Join(ctx, "p2", roleInterviewee)
+				r.Join(ctx, "p1", "m1", roleInterviewer)
+				r.Join(ctx, "p2", "m2", roleInterviewee)
 				synctest.Wait()
 				f.take()
 
@@ -227,8 +237,8 @@ func TestTimersAdvanceEveryStage(t *testing.T) {
 		ctx := t.Context()
 		r, f := newTestRoom(time.Minute)
 
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
 		synctest.Wait()
 		waiting := wantState(t, statePayload{
 			Stage:          stageWaiting,
@@ -307,8 +317,8 @@ func TestOnStageChange(t *testing.T) {
 			},
 		})
 
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
 		time.Sleep(time.Minute)
 		time.Sleep(time.Minute)
 		time.Sleep(5 * time.Minute)
@@ -335,25 +345,25 @@ func TestSeatingAndAdvanceStage(t *testing.T) {
 			})
 		}
 
-		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1"), "p1"), f.take(), sentCmp); diff != "" {
 			t.Errorf("Join(p1, INTERVIEWER) opening SEATING: sent messages diff (-want +got):\n%s", diff)
 		}
 
-		r.Join(ctx, "p2", roleInterviewee)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1"), "p2"), f.take(), sentCmp); diff != "" {
 			t.Errorf("Join(p2, INTERVIEWEE): sent messages diff (-want +got):\n%s", diff)
 		}
 
-		r.Join(ctx, "p3", roleInterviewer)
+		r.Join(ctx, "p3", "m3", roleInterviewer)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1", "p3"), "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
 			t.Errorf("Join(p3, INTERVIEWER) during SEATING: sent messages diff (-want +got):\n%s", diff)
 		}
 
-		r.Join(ctx, "p3", roleInterviewer)
+		r.Join(ctx, "p3", "m3", roleInterviewer)
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1", "p3"), "p3"), f.take(), sentCmp); diff != "" {
 			t.Errorf("Join(p3, INTERVIEWER) again: sent messages diff (-want +got):\n%s", diff)
@@ -365,7 +375,7 @@ func TestSeatingAndAdvanceStage(t *testing.T) {
 			t.Errorf("Leave(p3): sent messages diff (-want +got):\n%s", diff)
 		}
 
-		r.Join(ctx, "p4", roleInterviewee)
+		r.Join(ctx, "p4", "m4", roleInterviewee)
 		r.Leave(ctx, "p4")
 		synctest.Wait()
 		if diff := cmp.Diff(to(seating("p1"), "p4"), f.take(), sentCmp); diff != "" {
@@ -385,7 +395,7 @@ func TestSeatingAndAdvanceStage(t *testing.T) {
 			t.Errorf("Receive(p2, interview.sit) again: sent messages diff (-want +got):\n%s", diff)
 		}
 
-		r.Join(ctx, "p4", roleInterviewee)
+		r.Join(ctx, "p4", "m4", roleInterviewee)
 		r.Receive(ctx, "p4", sit)
 		synctest.Wait()
 		interviewing := wantState(t, statePayload{
@@ -435,9 +445,9 @@ func TestAskQuestion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		r, f := newTestRoom(0)
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewee)
-		r.Join(ctx, "p3", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
+		r.Join(ctx, "p3", "m3", roleInterviewee)
 		r.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
 		r.Receive(ctx, "p3", []byte(`{"type":"interview.sit"}`))
 		time.Sleep(time.Second)
@@ -458,7 +468,7 @@ func TestAskQuestion(t *testing.T) {
 			StageStartTime:       at("00:00:00"),
 			StageEndTime:         at("00:06:00"),
 			SeatedParticipantIDs: []string{"p1", "p2", "p3"},
-			CurrentQuestion: question{
+			CurrentQuestion: questionPayload{
 				TargetParticipantID:      "p2",
 				InterviewerParticipantID: "p1",
 				Text:                     "자기소개를 해 주세요",
@@ -483,11 +493,98 @@ func TestAskQuestion(t *testing.T) {
 	})
 }
 
+func TestSaveQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		type result struct {
+			id  string
+			err error
+		}
+		results := make(chan result)
+		var saved []Question
+		f := &fakeSender{}
+		r := NewRoom(f.send, Options{
+			Schedule:             Schedule{StartTime: time.Now(), Duration: 360 * time.Second},
+			ExpectedInterviewees: 1,
+			SaveQuestion: func(_ context.Context, q Question) (string, error) {
+				saved = append(saved, q)
+				res := <-results
+				return res.id, res.err
+			},
+		})
+		defer r.Close()
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
+		r.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
+		synctest.Wait()
+		f.take()
+
+		ask := []byte(`{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2","text":"q"}}`)
+		start := func() {
+			r.Receive(ctx, "p1", ask)
+			synctest.Wait()
+		}
+		// finish returns every message sent since the last take, so a message
+		// sent before SaveQuestion returned shows up too.
+		finish := func(res result) []sentMessage {
+			results <- res
+			synctest.Wait()
+			return f.take()
+		}
+
+		start()
+		r.Receive(ctx, "p1", ask)
+		synctest.Wait()
+		if diff := cmp.Diff(to(wantError(t, reasonFailedPrecondition, causeQuestionPending, ""), "p1"), f.take(), sentCmp); diff != "" {
+			t.Errorf("askQuestion while saving: sent messages diff (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff(to(wantError(t, reasonInvalidMessage, causeInvalidFieldValue, "/payload/text"), "p1"), finish(result{err: fmt.Errorf("rejected: %w", ErrInvalidQuestion)}), sentCmp); diff != "" {
+			t.Errorf("SaveQuestion returning ErrInvalidQuestion: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		start()
+		if diff := cmp.Diff(to(wantError(t, reasonUnavailable, causeCoreUnavailable, ""), "p1"), finish(result{err: errors.New("core down")}), sentCmp); diff != "" {
+			t.Errorf("SaveQuestion returning another error: sent messages diff (-want +got):\n%s", diff)
+		}
+
+		start()
+		asked := wantState(t, statePayload{
+			Stage:                stageInterviewing,
+			ServerTime:           at("00:00:00"),
+			StageStartTime:       at("00:00:00"),
+			StageEndTime:         at("00:06:00"),
+			SeatedParticipantIDs: []string{"p1", "p2"},
+			CurrentQuestion: questionPayload{
+				QuestionID:               "q1",
+				TargetParticipantID:      "p2",
+				InterviewerParticipantID: "p1",
+				Text:                     "q",
+				AskTime:                  at("00:00:00"),
+			},
+		})
+		if diff := cmp.Diff(to(asked, "p1", "p2"), finish(result{id: "q1"}), sentCmp); diff != "" {
+			t.Errorf("SaveQuestion returning an ID: sent messages diff (-want +got):\n%s", diff)
+		}
+		want := Question{InterviewerMemberID: "m1", TargetMemberID: "m2", Text: "q", AskTime: time.Now()}
+		if diff := cmp.Diff(want, saved[len(saved)-1]); diff != "" {
+			t.Errorf("SaveQuestion argument diff (-want +got):\n%s", diff)
+		}
+
+		start()
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"INTERVIEWING"}}`))
+		synctest.Wait()
+		f.take()
+		if diff := cmp.Diff(to(wantError(t, reasonFailedPrecondition, causeInvalidStage, ""), "p1"), finish(result{id: "q2"}), sentCmp); diff != "" {
+			t.Errorf("SaveQuestion returning after FINISHED: sent messages diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
 func TestCloseStopsTimer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		r, f := newTestRoom(time.Minute)
-		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
 		synctest.Wait()
 		f.take()
 
@@ -514,8 +611,8 @@ func TestManualStart(t *testing.T) {
 			ManualStart:          true,
 		})
 
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
 		synctest.Wait()
 		waiting := wantState(t, statePayload{
 			Stage:          stageWaiting,
@@ -599,8 +696,8 @@ func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 		defer r.Close()
 
 		// 1:1 is below the minimum of 3 participants.
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
 		synctest.Wait()
 		f.take()
 
@@ -669,9 +766,9 @@ func TestNoShowSufficientParticipantsAndAttendedSeating(t *testing.T) {
 
 		// 2 interviewers + 1 interviewee attend; one interviewer leaves during WAITING
 		// but still counts as attended (INT-01).
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewer)
-		r.Join(ctx, "p3", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewer)
+		r.Join(ctx, "p3", "m3", roleInterviewee)
 		r.Leave(ctx, "p2")
 		synctest.Wait()
 		f.take()
@@ -727,7 +824,7 @@ func TestNoShowSkippedWhenShortWaiting(t *testing.T) {
 		})
 		defer r.Close()
 
-		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
 		synctest.Wait()
 		f.take()
 
@@ -767,8 +864,8 @@ func TestOnFinish(t *testing.T) {
 		})
 		defer r.Close()
 
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
 		r.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
 		time.Sleep(30 * time.Second)
 		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"INTERVIEWING"}}`))
@@ -810,10 +907,10 @@ func TestDropout(t *testing.T) {
 		defer r.Close()
 
 		// 2 interviewers + 2 interviewees in SEATING.
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewer)
-		r.Join(ctx, "p3", roleInterviewee)
-		r.Join(ctx, "p4", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewer)
+		r.Join(ctx, "p3", "m3", roleInterviewee)
+		r.Join(ctx, "p4", "m4", roleInterviewee)
 		synctest.Wait()
 		f.take()
 
@@ -889,8 +986,8 @@ func TestDropoutManualStartDoesNotCancel(t *testing.T) {
 		})
 		defer r.Close()
 
-		r.Join(ctx, "p1", roleInterviewer)
-		r.Join(ctx, "p2", roleInterviewee)
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
 		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`))
 		r.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
 		synctest.Wait()

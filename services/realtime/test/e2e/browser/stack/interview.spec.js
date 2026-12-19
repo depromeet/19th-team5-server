@@ -39,6 +39,14 @@ class Participant {
     return this.waitFor("interview.state", (p) => p.stage === stage);
   }
 
+  bytesReceived(pid) {
+    return this.page.evaluate((p) => window.e2e.bytesReceived(p), pid);
+  }
+
+  async waitHearing(pid, more = 0) {
+    await expect.poll(() => this.bytesReceived(pid), { message: `${this.email} hears ${pid}` }).toBeGreaterThan(more);
+  }
+
   send(type, payload) {
     return this.page.evaluate(([t, p]) => window.e2e.send(t, p), [type, payload]);
   }
@@ -92,41 +100,70 @@ const test = base.extend({
   },
 });
 
-test("시연방 면접 한 번: 입장, 시작, 착석, 서로 음성 수신, 종료", async ({ openParticipant }) => {
+test("시연방 면접 한 번: 이동, 대기실 분리, 시작, 질문, 재접속, 종료", async ({ openParticipant }) => {
   test.skip(interviewId === "", "E2E_DEMO_INTERVIEW_ID is not set");
+  const question = "자기소개를 해 주세요";
 
   // realtime reads the participant list once, when the first participant
   // joins, so both reserve before either joins.
   const interviewer = await openParticipant(interviewerEmail, "INTERVIEWER");
   const interviewee = await openParticipant(intervieweeEmail, "INTERVIEWEE");
+  const both = [[interviewer, interviewee], [interviewee, interviewer]];
   for (const p of [interviewer, interviewee]) {
     await p.page.evaluate(([url, id]) => window.e2e.connect(url, id), [realtimeURL, interviewId]);
     p.pid = (await p.waitFor("room.joined")).participantId;
     await p.waitStage("WAITING");
   }
 
-  await interviewer.send("interview.advanceStage", { expectedStage: "WAITING" });
-  await interviewee.waitStage("SEATING");
-  await interviewee.send("interview.sit");
-  await interviewer.waitStage("INTERVIEWING");
-  await interviewee.waitStage("INTERVIEWING");
+  await interviewer.send("space.move", { x: 1.5, z: -2, yawRad: 1, pose: "STAND" });
+  await interviewee.waitFor("space.moved", (m) => m.participantId === interviewer.pid);
 
+  // The waiting room keeps the interviewee apart from the interviewer.
   for (const p of [interviewer, interviewee]) {
     await p.page.evaluate(() => window.e2e.joinVoice());
+    await expect.poll(() => p.page.evaluate(() => window.e2e.voiceState())).toBe("connected");
   }
-  for (const [me, other] of [[interviewer, interviewee], [interviewee, interviewer]]) {
-    await expect.poll(() => me.page.evaluate((pid) => window.e2e.bytesReceived(pid), other.pid), {
-      message: `${me.email} hears ${other.pid}`,
-    }).toBeGreaterThan(0);
+  await interviewer.page.waitForTimeout(1000);
+  for (const [me, other] of both) {
+    expect(await me.bytesReceived(other.pid), `${me.email} hears ${other.pid} while waiting`).toBe(0);
+  }
+
+  await interviewer.send("interview.advanceStage", { expectedStage: "WAITING" });
+  await interviewee.waitStage("SEATING");
+  for (const [me, other] of both) {
+    await me.waitHearing(other.pid);
     test.info().annotations.push({
       type: "path",
       description: `${me.email}: ${await me.page.evaluate(() => window.e2e.selectedPath())}`,
     });
   }
+  await interviewee.send("interview.sit");
+  await interviewer.waitStage("INTERVIEWING");
+  await interviewee.waitStage("INTERVIEWING");
+
+  await interviewer.send("interview.askQuestion", { targetParticipantId: interviewee.pid, text: question });
+  for (const p of [interviewer, interviewee]) {
+    await p.waitFor("interview.state", (s) => s.currentQuestion?.text === question);
+  }
+
+  await interviewee.page.evaluate(() => window.e2e.disconnect());
+  await interviewee.page.evaluate(([url, id]) => window.e2e.connect(url, id), [realtimeURL, interviewId]);
+  expect((await interviewee.waitFor("room.joined")).participantId).toBe(interviewee.pid);
+  await interviewee.waitFor("space.state");
+  await interviewee.waitFor("interview.state", (s) => s.currentQuestion?.text === question);
+  await interviewee.waitHearing(interviewer.pid, await interviewee.bytesReceived(interviewer.pid));
 
   await interviewer.send("interview.advanceStage", { expectedStage: "INTERVIEWING" });
   await interviewer.waitStage("FINISHED");
   await interviewee.waitStage("FINISHED");
+
+  // Finishing stops the voice. Packets already on the way arrive first.
+  await interviewer.page.waitForTimeout(300);
+  for (const [me, other] of both) {
+    const before = await me.bytesReceived(other.pid);
+    await me.page.waitForTimeout(500);
+    expect(await me.bytesReceived(other.pid), `${me.email} hears ${other.pid} after FINISHED`).toBe(before);
+  }
 
   // Leaving empties the room, so realtime drops it and the next run starts
   // from WAITING again.

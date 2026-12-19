@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -30,8 +31,10 @@ const (
 )
 
 // TestDemoInterviewWithVoice runs a whole interview in the demo room: both
-// reserve, join, the interviewer starts, the interviewee sits, both hear each
-// other, and the interviewer finishes. The demo room must already exist and be
+// reserve and join, one sees the other move, neither hears the other while
+// waiting, they hear each other after the interviewer starts, a question
+// reaches both, the interviewee reconnects, and finishing stops the voice.
+// The demo room must already exist and be
 // listed in realtime's -demo_interview_ids (DEPLOY.md "시연방").
 func TestDemoInterviewWithVoice(t *testing.T) {
 	interviewID := os.Getenv("E2E_DEMO_INTERVIEW_ID")
@@ -58,28 +61,71 @@ func TestDemoInterviewWithVoice(t *testing.T) {
 	interviewer := joinRoom(ctx, t, coreURL, realtimeURL, interviewID, interviewerEmail, interviewerToken)
 	interviewee := joinRoom(ctx, t, coreURL, realtimeURL, interviewID, intervieweeEmail, intervieweeToken)
 
+	const question = "자기소개를 해 주세요"
+	move := map[string]any{"x": 1.5, "z": -2.0, "yawRad": 1.0, "pose": "STAND"}
+	var reconnected time.Time
+
 	steps := []struct {
 		name string
 		run  func() error
 	}{
 		{"interviewer sees WAITING", func() error { return interviewer.waitStage(ctx, "WAITING") }},
 		{"interviewee sees WAITING", func() error { return interviewee.waitStage(ctx, "WAITING") }},
+		{"interviewer moves", func() error { return interviewer.write(ctx, "space.move", move) }},
+		{"interviewee sees the move", func() error { return interviewee.waitMoved(ctx, interviewer.pid) }},
+		{"interviewer joins voice", func() error { return interviewer.joinVoice(ctx) }},
+		{"interviewee joins voice", func() error { return interviewee.joinVoice(ctx) }},
+		{"interviewer connects voice", func() error { return interviewer.waitConnected(ctx) }},
+		{"interviewee connects voice", func() error { return interviewee.waitConnected(ctx) }},
+		{"waiting room keeps the interviewee apart", func() error {
+			since := time.Now()
+			time.Sleep(time.Second)
+			return errors.Join(interviewer.silentSince(interviewee.pid, since), interviewee.silentSince(interviewer.pid, since))
+		}},
 		{"interviewer starts", func() error {
 			return interviewer.write(ctx, "interview.advanceStage", map[string]string{"expectedStage": "WAITING"})
 		}},
 		{"interviewee sees SEATING", func() error { return interviewee.waitStage(ctx, "SEATING") }},
+		{"interviewer hears interviewee", func() error { return interviewer.waitHearing(ctx, interviewee.pid, time.Time{}) }},
+		{"interviewee hears interviewer", func() error { return interviewee.waitHearing(ctx, interviewer.pid, time.Time{}) }},
 		{"interviewee sits", func() error { return interviewee.write(ctx, "interview.sit", nil) }},
 		{"interviewer sees INTERVIEWING", func() error { return interviewer.waitStage(ctx, "INTERVIEWING") }},
 		{"interviewee sees INTERVIEWING", func() error { return interviewee.waitStage(ctx, "INTERVIEWING") }},
-		{"interviewer joins voice", func() error { return interviewer.joinVoice(ctx) }},
-		{"interviewee joins voice", func() error { return interviewee.joinVoice(ctx) }},
-		{"interviewer hears interviewee", func() error { return interviewer.waitHearing(ctx, interviewee.pid) }},
-		{"interviewee hears interviewer", func() error { return interviewee.waitHearing(ctx, interviewer.pid) }},
+		{"interviewer asks", func() error {
+			return interviewer.write(ctx, "interview.askQuestion", map[string]string{"targetParticipantId": interviewee.pid, "text": question})
+		}},
+		{"interviewer sees the question", func() error { return interviewer.waitQuestion(ctx, question) }},
+		{"interviewee sees the question", func() error { return interviewee.waitQuestion(ctx, question) }},
+		{"interviewee reconnects", func() error {
+			pid := interviewee.pid
+			if err := interviewee.ws.CloseNow(); err != nil {
+				return err
+			}
+			interviewee.connect(ctx, coreURL, realtimeURL, interviewID, intervieweeToken)
+			reconnected = time.Now()
+			if interviewee.pid != pid {
+				return fmt.Errorf("rejoined as %s, want %s", interviewee.pid, pid)
+			}
+			return nil
+		}},
+		{"interviewee gets positions again", func() error {
+			_, err := interviewee.waitFor(ctx, "space.state", nil)
+			return err
+		}},
+		{"interviewee gets the question again", func() error { return interviewee.waitQuestion(ctx, question) }},
+		{"interviewee still hears", func() error { return interviewee.waitHearing(ctx, interviewer.pid, reconnected) }},
 		{"interviewer finishes", func() error {
 			return interviewer.write(ctx, "interview.advanceStage", map[string]string{"expectedStage": "INTERVIEWING"})
 		}},
 		{"interviewer sees FINISHED", func() error { return interviewer.waitStage(ctx, "FINISHED") }},
 		{"interviewee sees FINISHED", func() error { return interviewee.waitStage(ctx, "FINISHED") }},
+		{"finishing stops the voice", func() error {
+			// Packets already on the way arrive first.
+			time.Sleep(300 * time.Millisecond)
+			since := time.Now()
+			time.Sleep(500 * time.Millisecond)
+			return errors.Join(interviewer.silentSince(interviewee.pid, since), interviewee.silentSince(interviewer.pid, since))
+		}},
 		// Leaving empties the room, so realtime drops it and the next run
 		// starts from WAITING again.
 		{"interviewer leaves", func() error { return interviewer.write(ctx, "room.leave", nil) }},
@@ -102,17 +148,20 @@ type envelope struct {
 type stackClient struct {
 	t    *testing.T
 	name string
-	ws   *websocket.Conn
 	pid  string
 	// msgs carries every message except voice.offer, which the read loop
 	// answers itself.
 	msgs chan envelope
 
+	wsMu sync.Mutex
+	ws   *websocket.Conn
+
 	mu    sync.Mutex
 	pc    *webrtc.PeerConnection
 	mic   *webrtc.TrackLocalStaticRTP
 	micOn bool
-	heard map[string]chan struct{}
+	// heard is when audio from each participant last arrived.
+	heard map[string]time.Time
 }
 
 // loginAndReserve logs in as email with password, makes sure it has a
@@ -157,42 +206,53 @@ func reserve(ctx context.Context, t *testing.T, coreURL, token string, roomID in
 // interviewID.
 func joinRoom(ctx context.Context, t *testing.T, coreURL, realtimeURL, interviewID, email, token string) *stackClient {
 	t.Helper()
+	c := &stackClient{t: t, name: email, heard: make(map[string]time.Time)}
+	t.Cleanup(c.close)
+	c.connect(ctx, coreURL, realtimeURL, interviewID, token)
+	return c
+}
+
+// connect opens a WebSocket with a new ticket and joins the room. It keeps the
+// peer connection, so calling it again reconnects as the frontend does.
+func (c *stackClient) connect(ctx context.Context, coreURL, realtimeURL, interviewID, token string) {
+	c.t.Helper()
 	var issued struct {
 		Ticket string `json:"ticket"`
 	}
-	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/ws-ticket", token, nil, &issued)
+	doJSON(ctx, c.t, http.MethodPost, coreURL+"/api/v1/auth/ws-ticket", token, nil, &issued)
 	//nolint:bodyclose // coder/websocket: "You never need to close resp.Body yourself."
 	ws, _, err := websocket.Dial(ctx, realtimeURL+"/ws?ticket="+url.QueryEscape(issued.Ticket), nil)
 	if err != nil {
-		t.Fatalf("%s: websocket.Dial() error = %v", email, err)
+		c.t.Fatalf("%s: websocket.Dial() error = %v", c.name, err)
 	}
-	c := &stackClient{t: t, name: email, ws: ws, msgs: make(chan envelope, 64), heard: make(map[string]chan struct{})}
-	t.Cleanup(c.close)
-	go c.readLoop(ctx)
+	c.wsMu.Lock()
+	c.ws = ws
+	c.wsMu.Unlock()
+	c.msgs = make(chan envelope, 64)
+	go c.readLoop(ctx, ws, c.msgs)
 
 	if err := c.write(ctx, "room.join", map[string]string{"interviewId": interviewID}); err != nil {
-		t.Fatalf("%s: send room.join: %v", email, err)
+		c.t.Fatalf("%s: send room.join: %v", c.name, err)
 	}
 	p, err := c.waitFor(ctx, "room.joined", nil)
 	if err != nil {
-		t.Fatalf("%s: %v", email, err)
+		c.t.Fatalf("%s: %v", c.name, err)
 	}
 	var joined struct {
 		ParticipantID string `json:"participantId"`
 	}
 	if err := json.Unmarshal(p, &joined); err != nil {
-		t.Fatalf("%s: unmarshal room.joined %s: %v", email, p, err)
+		c.t.Fatalf("%s: unmarshal room.joined %s: %v", c.name, p, err)
 	}
 	c.pid = joined.ParticipantID
-	return c
 }
 
 // readLoop hands every message but voice.offer to msgs and answers offers
 // itself. It returns, closing msgs, when the connection closes or ctx ends.
-func (c *stackClient) readLoop(ctx context.Context) {
-	defer close(c.msgs)
+func (c *stackClient) readLoop(ctx context.Context, ws *websocket.Conn, msgs chan<- envelope) {
+	defer close(msgs)
 	for {
-		_, data, err := c.ws.Read(ctx)
+		_, data, err := ws.Read(ctx)
 		if err != nil {
 			return
 		}
@@ -206,7 +266,7 @@ func (c *stackClient) readLoop(ctx context.Context) {
 			continue
 		}
 		select {
-		case c.msgs <- env:
+		case msgs <- env:
 		case <-ctx.Done():
 			return
 		}
@@ -261,6 +321,36 @@ func (c *stackClient) waitStage(ctx context.Context, stage string) error {
 	return err
 }
 
+// waitMoved waits for the avatar of participant pid to move.
+func (c *stackClient) waitMoved(ctx context.Context, pid string) error {
+	_, err := c.waitFor(ctx, "space.moved", func(p jsontext.Value) (bool, error) {
+		var m struct {
+			ParticipantID string `json:"participantId"`
+		}
+		if err := json.Unmarshal(p, &m); err != nil {
+			return false, fmt.Errorf("unmarshal space.moved %s: %w", p, err)
+		}
+		return m.ParticipantID == pid, nil
+	})
+	return err
+}
+
+// waitQuestion waits for an interview.state whose current question is text.
+func (c *stackClient) waitQuestion(ctx context.Context, text string) error {
+	_, err := c.waitFor(ctx, "interview.state", func(p jsontext.Value) (bool, error) {
+		var s struct {
+			CurrentQuestion struct {
+				Text string `json:"text"`
+			} `json:"currentQuestion"`
+		}
+		if err := json.Unmarshal(p, &s); err != nil {
+			return false, fmt.Errorf("unmarshal interview.state %s: %w", p, err)
+		}
+		return s.CurrentQuestion.Text == text, nil
+	})
+	return err
+}
+
 func (c *stackClient) write(ctx context.Context, typ string, payload any) error {
 	data, err := json.Marshal(struct {
 		Type    string `json:"type"`
@@ -269,7 +359,10 @@ func (c *stackClient) write(ctx context.Context, typ string, payload any) error 
 	if err != nil {
 		return err
 	}
-	return c.ws.Write(ctx, websocket.MessageText, data)
+	c.wsMu.Lock()
+	ws := c.ws
+	c.wsMu.Unlock()
+	return ws.Write(ctx, websocket.MessageText, data)
 }
 
 // joinVoice opens a peer connection that sends a silent Opus frame every 20ms
@@ -290,14 +383,13 @@ func (c *stackClient) joinVoice(ctx context.Context) error {
 		}
 	})
 	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-		if _, _, err := remote.ReadRTP(); err != nil {
-			return
-		}
-		close(c.heardCh(remote.StreamID()))
 		for {
 			if _, _, err := remote.ReadRTP(); err != nil {
 				return
 			}
+			c.mu.Lock()
+			c.heard[remote.StreamID()] = time.Now()
+			c.mu.Unlock()
 		}
 	})
 	c.mu.Lock()
@@ -361,28 +453,49 @@ func (c *stackClient) answer(ctx context.Context, payload jsontext.Value) {
 	}
 }
 
-// heardCh returns the channel closed when audio from streamID first arrives,
-// creating it for whichever of OnTrack and waitHearing comes first.
-func (c *stackClient) heardCh(streamID string) chan struct{} {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	ch, ok := c.heard[streamID]
-	if !ok {
-		ch = make(chan struct{})
-		c.heard[streamID] = ch
-	}
-	return ch
+// waitConnected waits for the peer connection to connect.
+func (c *stackClient) waitConnected(ctx context.Context) error {
+	return c.poll(ctx, "voice to connect", func() bool {
+		return c.pc.ConnectionState() == webrtc.PeerConnectionStateConnected
+	})
 }
 
-// waitHearing waits for audio from participant pid and logs whether the
-// connection runs over UDP or ICE-TCP.
-func (c *stackClient) waitHearing(ctx context.Context, pid string) error {
-	select {
-	case <-c.heardCh(pid):
-	case <-time.After(15 * time.Second):
-		return fmt.Errorf("did not hear %s within 15s", pid)
-	case <-ctx.Done():
-		return fmt.Errorf("waiting to hear %s: %w", pid, ctx.Err())
+// poll waits until done, which runs with c.mu held, reports true.
+func (c *stackClient) poll(ctx context.Context, what string, done func() bool) error {
+	timeout := time.After(15 * time.Second)
+	for {
+		c.mu.Lock()
+		ok := done()
+		c.mu.Unlock()
+		if ok {
+			return nil
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-timeout:
+			return fmt.Errorf("timed out waiting for %s", what)
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s: %w", what, ctx.Err())
+		}
+	}
+}
+
+// silentSince reports an error if audio from participant pid arrived after
+// since.
+func (c *stackClient) silentSince(pid string, since time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.heard[pid].After(since) {
+		return fmt.Errorf("%s heard %s, want silence", c.name, pid)
+	}
+	return nil
+}
+
+// waitHearing waits for audio from participant pid that arrives after since
+// and logs whether the connection runs over UDP or ICE-TCP.
+func (c *stackClient) waitHearing(ctx context.Context, pid string, since time.Time) error {
+	if err := c.poll(ctx, "audio from "+pid, func() bool { return c.heard[pid].After(since) }); err != nil {
+		return err
 	}
 	c.mu.Lock()
 	pair, err := c.pc.GetSenders()[0].Transport().ICETransport().GetSelectedCandidatePair()
@@ -404,6 +517,10 @@ func (c *stackClient) close() {
 		_ = c.pc.Close()
 	}
 	c.mu.Unlock()
-	// Best-effort close during test cleanup.
-	_ = c.ws.CloseNow()
+	c.wsMu.Lock()
+	defer c.wsMu.Unlock()
+	if c.ws != nil {
+		// Best-effort close during test cleanup.
+		_ = c.ws.CloseNow()
+	}
 }

@@ -17,8 +17,10 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"uuid"
 
 	"github.com/coder/websocket"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/grpc"
@@ -66,7 +68,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 					sent = append(sent, msg)
 					mu.Unlock()
 				}
-				ir := interviewRoomFactory(demoIDs, &fakeOutcomeReporter{}, &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
+				ir := interviewRoomFactory(demoIDs, &fakeInterviewReporter{}, &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
 						{MemberID: "m2", Role: room.RoleInterviewee},
@@ -79,9 +81,9 @@ func TestInterviewRoomFactory(t *testing.T) {
 				})
 				defer ir.Close()
 				ctx := context.WithoutCancel(t.Context())
-				ir.Join(ctx, "p1", string(room.RoleInterviewer))
-				ir.Join(ctx, "p2", string(room.RoleInterviewee))
-				ir.Join(ctx, "p3", string(room.RoleInterviewee))
+				ir.Join(ctx, "p1", "m1", string(room.RoleInterviewer))
+				ir.Join(ctx, "p2", "m2", string(room.RoleInterviewee))
+				ir.Join(ctx, "p3", "m3", string(room.RoleInterviewee))
 				ir.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
 				synctest.Wait()
 
@@ -317,6 +319,7 @@ type fakeInterviewServer struct {
 	err       error
 	attendErr error
 	cancelErr error
+	askErr    error
 
 	mu             sync.Mutex
 	gotName        string
@@ -325,6 +328,17 @@ type fakeInterviewServer struct {
 	gotDropoutReqs []*interviewpb.ReportDropoutRequest
 	gotFinishReqs  []*interviewpb.FinishInterviewRequest
 	gotCancelReqs  []*interviewpb.CancelInterviewRequest
+	gotAskReqs     []*interviewpb.CreateInterviewQuestionRequest
+}
+
+func (s *fakeInterviewServer) CreateInterviewQuestion(_ context.Context, req *interviewpb.CreateInterviewQuestionRequest) (*interviewpb.InterviewQuestion, error) {
+	s.mu.Lock()
+	s.gotAskReqs = append(s.gotAskReqs, req)
+	s.mu.Unlock()
+	if s.askErr != nil {
+		return nil, s.askErr
+	}
+	return &interviewpb.InterviewQuestion{QuestionId: "101"}, nil
 }
 
 func (s *fakeInterviewServer) GetInterview(ctx context.Context, req *interviewpb.GetInterviewRequest) (*interviewpb.Interview, error) {
@@ -630,21 +644,29 @@ type outcomeCall struct {
 	At          time.Time
 }
 
-// fakeOutcomeReporter records outcome reports and fails every one.
-type fakeOutcomeReporter struct {
+// fakeInterviewReporter records what rooms report and fails every report.
+type fakeInterviewReporter struct {
 	mu       sync.Mutex
 	finished []outcomeCall
 	canceled []outcomeCall
+	asked    []string
 }
 
-func (f *fakeOutcomeReporter) FinishInterview(_ context.Context, interviewID string, finishTime time.Time) error {
+func (f *fakeInterviewReporter) CreateInterviewQuestion(_ context.Context, interviewID string, _ interview.Question) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, interviewID)
+	return "", errors.New("core unavailable")
+}
+
+func (f *fakeInterviewReporter) FinishInterview(_ context.Context, interviewID string, finishTime time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.finished = append(f.finished, outcomeCall{InterviewID: interviewID, At: finishTime})
 	return errors.New("core unavailable")
 }
 
-func (f *fakeOutcomeReporter) CancelInterview(_ context.Context, interviewID, reason string, cancelTime time.Time) error {
+func (f *fakeInterviewReporter) CancelInterview(_ context.Context, interviewID, reason string, cancelTime time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.canceled = append(f.canceled, outcomeCall{InterviewID: interviewID, Reason: reason, At: cancelTime})
@@ -657,7 +679,7 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 			tr   asyncTracker
 			logs strings.Builder
 		)
-		rep := &fakeOutcomeReporter{}
+		rep := &fakeInterviewReporter{}
 		factory := interviewRoomFactory([]string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
 		open := time.Now()
 		resCancel := room.Reservation{
@@ -675,8 +697,8 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 		defer irDemo.Close()
 
 		ctx := context.WithoutCancel(t.Context())
-		irReal.Join(ctx, "p1", string(room.RoleInterviewer))
-		irDemo.Join(ctx, "p1", string(room.RoleInterviewer))
+		irReal.Join(ctx, "p1", "m1", string(room.RoleInterviewer))
+		irDemo.Join(ctx, "p1", "m1", string(room.RoleInterviewer))
 		time.Sleep(10 * time.Minute)
 		synctest.Wait()
 
@@ -702,10 +724,10 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 		defer irRealFinish.Close()
 		defer irDemoFinish.Close()
 
-		irRealFinish.Join(ctx, "p1", string(room.RoleInterviewer))
-		irRealFinish.Join(ctx, "p2", string(room.RoleInterviewee))
-		irDemoFinish.Join(ctx, "p1", string(room.RoleInterviewer))
-		irDemoFinish.Join(ctx, "p2", string(room.RoleInterviewee))
+		irRealFinish.Join(ctx, "p1", "m1", string(room.RoleInterviewer))
+		irRealFinish.Join(ctx, "p2", "m2", string(room.RoleInterviewee))
+		irDemoFinish.Join(ctx, "p1", "m1", string(room.RoleInterviewer))
+		irDemoFinish.Join(ctx, "p2", "m2", string(room.RoleInterviewee))
 		irDemoFinish.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`))
 		time.Sleep(5 * time.Minute)
 		synctest.Wait()
@@ -724,6 +746,91 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 		tr.goRun(func() { runs++ })
 		if runs != 0 {
 			t.Errorf("asyncTracker runs after closeAndWait = %d, want 0", runs)
+		}
+	})
+}
+
+func TestCoreClientCreateInterviewQuestion(t *testing.T) {
+	srv := &fakeInterviewServer{}
+	client := newTestStore(t.Context(), t, srv)
+	q := interview.Question{InterviewerMemberID: "m1", TargetMemberID: "m2", Text: "q", AskTime: testStart}
+
+	got, err := client.CreateInterviewQuestion(t.Context(), "31", q)
+	if err != nil || got != "101" {
+		t.Errorf("CreateInterviewQuestion() = (%q, %v), want (%q, nil)", got, err, "101")
+	}
+
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	want := []*interviewpb.CreateInterviewQuestionRequest{{
+		Parent: "interviews/31",
+		InterviewQuestion: &interviewpb.InterviewQuestion{
+			InterviewerMemberId: "m1",
+			TargetMemberId:      "m2",
+			Text:                "q",
+			AskTime:             timestamppb.New(testStart),
+		},
+	}}
+	ignoreID := protocmp.IgnoreFields(&interviewpb.CreateInterviewQuestionRequest{}, "request_id")
+	if diff := cmp.Diff(want, srv.gotAskReqs, protocmp.Transform(), ignoreID); diff != "" {
+		t.Fatalf("CreateInterviewQuestion requests mismatch (-want +got):\n%s", diff)
+	}
+	id := srv.gotAskReqs[0].GetRequestId()
+	if _, err := uuid.Parse(id); err != nil {
+		t.Errorf("CreateInterviewQuestion() sent request_id %q, want a UUID: %v", id, err)
+	}
+}
+
+func TestCoreClientCreateInterviewQuestionErrors(t *testing.T) {
+	for _, tt := range []struct {
+		code        codes.Code
+		wantInvalid bool
+	}{
+		{codes.InvalidArgument, true},
+		{codes.Unavailable, false},
+	} {
+		client := newTestStore(t.Context(), t, &fakeInterviewServer{askErr: status.Error(tt.code, "failed")})
+		_, err := client.CreateInterviewQuestion(t.Context(), "31", interview.Question{AskTime: testStart})
+		if err == nil || errors.Is(err, interview.ErrInvalidQuestion) != tt.wantInvalid {
+			t.Errorf("CreateInterviewQuestion() with %v error = %v, want ErrInvalidQuestion %t", tt.code, err, tt.wantInvalid)
+		}
+	}
+}
+
+func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			tr   asyncTracker
+			logs strings.Builder
+		)
+		rep := &fakeInterviewReporter{}
+		factory := interviewRoomFactory([]string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
+		res := room.Reservation{
+			Members: []room.Member{
+				{MemberID: "m1", Role: room.RoleInterviewer},
+				{MemberID: "m2", Role: room.RoleInterviewee},
+			},
+			Schedule: room.Schedule{StartTime: time.Now(), Duration: 5 * time.Minute},
+		}
+		ctx := context.WithoutCancel(t.Context())
+		noop := func(context.Context, string, []byte) {}
+		// A regular room saves its question and a demo room does not.
+		for _, id := range []string{"31", "7"} {
+			ir := factory(noop, nil, id, res)
+			defer ir.Close()
+			ir.Join(ctx, "p1", "m1", string(room.RoleInterviewer))
+			ir.Join(ctx, "p2", "m2", string(room.RoleInterviewee))
+			ir.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`))
+			ir.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
+			ir.Receive(ctx, "p1", []byte(`{"type":"interview.askQuestion","payload":{"targetParticipantId":"p2","text":"q"}}`))
+			synctest.Wait()
+		}
+
+		if diff := cmp.Diff([]string{"31"}, rep.asked); diff != "" {
+			t.Errorf("CreateInterviewQuestion calls diff (-want +got):\n%s", diff)
+		}
+		if got := strings.Count(logs.String(), "save question failed"); got != 1 {
+			t.Errorf("interviewRoomFactory rooms logged %d failed saves, want 1; logs:\n%s", got, logs.String())
 		}
 	})
 }

@@ -147,11 +147,6 @@ func TestParseContractsAndErrors(t *testing.T) {
 			input: `{"type":"room.leave"}`,
 			cause: causeNotJoined,
 		},
-		{
-			name:  "set_ready_before_join",
-			input: `{"type":"room.setReady","payload":{"ready":true}}`,
-			cause: causeNotJoined,
-		},
 	}
 
 	for _, tc := range tests {
@@ -672,148 +667,6 @@ func TestRoomQueuedJoinAfterLeaveKeepsRoomAndLoadFailureClosesQueuedJoin(t *test
 	})
 }
 
-func TestRoomSetReady(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctx := t.Context()
-		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
-
-		c1, c2 := &fakeConn{}, &fakeConn{}
-		s1, s2 := h.newSession("m1", c1), h.newSession("m2", c2)
-		s1.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
-		synctest.Wait()
-		s2.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
-		synctest.Wait()
-
-		// Malformed room.setReady payloads return INVALID_MESSAGE.
-		c1BeforeErr := len(c1.messages())
-		s1.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{}}`))
-		s1.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{"ready":"yes"}}`))
-		wantErrs := []string{
-			wantError(causeMissingField, "/payload/ready"),
-			wantError(causeWrongFieldType, "/payload/ready"),
-		}
-		if diff := cmp.Diff(wantErrs, c1.messages()[c1BeforeErr:]); diff != "" {
-			t.Errorf("handleMessage(malformed room.setReady) errors diff (-want +got):\n%s", diff)
-		}
-
-		// Set ready true -> broadcasts to all; duplicate true is ignored; false -> broadcasts.
-		c1Before := len(c1.messages())
-		c2Before := len(c2.messages())
-		s1.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{"ready":true}}`))
-		synctest.Wait()
-		s1.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{"ready":true}}`))
-		synctest.Wait()
-		s1.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{"ready":false}}`))
-		synctest.Wait()
-
-		wantToggle := []string{
-			wireMessage(typeParticipants, participantsPayload{
-				Participants: []participantPayload{
-					{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected, Ready: true},
-					{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected, Ready: false},
-				},
-			}),
-			wireMessage(typeParticipants, participantsPayload{
-				Participants: []participantPayload{
-					{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected, Ready: false},
-					{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected, Ready: false},
-				},
-			}),
-		}
-		if diff := cmp.Diff(wantToggle, c1.messages()[c1Before:]); diff != "" {
-			t.Errorf("handleMessage(room.setReady): broadcasts to c1 diff (-want +got):\n%s", diff)
-		}
-		if diff := cmp.Diff(wantToggle, c2.messages()[c2Before:]); diff != "" {
-			t.Errorf("handleMessage(room.setReady): broadcasts to c2 diff (-want +got):\n%s", diff)
-		}
-
-		// Set ready true, then verify grace reconnect and 4009 replacement keep ready=true.
-		s1.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{"ready":true}}`))
-		synctest.Wait()
-
-		s1.disconnect(ctx)
-		synctest.Wait()
-
-		c1Reconn := &fakeConn{}
-		s1Reconn := h.newSession("m1", c1Reconn)
-		s1Reconn.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
-		synctest.Wait()
-
-		wantReadyTrue := wireMessage(typeParticipants, participantsPayload{
-			Participants: []participantPayload{
-				{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy", State: StateConnected, Ready: true},
-				{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected, Ready: false},
-			},
-		})
-		if diff := cmp.Diff(wantReadyTrue, c1Reconn.messages()[len(c1Reconn.messages())-1]); diff != "" {
-			t.Errorf("handleMessage(room.join) after reconnecting within grace: participants diff (-want +got):\n%s", diff)
-		}
-
-		c1Repl := &fakeConn{}
-		s1Repl := h.newSession("m1", c1Repl)
-		s1Repl.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
-		synctest.Wait()
-		if diff := cmp.Diff(wantReadyTrue, c1Repl.messages()[len(c1Repl.messages())-1]); diff != "" {
-			t.Errorf("handleMessage(room.join) replacing the connection: participants diff (-want +got):\n%s", diff)
-		}
-
-		// Late room.setReady from replaced connection is ignored.
-		c2Count := len(c2.messages())
-		s1Reconn.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{"ready":false}}`))
-		synctest.Wait()
-		if len(c2.messages()) != c2Count {
-			t.Errorf("replaced conn room.setReady triggered %d broadcasts, want 0", len(c2.messages())-c2Count)
-		}
-
-		// Explicit leave removes participant; late room.setReady after leave is ignored,
-		// and rejoining resets ready to false.
-		s1Repl.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
-		synctest.Wait()
-		c2Count = len(c2.messages())
-		s1Repl.handleMessage(ctx, []byte(`{"type":"room.setReady","payload":{"ready":true}}`))
-		synctest.Wait()
-		if len(c2.messages()) != c2Count {
-			t.Errorf("left conn room.setReady triggered %d broadcasts, want 0", len(c2.messages())-c2Count)
-		}
-
-		c1Again := &fakeConn{}
-		s1Again := h.newSession("m1", c1Again)
-		s1Again.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
-		synctest.Wait()
-
-		var env struct {
-			Payload participantsPayload `json:"payload"`
-		}
-		lastMsg := c1Again.messages()[len(c1Again.messages())-1]
-		if err := json.Unmarshal([]byte(lastMsg), &env); err != nil {
-			t.Fatalf("json.Unmarshal(room.participants after rejoin) failed: %v", err)
-		}
-		var gotP1 participantPayload
-		var found bool
-		for _, p := range env.Payload.Participants {
-			if p.ParticipantID == "p1" {
-				gotP1 = p
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("p1 missing after rejoin: %+v", env.Payload.Participants)
-		}
-		wantP1 := participantPayload{
-			ParticipantID: "p1",
-			Nickname:      "Alice",
-			Role:          RoleInterviewer,
-			Avatar:        "boy",
-			State:         StateConnected,
-			Ready:         false,
-		}
-		if diff := cmp.Diff(wantP1, gotP1); diff != "" {
-			t.Errorf("p1 after leave+rejoin diff (-want +got):\n%s", diff)
-		}
-	})
-}
-
 type fakeSpaceRoom struct {
 	mu     sync.Mutex
 	events []string
@@ -947,8 +800,8 @@ func (f *fakeInterviewRoom) record(e string) {
 	f.mu.Unlock()
 }
 
-func (f *fakeInterviewRoom) Join(_ context.Context, pid, role string) {
-	f.record("join:" + pid + ":" + role)
+func (f *fakeInterviewRoom) Join(_ context.Context, pid, memberID, role string) {
+	f.record("join:" + pid + ":" + memberID + ":" + role)
 }
 
 func (f *fakeInterviewRoom) Receive(_ context.Context, pid string, data []byte) {
@@ -1049,11 +902,11 @@ func TestInterviewRoutingAndLifecycle(t *testing.T) {
 		synctest.Wait()
 
 		wantEvents := []string{
-			"join:p1:INTERVIEWER",
-			"join:p2:INTERVIEWEE",
-			"join:p3:INTERVIEWEE",
+			"join:p1:m1:INTERVIEWER",
+			"join:p2:m2:INTERVIEWEE",
+			"join:p3:m3:INTERVIEWEE",
 			"recv:p1:" + sitMsg,
-			"join:p1:INTERVIEWER",
+			"join:p1:m1:INTERVIEWER",
 			"leave:p1",
 			"leave:p2",
 			"close",
@@ -1101,7 +954,7 @@ func TestInterviewClosedOnlyWhenRoomRemoved(t *testing.T) {
 			if ok {
 				t.Error("room i1 still registered after its last participant left")
 			}
-			want := []string{"join:p1:INTERVIEWER", "leave:p1", "close"}
+			want := []string{"join:p1:m1:INTERVIEWER", "leave:p1", "close"}
 			if diff := cmp.Diff(want, ir.snapshot()); diff != "" {
 				t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
 			}
@@ -1444,7 +1297,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 
 			// The first Join starts the interview timers, which end the interview
 			// and let the room go.
-			if diff := cmp.Diff([]string{"join:p1:INTERVIEWER", "leave:p1"}, ir.snapshot()); diff != "" {
+			if diff := cmp.Diff([]string{"join:p1:m1:INTERVIEWER", "leave:p1"}, ir.snapshot()); diff != "" {
 				t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
 			}
 			h.shutdown(ctx)
@@ -1641,7 +1494,7 @@ func TestRoomWaitingGraceAndSeatingDropout(t *testing.T) {
 		// m1 left the interview in WAITING and dropped out later; m2 only dropped out.
 		wantInterview := []string{
 			"dropout:p1", "dropout:p2",
-			"join:p1:INTERVIEWER", "join:p2:INTERVIEWER", "join:p3:INTERVIEWEE",
+			"join:p1:m1:INTERVIEWER", "join:p2:m2:INTERVIEWER", "join:p3:m3:INTERVIEWEE",
 			"leave:p1",
 		}
 		if diff := cmp.Diff(wantInterview, slices.Sorted(slices.Values(ir.snapshot()))); diff != "" {

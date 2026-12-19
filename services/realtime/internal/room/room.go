@@ -131,9 +131,9 @@ type SpaceRoomFactory func(send func(ctx context.Context, participantID string, 
 
 // InterviewRoom runs the interview stage of one interview room.
 type InterviewRoom interface {
-	// Join registers participantID with role and sends the current stage
+	// Join registers participantID, the member memberID, with role and sends the current stage
 	// snapshot without blocking.
-	Join(ctx context.Context, participantID, role string)
+	Join(ctx context.Context, participantID, memberID, role string)
 	// Receive handles a serialized interview.* message from participantID without blocking.
 	Receive(ctx context.Context, participantID string, data []byte)
 	// Leave removes participantID from the interview stage without blocking.
@@ -184,7 +184,6 @@ const (
 const (
 	typeJoin         = "room.join"
 	typeLeave        = "room.leave"
-	typeSetReady     = "room.setReady"
 	typeJoined       = "room.joined"
 	typeParticipants = "room.participants"
 	typeError        = "room.error"
@@ -245,7 +244,6 @@ type participantPayload struct {
 	Role          Role   `json:"role"`
 	Avatar        string `json:"avatar"`
 	State         State  `json:"state"`
-	Ready         bool   `json:"ready"`
 }
 
 type participantsPayload struct {
@@ -297,20 +295,6 @@ func parseJoin(payload jsontext.Value) (string, *parseError) {
 		return "", &parseError{cause: causeMissingField, field: "/payload/interviewId"}
 	}
 	return p.InterviewID, nil
-}
-
-func parseSetReady(payload jsontext.Value) (bool, *parseError) {
-	// A bool cannot tell a missing field from false.
-	var p struct {
-		Ready *bool `json:"ready"`
-	}
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return false, unmarshalError(err, "/payload")
-	}
-	if p.Ready == nil {
-		return false, &parseError{cause: causeMissingField, field: "/payload/ready"}
-	}
-	return *p.Ready, nil
 }
 
 func unmarshalError(err error, pointer string) *parseError {
@@ -370,8 +354,6 @@ func (s *session) handleMessage(ctx context.Context, data []byte) {
 		s.handleJoin(ctx, payload)
 	case typeLeave:
 		s.handleLeave(ctx)
-	case typeSetReady:
-		s.handleSetReady(payload)
 	default:
 		if strings.HasPrefix(typ, "voice.") && s.hub.newVoiceRoom != nil {
 			s.handleVoice(ctx, data)
@@ -465,24 +447,6 @@ func (s *session) handleLeave(ctx context.Context) {
 
 	leaveCtx := context.WithoutCancel(ctx)
 	r.post(func() { r.handleLeave(leaveCtx, s.memberID, s.conn) })
-}
-
-func (s *session) handleSetReady(payload jsontext.Value) {
-	s.mu.Lock()
-	if s.state != sessionJoined {
-		s.mu.Unlock()
-		s.sendError(&parseError{cause: causeNotJoined})
-		return
-	}
-	r := s.room
-	s.mu.Unlock()
-
-	ready, parseErr := parseSetReady(payload)
-	if parseErr != nil {
-		s.sendError(parseErr)
-		return
-	}
-	r.post(func() { r.handleSetReady(s.memberID, s.conn, ready) })
 }
 
 func (s *session) markJoined(r *room) {
@@ -704,7 +668,6 @@ type participant struct {
 	seq           int
 	member        Member
 	state         State
-	ready         bool
 	conn          conn
 	disconnectGen int
 	graceTimer    *time.Timer
@@ -1063,7 +1026,7 @@ func (r *room) handleAttendanceRecorded(ctx context.Context, memberID string, er
 		// interview still has to count the member and start its timers, or it
 		// never ends and keepAlive holds the room forever.
 		pid := r.assignPID(memberID)
-		r.interview.Join(ctx, pid, string(member.Role))
+		r.interview.Join(ctx, pid, memberID, string(member.Role))
 		r.interview.Leave(ctx, pid)
 		return
 	}
@@ -1125,7 +1088,7 @@ func (r *room) completeJoin(ctx context.Context, s *session, member Member) {
 		r.space.Join(ctx, pid)
 	}
 	if r.interview != nil {
-		r.interview.Join(ctx, pid, string(member.Role))
+		r.interview.Join(ctx, pid, s.memberID, string(member.Role))
 	}
 }
 
@@ -1230,15 +1193,6 @@ func (r *room) handleLeave(ctx context.Context, memberID string, c conn) {
 	r.broadcastParticipants()
 }
 
-func (r *room) handleSetReady(memberID string, c conn, ready bool) {
-	p, ok := r.participants[memberID]
-	if !ok || p.conn != c || p.ready == ready {
-		return
-	}
-	p.ready = ready
-	r.broadcastParticipants()
-}
-
 func (r *room) broadcastParticipants() {
 	list := make([]*participant, 0, len(r.participants))
 	for _, p := range r.participants {
@@ -1257,7 +1211,6 @@ func (r *room) broadcastParticipants() {
 			Role:          p.member.Role,
 			Avatar:        p.member.Avatar,
 			State:         p.state,
-			Ready:         p.ready,
 		})
 	}
 	data := marshalServerMessage(typeParticipants, payload)

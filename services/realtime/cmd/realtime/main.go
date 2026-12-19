@@ -20,6 +20,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"uuid"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
@@ -258,9 +259,13 @@ func (t *asyncTracker) closeAndWait() {
 	t.wg.Wait()
 }
 
-// outcomeReporter reports how an interview ended. Rooms report concurrently, so
-// implementations must be safe for simultaneous use by multiple goroutines.
-type outcomeReporter interface {
+// interviewReporter reports what happens in an interview. Rooms report
+// concurrently, so implementations must be safe for simultaneous use by
+// multiple goroutines.
+type interviewReporter interface {
+	// CreateInterviewQuestion saves q and returns its ID. It returns an error
+	// wrapping [interview.ErrInvalidQuestion] if the text is invalid.
+	CreateInterviewQuestion(ctx context.Context, interviewID string, q interview.Question) (string, error)
 	FinishInterview(ctx context.Context, interviewID string, finishTime time.Time) error
 	CancelInterview(ctx context.Context, interviewID, reason string, cancelTime time.Time) error
 }
@@ -268,9 +273,10 @@ type outcomeReporter interface {
 // interviewRoomFactory returns a factory that starts each room's interview
 // with its reserved timetable and counts the reserved interviewees. When an
 // interview finishes or is canceled, the room reports it to reporter on a
-// goroutine tracked by tracker. Rooms listed in demoInterviewIDs ignore their
+// goroutine tracked by tracker. Questions are saved through reporter before the
+// room shares them. Rooms listed in demoInterviewIDs ignore their
 // start time, wait for an interviewer to start them, and report nothing.
-func interviewRoomFactory(demoInterviewIDs []string, reporter outcomeReporter, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
+func interviewRoomFactory(demoInterviewIDs []string, reporter interviewReporter, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
 	report := func(ctx context.Context, interviewID, outcome string, call func(ctx context.Context) error) {
 		tracker.goRun(func() {
 			callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), coreCallTimeout)
@@ -295,6 +301,15 @@ func interviewRoomFactory(demoInterviewIDs []string, reporter outcomeReporter, t
 			OnStageChange:        onStageChange,
 		}
 		if !demo {
+			opts.SaveQuestion = func(ctx context.Context, q interview.Question) (string, error) {
+				callCtx, cancel := context.WithTimeout(ctx, coreCallTimeout)
+				defer cancel()
+				id, err := reporter.CreateInterviewQuestion(callCtx, interviewID, q)
+				if err != nil {
+					logger.WarnContext(ctx, "save question failed", "interviewId", interviewID, "err", err)
+				}
+				return id, err
+			}
 			opts.OnFinish = func(ctx context.Context, finishTime time.Time) {
 				report(ctx, interviewID, "FINISHED", func(ctx context.Context) error {
 					return reporter.FinishInterview(ctx, interviewID, finishTime)
@@ -420,6 +435,28 @@ func (c coreClient) CancelInterview(ctx context.Context, interviewID, reason str
 		CancelTime: timestamppb.New(cancelTime),
 	})
 	return err
+}
+
+// CreateInterviewQuestion saves q and returns the ID core assigns. It maps
+// INVALID_ARGUMENT to [interview.ErrInvalidQuestion].
+func (c coreClient) CreateInterviewQuestion(ctx context.Context, interviewID string, q interview.Question) (string, error) {
+	resp, err := c.core.CreateInterviewQuestion(ctx, &interviewpb.CreateInterviewQuestionRequest{
+		Parent: "interviews/" + interviewID,
+		InterviewQuestion: &interviewpb.InterviewQuestion{
+			InterviewerMemberId: q.InterviewerMemberID,
+			TargetMemberId:      q.TargetMemberID,
+			Text:                q.Text,
+			AskTime:             timestamppb.New(q.AskTime),
+		},
+		RequestId: uuid.New().String(),
+	})
+	if status.Code(err) == codes.InvalidArgument {
+		return "", fmt.Errorf("%w: %w", interview.ErrInvalidQuestion, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	return resp.GetQuestionId(), nil
 }
 
 // reservationFromProto converts a GetInterview response and rejects one that

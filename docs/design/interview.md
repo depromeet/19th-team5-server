@@ -17,7 +17,7 @@
 
 **비목표**
 
-- 질문 이력 저장. `core` 연동에서 정한다.
+- 질문 이력의 저장 방식과 조회. core가 담당한다.
 - 질문지(면접관이 준비한 질문 목록) 조회와 출제한 질문이 질문지에 있는지 검증. 실시간 서버는 질문지를 모르고, 면접관이 보낸 질문 문구를 그대로 공유한다([ADR-0029](../adr/0029-interview-share-question-in-state.md)).
 - 진행 상태와 타이머의 영속 저장(DB 큐, 조정 루프, 외부 상태 저장소) 및 서버 간 공유. 서버가 재시작하거나 방이 비어 지워지면 상태가 사라진다.
 - 3D 좌석 배정과 착석 위치 검증. 클라이언트가 로컬에서 처리한다.
@@ -27,7 +27,7 @@
 ## 서버별 역할
 
 - core (Kotlin): 면접 시간표(대기실 오픈 시각, 시작 시각, 전체 길이)와 참가자 역할의 원본 데이터를 제공한다. 취소된 방이면 `GetInterview`를 `FAILED_PRECONDITION`으로 거절한다. 대기실 오픈 전·노쇼 판정 이후 미출석자·면접 종료 뒤 입장은 realtime이 `waiting_room_open_time`, `start_time`, `duration`으로 막는다. 착석 시간(60초)과 노쇼 판정 시간(대기실 오픈+10분)은 진행 규칙이라 실시간 서버가 정한다.
-- realtime (Go): 면접 진행 상태 머신과 서버 타이머(단계·노쇼 판정) 관리, 지금 질문 보관, `interview.*` 메시지 파싱·권한·단계 검증, `interview.state` 단건 전송과 브로드캐스트, 방 취소(`CancelInterview`)와 종료(`FinishInterview`) 통지.
+- realtime (Go): 면접 진행 상태 머신과 서버 타이머(단계·노쇼 판정) 관리, 지금 질문 보관, 출제한 질문의 저장 요청(`CreateInterviewQuestion`), `interview.*` 메시지 파싱·권한·단계 검증, `interview.state` 단건 전송과 브로드캐스트, 방 취소(`CancelInterview`)와 종료(`FinishInterview`) 통지.
 
 ## 흐름
 
@@ -108,13 +108,19 @@ sequenceDiagram
     participant I as 면접관 브라우저
     participant R as 실시간 서버
     participant A as 방 전체 브라우저
+    participant S as core
     I->>R: interview.askQuestion (targetParticipantId, text)
-    Note over R: 타입 → 권한 → payload → 단계 → 대상 검증
-    R-->>A: interview.state (currentQuestion: {...})
+    Note over R: 타입 → 권한 → payload → 단계 → 대상 → 저장 중 검증
+    R->>S: CreateInterviewQuestion
+    S-->>R: question_id
+    R-->>A: interview.state (currentQuestion: {questionId, ...})
 ```
 
 1. 면접관(`INTERVIEWER`)은 `INTERVIEWING` 단계에서 `interview.askQuestion`으로 방에 있는 면접자(`INTERVIEWEE`) 한 명에게 질문을 낸다. 면접관 화면이 질문지에서 고른 문구든 면접관이 쓴 문구든 `text`에 담고, 실시간 서버는 둘을 구분하지 않는다.
-2. 실시간 서버는 출제한 면접관과 출제 시각을 붙여 지금 질문(`currentQuestion`)으로 두고, 방 전체에 `interview.state`를 브로드캐스트한다. 새로 입장하거나 재접속한 참가자는 입장 스냅샷으로 지금 질문을 받는다.
+2. 실시간 서버는 core의 `CreateInterviewQuestion`으로 질문을 저장한 뒤([ADR-0054](../adr/0054-interview-save-question-before-share.md)), 발급받은 `questionId`, 출제한 면접관, 출제 시각을 붙여 지금 질문(`currentQuestion`)으로 두고 방 전체에 `interview.state`를 브로드캐스트한다. 시연방은 저장하지 않고 `questionId` 없이 바로 공유한다. 새로 입장하거나 재접속한 참가자는 입장 스냅샷으로 지금 질문을 받는다.
+   - 저장하는 동안(최대 5초) 방에 온 다음 질문은 `question-pending`으로 거절한다.
+   - 저장에 실패하면 출제한 면접관에게만 `interview.error`를 보내고 지금 질문을 바꾸지 않는다. 저장하는 사이 `INTERVIEWING`이 끝났으면 `invalid-stage`를 보낸다.
+   - `request_id`는 호출마다 새로 만든다. 응답이 늦거나 단계가 끝난 경우 화면에 보이지 않은 질문이 core에 남을 수 있고, 다시 보내면 중복 저장된다.
 3. 지금 질문은 방에 하나다. 새 질문이 이전 질문을 대신한다. 같은 면접자에게 같은 문구를 다시 내도 `askTime`이 달라 새 질문으로 구분된다.
 4. 단계가 바뀌면(타이머 만료, `interview.advanceStage`) 지금 질문을 지운다. `FINISHED`에는 지금 질문이 남지 않는다.
 5. 대상은 지금 방 멤버인 면접자여야 한다. 유예(`RECONNECTING`) 중인 면접자도 방 멤버라 대상이 될 수 있다. 대상이 나중에 퇴장해도 지금 질문은 그대로 둔다.
@@ -134,7 +140,7 @@ sequenceDiagram
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림(면접방이 음성 구독 그룹 전환과 `FINISHED`·`CANCELED` 음성 종료에 쓴다) |
 
 ## API
@@ -161,14 +167,14 @@ sequenceDiagram
 | `stageEndTime` | string (선택) | 현재 단계가 자동으로 끝나는 시각. `serverTime`과 같은 형식. `FINISHED`, `CANCELED` 단계와 시연방의 `WAITING` 단계에서는 생략한다 |
 | `seatedParticipantIds` | array | 착석한 참가자의 `participantId` 목록. 오름차순 정렬. 착석한 참가자가 없으면 빈 배열(`[]`). `SEATING`까지는 지금 상태이고, `INTERVIEWING`부터는 착석 판정이 끝난 시점의 기록이다. `INTERVIEWING`부터 클라이언트는 이 목록과 관계없이 방의 모든 참가자를 자리에 앉힌다 |
 | `targetParticipantId` | string | `interview.askQuestion`: 질문을 받을 면접자의 `participantId`. 필수이며 빈 문자열을 허용하지 않는다 |
-| `text` | string | `interview.askQuestion`: 질문 문구. 필수이며 빈 문자열을 허용하지 않는다. 길이는 WebSocket 메시지 크기 제한만 받는다. 메시지 전체가 32768바이트를 넘으면 `interview.error` 없이 연결이 `1009`로 닫히고 질문은 적용되지 않으므로, 면접관 화면이 이보다 짧게 보낸다 |
-| `currentQuestion` | object (선택) | 지금 질문. `targetParticipantId`(질문을 받는 면접자), `interviewerParticipantId`(출제한 면접관), `text`, `askTime`(출제 시각, `serverTime`과 같은 형식)을 담는다. 지금 질문이 없으면 생략한다. 대상이나 출제한 면접관이 나가도 지금 질문은 남으므로, 두 ID가 `room.participants`에 없을 수 있다. 이때 클라이언트는 이름 없이 표시한다 |
+| `text` | string | `interview.askQuestion`: 질문 문구. 필수이며 빈 문자열과 공백만 있는 문자열을 허용하지 않는다. 1~200자(`QST-01`과 같은 기준, 글자 수는 `COM-02`) 검증은 core가 저장할 때 하고, 시연방과 `realtime-dev`는 검증하지 않는다. 메시지 전체가 32768바이트를 넘으면 `interview.error` 없이 연결이 `1009`로 닫히고 질문은 적용되지 않으므로, 면접관 화면이 이보다 짧게 보낸다 |
+| `currentQuestion` | object (선택) | 지금 질문. `questionId`(core가 발급한 질문 ID. 시연방과 `realtime-dev`에서는 생략), `targetParticipantId`(질문을 받는 면접자), `interviewerParticipantId`(출제한 면접관), `text`, `askTime`(출제 시각, `serverTime`과 같은 형식)을 담는다. 지금 질문이 없으면 생략한다. 대상이나 출제한 면접관이 나가도 지금 질문은 남으므로, 두 ID가 `room.participants`에 없을 수 있다. 이때 클라이언트는 이름 없이 표시한다 |
 | `autoSeated` | boolean | 60초 타이머 만료로 `INTERVIEWING`에 들어갔으면 `true`이고, 이후 `FINISHED`의 스냅샷에서도 `true`를 유지한다. `WAITING`, `SEATING`, `CANCELED`와 전원 착석으로 `INTERVIEWING`에 들어간 경우는 `false` |
 | `cancelReason` | string (선택) | 방이 취소된 이유. `CANCELED` 단계에서만 포함하며, `INSUFFICIENT_PARTICIPANTS`(노쇼 인원 미달) 또는 `ROLE_EMPTY`(진행 중 한쪽 역할 0명) 값을 가진다 |
 
 ### 에러 (`interview.error`)
 
-클라이언트 메시지는 **메시지 타입 확인(`INVALID_MESSAGE`, `unknown-type`) → 권한 검사(`PERMISSION_DENIED`) → payload 검사(`INVALID_MESSAGE`) → `expectedStage` 비교 → 현재 단계에서 허용되는 동작인지 검사 → 대상 검사(셋 다 `FAILED_PRECONDITION`)** 순서로 검증한다. `expectedStage`는 `interview.advanceStage`에만, 대상은 `interview.askQuestion`에만 있다. 메시지 타입은 면접방이 봉투에서 이미 읽어 두므로, 권한을 payload보다 먼저 검사한다. 모르는 타입은 권한을 따질 동작이 없으므로 권한보다 먼저 거절한다. `expectedStage`를 먼저 비교하므로 면접관 두 명이 동시에 누르면 두 번째 요청은 다음 단계가 무엇이든 `stage-mismatch`를 받는다. 같은 `reason`은 항상 같은 `metadata` 키 집합을 가진다.
+클라이언트 메시지는 **메시지 타입 확인(`INVALID_MESSAGE`, `unknown-type`) → 권한 검사(`PERMISSION_DENIED`) → payload 검사(`INVALID_MESSAGE`) → `expectedStage` 비교 → 현재 단계에서 허용되는 동작인지 검사 → 대상 검사(셋 다 `FAILED_PRECONDITION`) → 저장 중인 질문 검사(`FAILED_PRECONDITION`)** 순서로 검증한다. `expectedStage`는 `interview.advanceStage`에만, 대상은 `interview.askQuestion`에만 있다. 메시지 타입은 면접방이 봉투에서 이미 읽어 두므로, 권한을 payload보다 먼저 검사한다. 모르는 타입은 권한을 따질 동작이 없으므로 권한보다 먼저 거절한다. `expectedStage`를 먼저 비교하므로 면접관 두 명이 동시에 누르면 두 번째 요청은 다음 단계가 무엇이든 `stage-mismatch`를 받는다. 같은 `reason`은 항상 같은 `metadata` 키 집합을 가진다.
 
 봉투 단계의 오류(JSON 형식 오류, 잘못된 UTF-8, 같은 필드 이름 중복, 객체가 아닌 `payload`)는 면접방이 봉투를 파싱하며 먼저 걸러 `room.error`로 답하므로 `interview.error`로는 나가지 않는다.
 
@@ -177,11 +183,13 @@ sequenceDiagram
 | `INVALID_MESSAGE` | `cause`, `field` | `unknown-type` | `interview.` 뒤의 타입을 모르거나 서버 → 클라이언트 전용 타입(`interview.state`, `interview.error`)을 보냄 (`field`: `/type`) |
 | `INVALID_MESSAGE` | `cause`, `field` | `wrong-field-type` | 필드 타입 오류 (`field`: 그 필드) |
 | `INVALID_MESSAGE` | `cause`, `field` | `missing-field` | 필수 필드(`expectedStage`, `targetParticipantId`, `text`) 누락 또는 빈 문자열 (`field`: `/payload/expectedStage`, `/payload/targetParticipantId`, `/payload/text`) |
-| `INVALID_MESSAGE` | `cause`, `field` | `invalid-field-value` | `expectedStage`가 허용 단계 값이 아님 (`field`: `/payload/expectedStage`) |
+| `INVALID_MESSAGE` | `cause`, `field` | `invalid-field-value` | `expectedStage`가 허용 단계 값이 아님(`field`: `/payload/expectedStage`), `text`가 공백뿐이거나 core가 거절함(`field`: `/payload/text`) |
 | `PERMISSION_DENIED` | `cause` | `role-not-allowed` | 허용되지 않은 역할이 메시지를 보냄(`INTERVIEWER`가 `interview.sit`, `INTERVIEWEE`가 `interview.advanceStage`·`interview.askQuestion`) |
 | `FAILED_PRECONDITION` | `cause` | `stage-mismatch` | `expectedStage`가 현재 서버 단계와 다름(동시 클릭 경합 등) |
 | `FAILED_PRECONDITION` | `cause` | `invalid-stage` | 현재 단계에서 허용되지 않는 동작(`SEATING` 외에서 `interview.sit`, `WAITING`(시연방 제외)/`SEATING`/`FINISHED`/`CANCELED`에서 `interview.advanceStage`, `WAITING`/`SEATING`/`FINISHED`/`CANCELED`에서 `interview.askQuestion`) |
 | `FAILED_PRECONDITION` | `cause` | `invalid-target` | `targetParticipantId`가 지금 방 멤버인 면접자가 아님(나갔거나, 없는 ID이거나, 면접관) |
+| `FAILED_PRECONDITION` | `cause` | `question-pending` | 방에 저장 중인 질문이 있음 |
+| `UNAVAILABLE` | `cause` | `core-unavailable` | 질문을 저장하지 못함. 다시 보낼 수 있음 |
 
 `PERMISSION_DENIED`와 `FAILED_PRECONDITION`에는 호출자 역할이나 현재 단계를 담지 않는다. 클라이언트는 역할을 `room.participants`로, 현재 단계를 먼저 도착하는 `interview.state`로 이미 안다.
 
@@ -199,3 +207,4 @@ sequenceDiagram
 - [ADR-0051: 음성 시그널링은 도메인 중립 구독 그룹으로 대기실 음성을 분리하고, 면접 종료 시 음성 연결을 즉시 닫는다](../adr/0051-voice-group-subscription-and-close-on-finish.md)
 - [ADR-0052: 대기실 타임라인·노쇼 차단·출석 기록과 확장 gRPC 계약을 realtime에 도입한다](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)
 - [ADR-0053: 5분 재접속 유예·중도 이탈 방 취소와 면접 종료 통지를 realtime에 도입한다](../adr/0053-room-five-minute-grace-dropout-and-finish.md)
+- [ADR-0054: 실시간 질문은 core에 저장한 뒤 공유한다](../adr/0054-interview-save-question-before-share.md)
