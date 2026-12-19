@@ -43,11 +43,13 @@ class EvaluationPolicyTest {
     }
 
     @Test
-    fun `종료가 정확히 23시 59분 59초여도 제출 구간이 있다`() {
-        // 2026-12-10 23:29:59 KST 시작, 23:59:59 종료
+    fun `종료가 정확히 23시 59분 59초면 마감은 그 시각 그대로다`() {
+        // 2026-12-10 23:29:59 KST 시작, 23:59:59 종료. 종료 정각에 낼 수 있어 구간이 비지 않는다
         val startsAt = Instant.parse("2026-12-10T14:29:59Z")
+        val endsAt = EvaluationPolicy.interviewEndsAt(startsAt)
 
-        assertThat(EvaluationPolicy.deadline(startsAt)).isEqualTo(Instant.parse("2026-12-10T15:00:00Z"))
+        assertThat(EvaluationPolicy.deadline(startsAt)).isEqualTo(Instant.parse("2026-12-10T14:59:59Z"))
+        assertThat(EvaluationPolicy.isOpenAt(startsAt, endsAt)).isTrue()
     }
 
     @Test
