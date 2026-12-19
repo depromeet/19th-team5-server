@@ -144,6 +144,7 @@ stateDiagram-v2
 
 - 탈퇴하지 않은 회원의 이메일, 프로필, 역할, 상태, 경고 횟수, 가입 시각을 준다
 - 온보딩 전이면 프로필 세 값이 null이다. 프론트는 `nickname`이 null인 것으로 온보딩 화면을 띄운다. 온보딩 뒤에도 `careerLevel`은 null일 수 있다(경력 구분 미입력)
+- 면접자로 가장 많이 받은 키워드를 `topKeywords`로 준다(최대 5개, 받은 횟수 순, 없으면 빈 배열). 계산 방법은 [평가 설계](evaluation.md)의 「내가 받은 키워드」
 - 탈퇴 회원의 액세스 토큰(최대 31분 유효)으로 부르면 401 `INVALID_TOKEN`. 블랙리스트를 두지 않으므로 토큰 검증은 통과하지만 회원 조회에서 막는다 ([ADR-0005](../adr/0005-auth-logout-without-blacklist.md))
 
 ### 프로필 변경 (아바타·경력)
@@ -292,6 +293,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | 5개 API | 액세스 토큰 없음 | 401 `INVALID_TOKEN` |
 | 내 정보 | 온보딩 전 / 후 | 200, 프로필 null / 값 있음 |
+| 내 정보 | 받은 키워드 (`member/MemberTopKeywordsApiTest.kt`) | `topKeywords`: 없으면 빈 배열, 횟수 순, 최대 5개, 동률 순서, `NONE`·취소 예약 제외 |
 | 온보딩 | 정상 | 200, DB에 세 값 저장 |
 | 온보딩 | `careerLevel`을 빼거나 `null` | 200, `careerLevel`이 `null` |
 | 온보딩 | 「ㅋㅋ」, 이모지 닉네임 | 200, 보낸 문자열 그대로 저장 |
