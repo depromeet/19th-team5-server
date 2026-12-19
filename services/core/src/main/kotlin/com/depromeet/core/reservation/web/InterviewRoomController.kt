@@ -32,7 +32,7 @@ class InterviewRoomController(
     ): InterviewRoomListResponse {
         val memberId = jwt.memberId()
         authorizationService.check(Permission.ROOM_LIST, AuthorizationContext(memberId, jwt.memberRoles()))
-        return InterviewRoomListResponse(service.list(memberId, role, date).map(InterviewRoomResponse::from))
+        return InterviewRoomListResponse(service.list(memberId, date).map(InterviewRoomResponse::from))
     }
 
     @GetMapping("/{roomId}")

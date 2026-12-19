@@ -62,7 +62,7 @@ class InterviewRoomRepositoryTest {
         if (status == "CANCELED") "ROOM_CANCELED" else null,
     )
 
-    private fun listed() = repository.findListed(dayStart, dayEnd, now, now.plus(Duration.ofHours(1))).map { it.id }
+    private fun listed() = repository.findListed(dayStart, dayEnd, now).map { it.id }
 
     @Test
     fun `하루 범위 안의 방만 시작 시각 순으로 찾고 같으면 id 순이다`() {
@@ -76,7 +76,7 @@ class InterviewRoomRepositoryTest {
     }
 
     @Test
-    fun `공개 전, 취소됨, 마감 임박 방은 목록에서 빠진다`() {
+    fun `공개 전과 취소된 방은 목록에서 빠진다`() {
         val visible = room(dayStart.plus(Duration.ofHours(5)))
         room(dayStart.plus(Duration.ofHours(5)), opensAt = now.plusSeconds(1)) // 공개 전
         val canceled = room(dayStart.plus(Duration.ofHours(5)))
@@ -86,14 +86,15 @@ class InterviewRoomRepositoryTest {
     }
 
     @Test
-    fun `시작 1시간 전 정각부터는 목록에서 빠진다`() {
+    fun `예약 마감이 지난 방과 이미 시작한 방도 목록에 나온다`() {
         val queryNow = dayStart.plus(Duration.ofHours(1))
-        val locked = room(queryNow.plus(Duration.ofHours(1))) // 정확히 1시간 뒤 시작 = 이미 LOCKED
+        val past = room(queryNow.minus(Duration.ofMinutes(30))) // 이미 시작
+        val locked = room(queryNow.plus(Duration.ofHours(1))) // 정확히 1시간 뒤 시작 = LOCKED
         val open = room(queryNow.plus(Duration.ofHours(1)).plusSeconds(1))
 
-        val ids = repository.findListed(dayStart, dayEnd, queryNow, queryNow.plus(Duration.ofHours(1))).map { it.id }
+        val ids = repository.findListed(dayStart, dayEnd, queryNow).map { it.id }
 
-        assertThat(ids).containsExactly(open.id).doesNotContain(locked.id)
+        assertThat(ids).containsExactly(past.id, locked.id, open.id)
     }
 
     @Test

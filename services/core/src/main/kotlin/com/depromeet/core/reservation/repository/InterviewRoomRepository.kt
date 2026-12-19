@@ -17,15 +17,15 @@ interface SeatCount {
 
 interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
     /**
-     * 목록에 보이는 방: 하루 범위 안, 공개됨, 취소 안 됨, 예약 마감(시작 1시간 전) 전.
-     * [bookableAfter]는 `now + 1시간`이다. 역할별 남은 자리는 [seatCounts]로 세어 호출하는 쪽에서 거른다.
+     * 목록에 보이는 방: 하루 범위 안, 공개됨, 취소 안 됨. 예약 마감(시작 1시간 전)이 지난 방과 정원이 찬 방도 준다(RSV-06).
+     * 남은 자리는 [seatCounts]로 세고, 예약할 수 있는지는 호출하는 쪽이 `status`와 남은 자리로 정한다.
      * `idx_interview_room_starts_at`을 탄다.
      */
     @Query(
         """
         select r from InterviewRoom r
         where r.startsAt >= :from and r.startsAt < :to
-          and r.opensAt <= :now and r.canceledAt is null and r.startsAt > :bookableAfter
+          and r.opensAt <= :now and r.canceledAt is null
         order by r.startsAt, r.id
         """,
     )
@@ -33,7 +33,6 @@ interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
         from: Instant,
         to: Instant,
         now: Instant,
-        bookableAfter: Instant,
     ): List<InterviewRoom>
 
     /**

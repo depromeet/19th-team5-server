@@ -201,7 +201,7 @@ class InterviewRoomApiTest {
     }
 
     @Test
-    fun `공개 전, 취소됨, 시작 1시간 전이 지남, 고른 역할 자리 없음은 목록에 안 나온다`() {
+    fun `공개 전과 취소된 방은 목록에 안 나오고 정원이 찬 방은 나온다`() {
         val day = dateOf(daysLater(30))
         val visible = createId(body(startsAt = kst(day, 10, 0), opensAt = past()))
         createId(body(startsAt = kst(day, 11, 0), opensAt = Instant.now().plus(Duration.ofDays(1)))) // 공개 전
@@ -210,15 +210,16 @@ class InterviewRoomApiTest {
         val full = createId(body(startsAt = kst(day, 15, 0), opensAt = past(), interviewee = 1))
         reserve(full, "INTERVIEWEE")
 
-        assertThat(listIds(day, "INTERVIEWEE")).containsExactly(visible)
+        // 만석 방도 두 역할 모두에게 나온다 (RSV-06). 남은 자리는 응답의 remaining 으로 본다
+        assertThat(listIds(day, "INTERVIEWEE")).containsExactly(visible, full)
         assertThat(listIds(day, "INTERVIEWER")).containsExactly(visible, full)
     }
 
     @Test
-    fun `시작 1시간 전이 지난 방은 목록에 안 나오고 상세는 LOCKED로 200이다`() {
+    fun `시작 1시간 전이 지난 방도 목록에 나오고 상세는 LOCKED로 200이다`() {
         val id = insertRoomStartingIn(Duration.ofMinutes(50))
 
-        assertThat(listIds(dateOf(Instant.now().plus(Duration.ofMinutes(50))))).doesNotContain(id)
+        assertThat(listIds(dateOf(Instant.now().plus(Duration.ofMinutes(50))))).contains(id)
         detail(member, id).andExpect {
             status { isOk() }
             jsonPath("$.status") { value("LOCKED") }

@@ -21,13 +21,15 @@ interface InterviewRoomApi {
     @Operation(
         summary = "역할·날짜별 면접방 목록",
         description =
-            "고른 역할의 자리가 남은 방만 준다. 공개 전·취소된 방과 시작 1시간 전이 지난 방은 나오지 않는다. " +
+            "공개된 방을 준다. 정원이 찬 방도 `seats.<역할>.remaining: 0`으로 나오고, 시작 1시간 전이 지난 방도 `status`와 함께 나온다. " +
+                "예약할 수 있는 방은 `status: OPEN`이고 남은 자리가 있는 방이다. 공개 전·취소된 방은 나오지 않는다. " +
                 "시작 시각 순, 같으면 id 순. 없으면 `items: []`",
     )
     @ApiErrorCodes(INVALID_REQUEST)
     fun list(
         jwt: Jwt,
-        @Parameter(description = "`INTERVIEWEE` 또는 `INTERVIEWER`. 필수", required = true) role: ReservationRole,
+        @Parameter(description = "`INTERVIEWEE` 또는 `INTERVIEWER`. 필수. 응답에는 두 역할의 자리가 다 있어서 서버는 거르는 데 쓰지 않는다", required = true) role:
+            ReservationRole,
         @Parameter(description = "한국 날짜 `2026-12-03`. 없으면 오늘(한국 시각)", example = "2026-12-03") date: LocalDate?,
     ): InterviewRoomListResponse
 
