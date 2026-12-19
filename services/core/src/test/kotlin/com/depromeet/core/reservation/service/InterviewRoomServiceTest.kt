@@ -4,7 +4,6 @@ import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.reservation.domain.InterviewRoomPolicy
-import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.domain.RoomType
 import org.assertj.core.api.Assertions.assertThat
@@ -218,22 +217,25 @@ class InterviewRoomServiceTest {
         jdbc.update("UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL WHERE id = ?", memberId)
 
         assertThat(service.detail(adminId, id).intervieweeSeatsLeft).isEqualTo(1)
-        assertThat(service.list(adminId, ReservationRole.INTERVIEWEE, dateOf(inDays(3))).map { it.room.id }).contains(id)
+        assertThat(service.list(adminId, dateOf(inDays(3))).map { it.room.id }).contains(id)
     }
 
     @Test
-    fun `목록은 고른 역할에 자리가 남은 방만 준다`() {
+    fun `목록은 정원이 찬 방도 남은 자리 0으로 준다`() {
         // 같은 한국 날짜 안의 고정 시각. 지금 시각에 따라 다음 날로 넘어가지 않는다
         val startsAt = dateOf(inDays(3)).atTime(10, 0).atZone(InterviewRoomPolicy.ZONE).toInstant()
         val full = service.create(adminId, request(startsAt, opensAt = Instant.now().minusSeconds(60), intervieweeSeats = 1)).room.id!!
         val open = service.create(adminId, request(startsAt.plusSeconds(3600), opensAt = Instant.now().minusSeconds(60))).room.id!!
         reserve(full, memberId, "INTERVIEWEE")
 
-        val interviewee = service.list(memberId, ReservationRole.INTERVIEWEE, dateOf(startsAt)).map { it.room.id }
-        val interviewer = service.list(memberId, ReservationRole.INTERVIEWER, dateOf(startsAt)).map { it.room.id }
+        val rooms = service.list(memberId, dateOf(startsAt))
 
-        assertThat(interviewee).containsExactly(open)
-        assertThat(interviewer).containsExactly(full, open)
+        assertThat(rooms.map { it.room.id }).containsExactly(full, open)
+        val fullView = rooms.first { it.room.id == full }
+        assertThat(fullView.intervieweeSeatsLeft).isZero()
+        assertThat(fullView.interviewerSeatsLeft).isEqualTo(1)
+        assertThat(fullView.myReservationId).isNotNull()
+        assertThat(rooms.first { it.room.id == open }.intervieweeSeatsLeft).isEqualTo(2)
     }
 
     @Test
@@ -243,7 +245,7 @@ class InterviewRoomServiceTest {
         val farther = service.create(adminId, request(inDays(5), opensAt = Instant.now().minusSeconds(60))).room.id!!
 
         val todayBefore = InterviewRoomPolicy.today(Instant.now())
-        val today = service.list(memberId, ReservationRole.INTERVIEWER, null).map { it.room.id }
+        val today = service.list(memberId, null).map { it.room.id }
         val todayAfter = InterviewRoomPolicy.today(Instant.now())
 
         // 호출 중에 한국 날짜가 바뀌었으면 기대값을 정할 수 없어서 건너뛴다
@@ -260,7 +262,7 @@ class InterviewRoomServiceTest {
         jdbc.update("UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL WHERE id = ?", adminId)
 
         for (call in listOf<() -> Unit>(
-            { service.list(memberId, ReservationRole.INTERVIEWEE, null) },
+            { service.list(memberId, null) },
             { service.detail(memberId, id) },
             { service.create(adminId, request()) },
             { service.cancel(adminId, id) },

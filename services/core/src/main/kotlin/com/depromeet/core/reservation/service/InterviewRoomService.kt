@@ -38,13 +38,7 @@ data class RoomView(
     val intervieweeSeatsLeft: Int,
     val interviewerSeatsLeft: Int,
     val myReservationId: Long? = null,
-) {
-    fun seatsLeft(role: ReservationRole): Int =
-        when (role) {
-            ReservationRole.INTERVIEWEE -> intervieweeSeatsLeft
-            ReservationRole.INTERVIEWER -> interviewerSeatsLeft
-        }
-}
+)
 
 /**
  * 면접방 등록·취소·목록·상세 (docs/design/reservation.md).
@@ -128,20 +122,19 @@ class InterviewRoomService(
         }
     }
 
-    /** [date]는 한국 날짜, 없으면 오늘. 공개됐고 취소되지 않았고 예약 마감 전이며 [role]의 자리가 남은 방만 준다 */
+    /** [date]는 한국 날짜, 없으면 오늘. 공개됐고 취소되지 않은 방을 준다. 정원이 찬 방과 예약 마감이 지난 방도 준다(RSV-06). 예약 가능 여부는 `status`와 남은 자리로 본다 */
     fun list(
         memberId: Long,
-        role: ReservationRole,
         date: LocalDate?,
     ): List<RoomView> {
         memberService.getActive(memberId)
         val now = clock.instant()
         val (from, to) = InterviewRoomPolicy.dayRange(date ?: InterviewRoomPolicy.today(now))
-        val rooms = repository.findListed(from, to, now, now + RoomStatus.LOCK_BEFORE_START)
+        val rooms = repository.findListed(from, to, now)
         if (rooms.isEmpty()) return emptyList()
         val taken = takenBy(rooms)
         val mine = myReservationIds(memberId, rooms)
-        return rooms.map { view(it, taken, now, mine[checkNotNull(it.id)]) }.filter { it.seatsLeft(role) > 0 }
+        return rooms.map { view(it, taken, now, mine[checkNotNull(it.id)]) }
     }
 
     /** 공개 전이거나 없는 방은 구분하지 않고 404. 취소된 방과 마감된 방, 가득 찬 방은 200이다 */

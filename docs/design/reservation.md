@@ -136,7 +136,7 @@ GET /api/v1/interview-rooms?role=INTERVIEWEE&date=2026-12-03
 
 1. `date`를 한국 날짜로 읽는다. 없으면 오늘(한국 시각)
 2. `starts_at`이 그날 한국 시각 00:00 이상, 다음 날 00:00 미만인 방을 찾는다
-3. 공개됐고(`opens_at <= now`), 취소되지 않았고, `now < starts_at - 1시간`이고, 고른 역할에 남은 자리가 있는 방만 남긴다
+3. 공개됐고(`opens_at <= now`), 취소되지 않은 방만 남긴다. 예약 마감(시작 1시간 전)이 지난 방과 정원이 찬 방도 남기고(`RSV-06`), 상태는 `status`로, 남은 자리는 `remaining`(0 이상)으로 준다. `role`은 받기만 하고 거르는 데 쓰지 않는다
 4. 시작 시각 순, 같으면 `id` 순으로 준다
 
 ```sql
@@ -148,7 +148,6 @@ LEFT JOIN reservation v ON v.room_id = r.id AND v.status <> 'CANCELED'
   AND EXISTS (SELECT 1 FROM member m WHERE m.id = v.member_id AND m.status <> 'WITHDRAWN')
 WHERE r.starts_at >= :dayStart AND r.starts_at < :dayEnd
   AND r.opens_at <= :now AND r.canceled_at IS NULL
-  AND r.starts_at > :now + interval '1 hour'
 GROUP BY r.id
 ORDER BY r.starts_at, r.id;
 ```
@@ -233,7 +232,9 @@ ORDER BY r.starts_at, r.id;
 | 등록 | 정상, `opensAt` 없음 | 201, 공개 시각이 기본값 |
 | 등록 | 지난 `startsAt`, 자리 0·3, `opensAt >= startsAt`, 제목 31글자·공백만, 없는 `roomType` | 400 |
 | 목록 | 한국 날짜 경계: 12/3 00:00 KST 시작 방과 12/3 23:59 시작 방은 12/3, 12/4 00:00 시작 방은 12/4 | 날짜별로 나뉜다 |
-| 목록 | 공개 전, 취소됨, 시작 1시간 전 지남, 고른 역할 자리 없음 | 안 나온다 |
+| 목록 | 공개 전, 취소됨 | 안 나온다 |
+| 목록 | 정원이 찬 방 | 나온다. `remaining: 0` |
+| 목록 | 시작 1시간 전이 지난 방 | 나온다. `status`는 `LOCKED` 이후 |
 | 목록 | `role` 없음, 없는 `role`, `date` 형식 틀림 | 400 |
 | 상세 | 공개 전 / 없는 ID | 둘 다 404, 본문 같음 |
 | 상세 | 취소된 방 | 200, `CANCELED` |
