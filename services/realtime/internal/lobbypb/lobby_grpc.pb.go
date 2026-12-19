@@ -33,10 +33,8 @@ const (
 //
 //	single client, so there is no HTTP transcoding and no GAPIC client.
 //	Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127) and
-//	every resource needs List (AIP-121). `GetMember` distinguishes errors by
-//	status code alone (ADR-0030); `CreateChatMessage` attaches
-//	`google.rpc.ErrorInfo` only to distinguish profanity rejection from
-//	other `INVALID_ARGUMENT` errors. --)
+//	every resource needs List (AIP-121). Both RPCs distinguish errors by
+//	status code alone (ADR-0030). --)
 type LobbyServiceClient interface {
 	// Gets a member's public profile for lobby entry. Fails with
 	// `FAILED_PRECONDITION` if onboarding is incomplete, `NOT_FOUND` if the
@@ -48,10 +46,9 @@ type LobbyServiceClient interface {
 	GetMember(ctx context.Context, in *GetMemberRequest, opts ...grpc.CallOption) (*Member, error)
 	// Validates and persists a world chat message and returns the stored message
 	// with server-assigned ID, creation time, and optional reply snapshot. Fails
-	// with `INVALID_ARGUMENT` for invalid text (with `google.rpc.ErrorInfo`
-	// `reason = "PROFANITY_DETECTED"`, `domain = "depromeet.lobby.v1"` when
-	// blocked by the profanity dictionary), `NOT_FOUND` if the reply target does
-	// not exist or expired, and `PERMISSION_DENIED` if the sender has withdrawn.
+	// with `INVALID_ARGUMENT` for invalid text, `NOT_FOUND` if the reply target
+	// does not exist or expired, and `PERMISSION_DENIED` if the sender has
+	// withdrawn or has not completed onboarding.
 	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
 	//     and using them would add the `googleapis` dependency (ADR-0030).
 	//     Ordinarily, this needs `google.api.method_signature` (AIP-133). --)
@@ -96,10 +93,8 @@ func (c *lobbyServiceClient) CreateChatMessage(ctx context.Context, in *CreateCh
 //
 //	single client, so there is no HTTP transcoding and no GAPIC client.
 //	Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127) and
-//	every resource needs List (AIP-121). `GetMember` distinguishes errors by
-//	status code alone (ADR-0030); `CreateChatMessage` attaches
-//	`google.rpc.ErrorInfo` only to distinguish profanity rejection from
-//	other `INVALID_ARGUMENT` errors. --)
+//	every resource needs List (AIP-121). Both RPCs distinguish errors by
+//	status code alone (ADR-0030). --)
 type LobbyServiceServer interface {
 	// Gets a member's public profile for lobby entry. Fails with
 	// `FAILED_PRECONDITION` if onboarding is incomplete, `NOT_FOUND` if the
@@ -111,10 +106,9 @@ type LobbyServiceServer interface {
 	GetMember(context.Context, *GetMemberRequest) (*Member, error)
 	// Validates and persists a world chat message and returns the stored message
 	// with server-assigned ID, creation time, and optional reply snapshot. Fails
-	// with `INVALID_ARGUMENT` for invalid text (with `google.rpc.ErrorInfo`
-	// `reason = "PROFANITY_DETECTED"`, `domain = "depromeet.lobby.v1"` when
-	// blocked by the profanity dictionary), `NOT_FOUND` if the reply target does
-	// not exist or expired, and `PERMISSION_DENIED` if the sender has withdrawn.
+	// with `INVALID_ARGUMENT` for invalid text, `NOT_FOUND` if the reply target
+	// does not exist or expired, and `PERMISSION_DENIED` if the sender has
+	// withdrawn or has not completed onboarding.
 	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
 	//     and using them would add the `googleapis` dependency (ADR-0030).
 	//     Ordinarily, this needs `google.api.method_signature` (AIP-133). --)

@@ -33,14 +33,14 @@ class S3PortfolioStorageTest {
     @BeforeAll
     fun start() {
         container.start()
-        val internal = "http://localhost:${container.s3Port}"
+        val internal = container.s3Endpoint
         val properties =
             PortfolioStorageProperties(
                 bucket = bucket,
                 region = "us-east-1",
                 endpoint = internal,
                 // 브라우저가 보는 주소를 내부 주소와 다르게 둬서 서명 호스트가 공개 주소인지 확인한다
-                publicEndpoint = "http://127.0.0.1:${container.s3Port}",
+                publicEndpoint = container.publicS3Endpoint,
                 pathStyle = true,
                 accessKey = SeaweedFsContainer.ACCESS_KEY,
                 secretKey = SeaweedFsContainer.SECRET_KEY,
@@ -99,7 +99,7 @@ class S3PortfolioStorageTest {
     fun `업로드 URL은 공개 주소로 서명되고 선언한 크기만 받는다`() {
         val upload = storage.presignUpload("portfolios/7/up.pdf", 2048)
 
-        assertThat(URI.create(upload.url).host).isEqualTo("127.0.0.1")
+        assertThat(URI.create(upload.url).host).isEqualTo(container.publicS3Host)
         assertThat(upload.method).isEqualTo("PUT")
         assertThat(upload.headers).containsEntry("Content-Type", "application/pdf")
         assertThat(upload.expiresAt).isBetween(Instant.now().plusSeconds(240), Instant.now().plusSeconds(305))
@@ -190,7 +190,7 @@ class S3PortfolioStorageTest {
         val response =
             http.send(HttpRequest.newBuilder(URI.create(download.url)).GET().build(), HttpResponse.BodyHandlers.ofByteArray())
 
-        assertThat(URI.create(download.url).host).isEqualTo("127.0.0.1")
+        assertThat(URI.create(download.url).host).isEqualTo(container.publicS3Host)
         assertThat(response.statusCode()).isEqualTo(200)
         assertThat(response.body()).hasSize(1500)
         assertThat(response.headers().firstValue("Content-Type").orElse("")).isEqualTo("application/pdf")

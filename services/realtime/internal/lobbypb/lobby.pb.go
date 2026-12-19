@@ -205,7 +205,7 @@ type ChatMessage struct {
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	// Optional ID of the message being replied to (input only).
 	// (-- aip.dev/not-precedent: Keeps raw message ID consistent with the
-	//     WebSocket `replyToMessageId` payload without extra prefix parsing.
+	//     WebSocket `replyTargetMessageId` payload without extra prefix parsing.
 	//     Ordinarily, a field that refers to another resource holds its resource
 	//     name (AIP-122). --)
 	ReplyTargetMessageId string `protobuf:"bytes,7,opt,name=reply_target_message_id,json=replyTargetMessageId,proto3" json:"reply_target_message_id,omitempty"`

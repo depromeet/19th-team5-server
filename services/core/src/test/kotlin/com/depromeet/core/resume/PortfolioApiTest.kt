@@ -428,11 +428,10 @@ class PortfolioApiTest {
         @DynamicPropertySource
         fun storageProperties(registry: DynamicPropertyRegistry) {
             seaweedfs.start()
-            val endpoint = "http://localhost:${seaweedfs.s3Port}"
             registry.add("portfolio.storage.bucket") { BUCKET }
             registry.add("portfolio.storage.region") { "us-east-1" }
-            registry.add("portfolio.storage.endpoint") { endpoint }
-            registry.add("portfolio.storage.public-endpoint") { "http://127.0.0.1:${seaweedfs.s3Port}" }
+            registry.add("portfolio.storage.endpoint") { seaweedfs.s3Endpoint }
+            registry.add("portfolio.storage.public-endpoint") { seaweedfs.publicS3Endpoint }
             registry.add("portfolio.storage.path-style") { "true" }
             registry.add("portfolio.storage.access-key") { SeaweedFsContainer.ACCESS_KEY }
             registry.add("portfolio.storage.secret-key") { SeaweedFsContainer.SECRET_KEY }

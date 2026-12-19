@@ -40,7 +40,7 @@ class LocalPortfolioBucketInitializerTest {
     @BeforeAll
     fun start() {
         container.start()
-        endpoint = "http://localhost:${container.s3Port}"
+        endpoint = container.s3Endpoint
         client(endpoint).use { s3 ->
             val deadline = System.currentTimeMillis() + 60_000
             while (true) {

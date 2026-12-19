@@ -28,5 +28,5 @@ api-linter --config api-linter.yaml --proto-path . depromeet/interview/v1/interv
 | `depromeet.interview.v1.InterviewService/FinishInterview` | core | realtime | 면접 정상·조기 종료 시각 보고 |
 | `depromeet.interview.v1.InterviewService/CancelInterview` | core | realtime | 노쇼 인원 미달·진행 중 한쪽 역할 0명 방 취소 보고 |
 | `depromeet.interview.v1.InterviewService/CreateInterviewQuestion` | core | realtime | 실시간 출제 질문 저장 및 `question_id` 발급 |
-| `depromeet.lobby.v1.LobbyService/GetMember` | core (예정) | realtime | 로비 입장 시 회원 공개 프로필(`MEM-07`·`MEM-08`) 조회. 결정은 [RFC-0003](../docs/rfc/0003-lobby-realtime-chat-and-notifications.md), [ADR-0058](../docs/adr/0058-lobby-endpoint-and-channel-sync.md) |
-| `depromeet.lobby.v1.LobbyService/CreateChatMessage` | core (예정) | realtime (예정) | 월드 채팅 검증·금칙어 차단·저장 및 답장 원본 조회 |
+| `depromeet.lobby.v1.LobbyService/GetMember` | core (`services/core`, `lobby/grpc/LobbyGrpcService`) | realtime | 로비 입장 시 회원 공개 프로필(`MEM-07`·`MEM-08`) 조회. 결정은 [RFC-0003](../docs/rfc/0003-lobby-realtime-chat-and-notifications.md), [ADR-0058](../docs/adr/0058-lobby-endpoint-and-channel-sync.md) |
+| `depromeet.lobby.v1.LobbyService/CreateChatMessage` | core (`services/core`, `lobby/grpc/LobbyGrpcService`) | realtime | 월드 채팅 검증·멱등 저장 및 답장 원본 조회 ([ADR-0059](../docs/adr/0059-lobby-world-chat-validation-and-broadcast.md), [ADR-0060](../docs/adr/0060-lobby-profanity-filter-on-frontend.md)) |

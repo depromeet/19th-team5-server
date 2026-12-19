@@ -53,10 +53,9 @@ class S3PresignCompatTest {
     @BeforeAll
     fun start() {
         container.start()
-        val port = container.s3Port
-        internalEndpoint = "http://localhost:$port"
+        internalEndpoint = container.s3Endpoint
         // 브라우저가 쓰는 공개 주소 역할. 서버가 S3를 부르는 내부 주소와 호스트 이름을 다르게 둔다
-        publicEndpoint = "http://127.0.0.1:$port"
+        publicEndpoint = container.publicS3Endpoint
         s3 =
             S3Client
                 .builder()
@@ -187,7 +186,7 @@ class S3PresignCompatTest {
                     ).url()
                     .toString()
             }
-        assertThat(URI.create(url).host).isEqualTo("127.0.0.1")
+        assertThat(URI.create(url).host).isEqualTo(container.publicS3Host)
 
         val response = http.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofByteArray())
         assertThat(response.statusCode()).isEqualTo(200)

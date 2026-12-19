@@ -467,7 +467,7 @@ Wi-Fi ↔ LTE 전환 등으로 미디어 경로를 잃었을 때는 기존 트�
 | `lobby.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 봉투 파싱 오류 및 알 수 없는 메시지 (`INVALID_MESSAGE`) |
 | `chat.send` | 클라이언트 → 서버 | `text`, `replyTargetMessageId`? | 전체 통합 월드 채팅 전송(1~200자, 한 줄, 1초당 1회 제한) |
 | `chat.message` | 서버 → 클라이언트 | `messageId`, `senderNickname`, `text`, `createTime`, `replyTarget`? | 전체 로비 접속자에게 브로드캐스트(`createTime`은 UTC 밀리초 3자리 RFC 3339) |
-| `chat.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 채팅 입력·빈도·금칙어·답장·장애 단건 에러 |
+| `chat.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 채팅 입력·빈도·답장·장애 단건 에러 |
 
 ### 월드 채팅 (`chat.*`)
 
@@ -500,6 +500,5 @@ Wi-Fi ↔ LTE 전환 등으로 미디어 경로를 잃었을 때는 기존 트�
 | --- | --- | --- | --- |
 | `INVALID_MESSAGE` | `unknown-type`, `wrong-field-type`, `missing-field`, `invalid-field-value` | `/type`, `/payload/text`, `/payload/replyTargetMessageId` 등 | 빈 값·공백만·개행 등 제어 문자·200자 초과·잘못된 `replyTargetMessageId` |
 | `RESOURCE_EXHAUSTED` | `rate-limited` | (없음) | 1초당 1회 전송 빈도 초과 |
-| `PROFANITY_DETECTED` | `profanity` | (없음) | 공용 금칙어 사전 비속어 포함 |
 | `FAILED_PRECONDITION` | `reply-target-not-found` | (없음) | 답장 원본이 없거나 30일 보관 만료로 삭제됨 |
 | `UNAVAILABLE` | `core-unavailable` | (없음) | core 저장 일시 장애·타임아웃 |

@@ -15,10 +15,6 @@ import (
 // its text violated length or character rules.
 var ErrInvalidChatText = errors.New("invalid chat text")
 
-// ErrProfanity reports that core rejected a world chat message because it
-// matched the profanity dictionary.
-var ErrProfanity = errors.New("chat message contains profanity")
-
 // ErrReplyTargetNotFound reports that the message being replied to does not
 // exist or has expired.
 var ErrReplyTargetNotFound = errors.New("chat reply target not found")
@@ -47,10 +43,9 @@ type ChatReply struct {
 }
 
 // ChatStore validates and persists world chat messages. It returns an error
-// wrapping [ErrInvalidChatText], [ErrProfanity], [ErrReplyTargetNotFound], or
-// [ErrForbidden] for domain rejections. Connections send chat messages
-// concurrently, so implementations must be safe for simultaneous use by
-// multiple goroutines.
+// wrapping [ErrInvalidChatText], [ErrReplyTargetNotFound], or [ErrForbidden]
+// for domain rejections. Connections send chat messages concurrently, so
+// implementations must be safe for simultaneous use by multiple goroutines.
 type ChatStore interface {
 	CreateChatMessage(ctx context.Context, in ChatMessageInput) (ChatMessage, error)
 }
@@ -74,7 +69,6 @@ const (
 
 const (
 	errorReasonResourceExhausted  = "RESOURCE_EXHAUSTED"
-	errorReasonProfanityDetected  = "PROFANITY_DETECTED"
 	errorReasonFailedPrecondition = "FAILED_PRECONDITION"
 	errorReasonUnavailable        = "UNAVAILABLE"
 )
@@ -83,7 +77,6 @@ const (
 	causeMissingField        = "missing-field"
 	causeInvalidFieldValue   = "invalid-field-value"
 	causeRateLimited         = "rate-limited"
-	causeProfanity           = "profanity"
 	causeReplyTargetNotFound = "reply-target-not-found"
 	causeCoreUnavailable     = "core-unavailable"
 )
@@ -94,7 +87,6 @@ var chatErrorMessages = map[string]string{
 	causeMissingField:        "a required field is missing; fix the message and send it again",
 	causeInvalidFieldValue:   "a field has an invalid value; fix the message and send it again",
 	causeRateLimited:         "chat messages are limited to one per second; wait a moment and send it again",
-	causeProfanity:           "the message contains prohibited words; revise it and send it again",
 	causeReplyTargetNotFound: "the replied-to message was not found; send a message without replying to it",
 	causeCoreUnavailable:     "the chat message could not be saved; send it again",
 }
@@ -272,8 +264,6 @@ func (h *hub) finishChat(ctx context.Context, sess *session, cancel *context.Can
 	switch {
 	case errors.Is(err, ErrInvalidChatText):
 		chatErr = &chatError{reason: errorReasonInvalidMessage, cause: causeInvalidFieldValue, field: "/payload/text"}
-	case errors.Is(err, ErrProfanity):
-		chatErr = &chatError{reason: errorReasonProfanityDetected, cause: causeProfanity}
 	case errors.Is(err, ErrReplyTargetNotFound):
 		chatErr = &chatError{reason: errorReasonFailedPrecondition, cause: causeReplyTargetNotFound}
 	default:

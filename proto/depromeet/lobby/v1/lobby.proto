@@ -14,10 +14,8 @@ option java_package = "com.depromeet.core.lobby.grpc.v1";
 // (-- aip.dev/not-precedent: This is internal server-to-server gRPC with a
 //     single client, so there is no HTTP transcoding and no GAPIC client.
 //     Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127) and
-//     every resource needs List (AIP-121). `GetMember` distinguishes errors by
-//     status code alone (ADR-0030); `CreateChatMessage` attaches
-//     `google.rpc.ErrorInfo` only to distinguish profanity rejection from
-//     other `INVALID_ARGUMENT` errors. --)
+//     every resource needs List (AIP-121). Both RPCs distinguish errors by
+//     status code alone (ADR-0030). --)
 service LobbyService {
   // Gets a member's public profile for lobby entry. Fails with
   // `FAILED_PRECONDITION` if onboarding is incomplete, `NOT_FOUND` if the
@@ -30,10 +28,9 @@ service LobbyService {
 
   // Validates and persists a world chat message and returns the stored message
   // with server-assigned ID, creation time, and optional reply snapshot. Fails
-  // with `INVALID_ARGUMENT` for invalid text (with `google.rpc.ErrorInfo`
-  // `reason = "PROFANITY_DETECTED"`, `domain = "depromeet.lobby.v1"` when
-  // blocked by the profanity dictionary), `NOT_FOUND` if the reply target does
-  // not exist or expired, and `PERMISSION_DENIED` if the sender has withdrawn.
+  // with `INVALID_ARGUMENT` for invalid text, `NOT_FOUND` if the reply target
+  // does not exist or expired, and `PERMISSION_DENIED` if the sender has
+  // withdrawn or has not completed onboarding.
   // (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
   //     and using them would add the `googleapis` dependency (ADR-0030).
   //     Ordinarily, this needs `google.api.method_signature` (AIP-133). --)
@@ -101,7 +98,7 @@ message ChatMessage {
   google.protobuf.Timestamp create_time = 6;
   // Optional ID of the message being replied to (input only).
   // (-- aip.dev/not-precedent: Keeps raw message ID consistent with the
-  //     WebSocket `replyToMessageId` payload without extra prefix parsing.
+  //     WebSocket `replyTargetMessageId` payload without extra prefix parsing.
   //     Ordinarily, a field that refers to another resource holds its resource
   //     name (AIP-122). --)
   string reply_target_message_id = 7;

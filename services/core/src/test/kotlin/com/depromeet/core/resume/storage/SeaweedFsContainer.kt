@@ -20,6 +20,9 @@ class SeaweedFsContainer : GenericContainer<SeaweedFsContainer>(DockerImageName.
     }
 
     val s3Port: Int get() = getMappedPort(S3_PORT)
+    val s3Endpoint: String get() = "http://$host:$s3Port"
+    val publicS3Host: String get() = if (host == "localhost") "127.0.0.1" else host
+    val publicS3Endpoint: String get() = "http://$publicS3Host:$s3Port"
 
     companion object {
         const val S3_PORT = 8333
