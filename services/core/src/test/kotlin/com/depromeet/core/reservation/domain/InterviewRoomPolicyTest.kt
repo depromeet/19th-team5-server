@@ -68,23 +68,25 @@ class InterviewRoomPolicyTest {
     }
 
     @Test
-    fun `시작이 08시 직후 1마이크로초 미만이면 기본 공개 시각은 전날 08시`() {
-        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 8).plusNanos(500))).isEqualTo(kst(12, 2, 8))
-    }
-
-    @Test
-    fun `기본 공개 시각은 시작 날 오전 8시`() {
-        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 20))).isEqualTo(kst(12, 3, 8))
-        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 8, 1))).isEqualTo(kst(12, 3, 8))
-    }
-
-    @Test
-    fun `시작이 오전 8시 이전이거나 정각이면 전날 오전 8시`() {
-        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 7))).isEqualTo(kst(12, 2, 8))
-        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 8))).isEqualTo(kst(12, 2, 8))
-        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 0))).isEqualTo(kst(12, 2, 8))
+    fun `기본 공개 시각은 시작 날 한국 시각 00시`() {
+        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 20))).isEqualTo(kst(12, 3, 0))
+        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 9))).isEqualTo(kst(12, 3, 0))
+        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 3, 21).plusNanos(500))).isEqualTo(kst(12, 3, 0))
         // 월 경계
-        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 1, 7))).isEqualTo(kst(11, 30, 8))
+        assertThat(InterviewRoomPolicy.defaultOpensAt(kst(12, 1, 9))).isEqualTo(kst(12, 1, 0))
+    }
+
+    @Test
+    fun `고정 편성은 하루 9개 정각이다`() {
+        val slots = (0..23).filter { InterviewRoomPolicy.isFixedSlot(kst(12, 3, it)) }
+        assertThat(slots).containsExactly(9, 10, 11, 14, 15, 16, 19, 20, 21)
+    }
+
+    @Test
+    fun `정각이 아니면 고정 편성이 아니다`() {
+        assertThat(InterviewRoomPolicy.isFixedSlot(kst(12, 3, 20, 1))).isFalse()
+        assertThat(InterviewRoomPolicy.isFixedSlot(kst(12, 3, 20).plusNanos(1))).isFalse()
+        assertThat(InterviewRoomPolicy.isFixedSlot(kst(12, 3, 20).plusSeconds(1))).isFalse()
     }
 
     @Test

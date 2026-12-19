@@ -74,7 +74,8 @@ class InterviewRoomService(
         val startsAt = InterviewRoomPolicy.toStoredPrecision(request.startsAt)
         val opensAt = InterviewRoomPolicy.toStoredPrecision(request.opensAt ?: InterviewRoomPolicy.defaultOpensAt(startsAt))
         val valid =
-            InterviewRoomPolicy.isValidTitle(request.title) &&
+            InterviewRoomPolicy.isFixedSlot(startsAt) &&
+                InterviewRoomPolicy.isValidTitle(request.title) &&
                 InterviewRoomPolicy.isValidSeats(request.intervieweeSeats) &&
                 InterviewRoomPolicy.isValidSeats(request.interviewerSeats) &&
                 InterviewRoomPolicy.isValidStart(startsAt, now) &&

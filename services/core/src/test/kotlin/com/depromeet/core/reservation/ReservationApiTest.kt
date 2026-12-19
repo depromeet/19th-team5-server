@@ -122,9 +122,9 @@ class ReservationApiTest {
                     jsonPath("$.room.title") { value("인성면접 A룸") }
                     jsonPath("$.room.status") { value("OPEN") }
                     jsonPath("$.ticketReward") { value(0) }
-                    jsonPath("$.waitingRoomOpensAt") { value(startsAt.minusSeconds(15 * 60).toString()) }
+                    jsonPath("$.waitingRoomOpensAt") { value(startsAt.toString()) }
                     jsonPath("$.cancelableUntil") { value(startsAt.minusSeconds(60 * 60).toString()) }
-                    jsonPath("$.room.endsAt") { value(startsAt.plusSeconds(30 * 60).toString()) }
+                    jsonPath("$.room.endsAt") { value(startsAt.plusSeconds(50 * 60).toString()) }
                 }.andReturn()
                 .response
 
@@ -270,18 +270,18 @@ class ReservationApiTest {
     }
 
     @Test
-    fun `시작이 30분 안에 있는 다른 방은 겹쳐서 409이고 30분 차이는 통과한다`() {
+    fun `시작이 50분 안에 있는 다른 방은 겹쳐서 409이고 50분 차이(끝 시각 정각에 시작)는 통과한다`() {
         val start = daysLater(3)
         reserve(ready, insertRoom(start), "INTERVIEWER")
 
-        for (offset in listOf(Duration.ofSeconds(1799), Duration.ofSeconds(-1799), Duration.ZERO)) {
+        for (offset in listOf(Duration.ofSeconds(2999), Duration.ofSeconds(-2999), Duration.ZERO)) {
             create(ready, insertRoom(start.plus(offset)), "INTERVIEWER").andExpect {
                 status { isConflict() }
                 jsonPath("$.code") { value("ALREADY_RESERVED") }
             }
         }
-        create(ready, insertRoom(start.plus(Duration.ofMinutes(30))), "INTERVIEWER").andExpect { status { isCreated() } }
-        create(ready, insertRoom(start.minus(Duration.ofMinutes(30))), "INTERVIEWER").andExpect { status { isCreated() } }
+        create(ready, insertRoom(start.plus(Duration.ofMinutes(50))), "INTERVIEWER").andExpect { status { isCreated() } }
+        create(ready, insertRoom(start.minus(Duration.ofMinutes(50))), "INTERVIEWER").andExpect { status { isCreated() } }
     }
 
     @Test

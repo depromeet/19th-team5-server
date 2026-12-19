@@ -35,6 +35,6 @@ object EvaluationTestTimes {
                 .atStartOfDay(InterviewRoomPolicy.ZONE)
                 .toInstant()
         val endedAt = maxOf(now.minus(Duration.ofMinutes(2)), dayStart)
-        return endedAt.minus(RoomStatus.INTERVIEW_LENGTH)
+        return endedAt.minus(RoomStatus.SLOT_LENGTH)
     }
 }

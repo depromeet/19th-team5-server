@@ -20,14 +20,15 @@ class RoomStatusTest {
 
     @Test
     fun `경계 시각은 뒤 상태다`() {
+        // 예약 시각 20:00 = 대기실 오픈, 20:20 면접 시작, 20:50 종료
         assertThat(statusAt(at(18, 59, 59))).isEqualTo(RoomStatus.OPEN)
         assertThat(statusAt(at(19, 0))).isEqualTo(RoomStatus.LOCKED)
-        assertThat(statusAt(at(19, 44, 59))).isEqualTo(RoomStatus.LOCKED)
-        assertThat(statusAt(at(19, 45))).isEqualTo(RoomStatus.WAITING)
-        assertThat(statusAt(at(19, 59, 59))).isEqualTo(RoomStatus.WAITING)
-        assertThat(statusAt(at(20, 0))).isEqualTo(RoomStatus.IN_PROGRESS)
-        assertThat(statusAt(at(20, 29, 59))).isEqualTo(RoomStatus.IN_PROGRESS)
-        assertThat(statusAt(at(20, 30))).isEqualTo(RoomStatus.FINISHED)
+        assertThat(statusAt(at(19, 59, 59))).isEqualTo(RoomStatus.LOCKED)
+        assertThat(statusAt(at(20, 0))).isEqualTo(RoomStatus.WAITING)
+        assertThat(statusAt(at(20, 19, 59))).isEqualTo(RoomStatus.WAITING)
+        assertThat(statusAt(at(20, 20))).isEqualTo(RoomStatus.IN_PROGRESS)
+        assertThat(statusAt(at(20, 49, 59))).isEqualTo(RoomStatus.IN_PROGRESS)
+        assertThat(statusAt(at(20, 50))).isEqualTo(RoomStatus.FINISHED)
     }
 
     @Test

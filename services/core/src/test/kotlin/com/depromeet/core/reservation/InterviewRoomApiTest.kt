@@ -118,7 +118,7 @@ class InterviewRoomApiTest {
             jsonPath("$.title") { value("인성면접 A룸") }
             jsonPath("$.roomType") { value("PERSONALITY") }
             jsonPath("$.startsAt") { value(startsAt.toString()) }
-            jsonPath("$.endsAt") { value(startsAt.plus(Duration.ofMinutes(30)).toString()) }
+            jsonPath("$.endsAt") { value(startsAt.plus(Duration.ofMinutes(50)).toString()) }
             jsonPath("$.status") { value("OPEN") }
             jsonPath("$.seats.INTERVIEWEE.total") { value(2) }
             jsonPath("$.seats.INTERVIEWEE.remaining") { value(2) }
@@ -130,21 +130,21 @@ class InterviewRoomApiTest {
     }
 
     @Test
-    fun `opensAt를 안 보내면 시작 날 한국 시각 8시로 저장한다`() {
+    fun `opensAt를 안 보내면 시작 날 한국 시각 0시로 저장한다`() {
         val startsAt = kst(dateOf(daysLater(10)), 20, 0)
         post(admin, body(startsAt = startsAt)).andExpect { status { isCreated() } }
 
         val opensAt = jdbc.queryForObject("SELECT opens_at FROM interview_room", java.sql.Timestamp::class.java)!!.toInstant()
-        assertThat(opensAt).isEqualTo(kst(dateOf(startsAt), 8, 0))
+        assertThat(opensAt).isEqualTo(kst(dateOf(startsAt), 0, 0))
     }
 
     @Test
-    fun `시작이 한국 시각 8시 전이면 전날 8시로 저장한다`() {
+    fun `이른 아침 슬롯도 같은 날 0시에 공개한다`() {
         val day = dateOf(daysLater(10))
-        post(admin, body(startsAt = kst(day, 7, 0))).andExpect { status { isCreated() } }
+        post(admin, body(startsAt = kst(day, 9, 0))).andExpect { status { isCreated() } }
 
         val opensAt = jdbc.queryForObject("SELECT opens_at FROM interview_room", java.sql.Timestamp::class.java)!!.toInstant()
-        assertThat(opensAt).isEqualTo(kst(day.minusDays(1), 8, 0))
+        assertThat(opensAt).isEqualTo(kst(day, 0, 0))
     }
 
     @Test
@@ -179,10 +179,10 @@ class InterviewRoomApiTest {
     @Test
     fun `한국 날짜 경계로 날짜별 목록이 나뉜다`() {
         val day = dateOf(daysLater(30))
-        val start = createId(body(startsAt = kst(day, 0, 0), opensAt = past()))
-        val end = createId(body(startsAt = kst(day, 23, 59), opensAt = past()))
-        val next = createId(body(startsAt = kst(day.plusDays(1), 0, 0), opensAt = past()))
-        val previous = createId(body(startsAt = kst(day.minusDays(1), 23, 59), opensAt = past()))
+        val start = createId(body(startsAt = kst(day, 9, 0), opensAt = past()))
+        val end = createId(body(startsAt = kst(day, 21, 0), opensAt = past()))
+        val next = createId(body(startsAt = kst(day.plusDays(1), 9, 0), opensAt = past()))
+        val previous = createId(body(startsAt = kst(day.minusDays(1), 21, 0), opensAt = past()))
 
         assertThat(listIds(day)).containsExactly(start, end)
         assertThat(listIds(day.plusDays(1))).containsExactly(next)
@@ -204,9 +204,9 @@ class InterviewRoomApiTest {
         val day = dateOf(daysLater(30))
         val visible = createId(body(startsAt = kst(day, 10, 0), opensAt = past()))
         createId(body(startsAt = kst(day, 11, 0), opensAt = Instant.now().plus(Duration.ofDays(1)))) // 공개 전
-        val canceled = createId(body(startsAt = kst(day, 12, 0), opensAt = past()))
+        val canceled = createId(body(startsAt = kst(day, 14, 0), opensAt = past()))
         mockMvc.delete("$ADMIN_ROOMS/$canceled") { bearer(admin) }.andExpect { status { isNoContent() } }
-        val full = createId(body(startsAt = kst(day, 13, 0), opensAt = past(), interviewee = 1))
+        val full = createId(body(startsAt = kst(day, 15, 0), opensAt = past(), interviewee = 1))
         reserve(full, "INTERVIEWEE")
 
         assertThat(listIds(day, "INTERVIEWEE")).containsExactly(visible)
@@ -336,10 +336,12 @@ class InterviewRoomApiTest {
     }
 
     @Test
-    fun `이미 시작한 방은 상세에서 IN_PROGRESS이고 끝난 방은 FINISHED다`() {
-        val running = insertRoomStartingIn(Duration.ofMinutes(-10))
-        val finished = insertRoomStartingIn(Duration.ofMinutes(-31))
+    fun `예약 시각이 지난 방은 20분간 WAITING, 그 뒤 IN_PROGRESS이고 50분 뒤 FINISHED다`() {
+        val waiting = insertRoomStartingIn(Duration.ofMinutes(-10))
+        val running = insertRoomStartingIn(Duration.ofMinutes(-25))
+        val finished = insertRoomStartingIn(Duration.ofMinutes(-51))
 
+        detail(member, waiting).andExpect { jsonPath("$.status") { value("WAITING") } }
         detail(member, running).andExpect { jsonPath("$.status") { value("IN_PROGRESS") } }
         detail(member, finished).andExpect { jsonPath("$.status") { value("FINISHED") } }
     }
@@ -494,7 +496,14 @@ class InterviewRoomApiTest {
         private const val ROOMS = "/api/v1/interview-rooms"
         private const val ADMIN_ROOMS = "/api/v1/admin/interview-rooms"
 
-        private fun daysLater(days: Long): Instant = Instant.now().plus(Duration.ofDays(days))
+        /** [days]일 뒤 한국 날짜의 20:00 고정 슬롯 */
+        private fun daysLater(days: Long): Instant =
+            InterviewRoomPolicy
+                .today(Instant.now())
+                .plusDays(days)
+                .atTime(20, 0)
+                .atZone(InterviewRoomPolicy.ZONE)
+                .toInstant()
 
         private fun past(): Instant = Instant.now().minusSeconds(60)
 
@@ -529,6 +538,8 @@ class InterviewRoomApiTest {
                 body(interviewee = 3),
                 body(interviewer = 0),
                 body(interviewer = 3),
+                body(startsAt = start.plusSeconds(60)),
+                body(startsAt = start.plusSeconds(1800)),
                 body(startsAt = start, opensAt = start),
                 body(startsAt = start, opensAt = start.plusSeconds(1)),
                 body(title = ""),

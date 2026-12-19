@@ -99,13 +99,13 @@ class AuthorizationServiceTest {
             allowed(Permission.RESUME_READ, resume(viewer = TARGET, room = null), at = START.minus(Duration.ofDays(3)))
 
         @Test
-        fun `같은 방 면접관, 시작 61분 전 거부`() = denied(Permission.RESUME_READ, resume(room = room()), at = START.minusMinutes(61))
+        fun `같은 방 면접관, 시작 1초 전 거부`() = denied(Permission.RESUME_READ, resume(room = room()), at = START.minusSeconds(1))
 
         @Test
-        fun `같은 방 면접관, 시작 60분 전(경계) 허용`() = allowed(Permission.RESUME_READ, resume(room = room()), at = START.minusMinutes(60))
+        fun `같은 방 면접관, 시작 정각(경계) 허용`() = allowed(Permission.RESUME_READ, resume(room = room()), at = START)
 
         @Test
-        fun `같은 방 면접관, 시작 59분 전 허용`() = allowed(Permission.RESUME_READ, resume(room = room()), at = START.minusMinutes(59))
+        fun `같은 방 면접관, 시작 1분 뒤 허용`() = allowed(Permission.RESUME_READ, resume(room = room()), at = START.plusMinutes(1))
 
         @Test
         fun `같은 방 면접관, 평가 마감 시각(경계) 허용`() = allowed(Permission.RESUME_READ, resume(room = room()), at = EVALUATION_DEADLINE)
@@ -115,14 +115,14 @@ class AuthorizationServiceTest {
 
         @Test
         fun `예약을 취소한 면접관 거부`() =
-            denied(Permission.RESUME_READ, resume(room = room(fact(ME, INTERVIEWER, CANCELED))), at = START.minusMinutes(30))
+            denied(Permission.RESUME_READ, resume(room = room(fact(ME, INTERVIEWER, CANCELED))), at = START.plusMinutes(10))
 
         @Test
         fun `면접관 예약을 취소하고 같은 방에 면접자로 다시 예약한 회원 거부`() =
             denied(
                 Permission.RESUME_READ,
                 resume(room = room(fact(ME, INTERVIEWER, CANCELED), fact(ME, INTERVIEWEE, RESERVED))),
-                at = START.minusMinutes(30),
+                at = START.plusMinutes(10),
             )
 
         @Test
@@ -130,19 +130,19 @@ class AuthorizationServiceTest {
             denied(
                 Permission.RESUME_READ,
                 resume(room = room(fact(ME, INTERVIEWER, RESERVED, roomId = OTHER_ROOM))),
-                at = START.minusMinutes(30),
+                at = START.plusMinutes(10),
             )
 
         @Test
         fun `노쇼 처리된 면접관 거부`() =
-            denied(Permission.RESUME_READ, resume(room = room(fact(ME, INTERVIEWER, NO_SHOW))), at = START.minusMinutes(30))
+            denied(Permission.RESUME_READ, resume(room = room(fact(ME, INTERVIEWER, NO_SHOW))), at = START.plusMinutes(10))
 
         @Test
         fun `탈퇴한 면접관 거부`() =
             denied(
                 Permission.RESUME_READ,
                 resume(room = room(fact(ME, INTERVIEWER, RESERVED, memberStatus = MemberStatus.WITHDRAWN))),
-                at = START.minusMinutes(30),
+                at = START.plusMinutes(10),
             )
 
         @Test
@@ -150,7 +150,7 @@ class AuthorizationServiceTest {
             denied(
                 Permission.RESUME_READ,
                 resume(room = room(fact(ME, INTERVIEWER), fact(TARGET, INTERVIEWER))),
-                at = START.minusMinutes(30),
+                at = START.plusMinutes(10),
             )
 
         @Test
@@ -188,7 +188,7 @@ class AuthorizationServiceTest {
         }
 
         @Test
-        fun `시각은 보지 않는다 - 시작 1시간 전 마감은 서비스가 판단한다`() {
+        fun `시각은 보지 않는다 - 예약 마감(시작 1시간 전)은 서비스가 판단한다`() {
             for (permission in reservationPermissions) {
                 allowed(permission, AuthorizationContext(ME, setOf(MemberRole.MEMBER)), at = START.minusMinutes(60))
                 allowed(permission, AuthorizationContext(ME, setOf(MemberRole.MEMBER)), at = START.plusMinutes(10))
@@ -225,10 +225,10 @@ class AuthorizationServiceTest {
     @Nested
     inner class `방 입장` {
         @Test
-        fun `참가자, 시작 15분 전(경계) 허용`() = allowed(Permission.ROOM_JOIN, roomCtx(room()), at = START.minusMinutes(15))
+        fun `참가자, 시작 정각(경계) 허용`() = allowed(Permission.ROOM_JOIN, roomCtx(room()), at = START)
 
         @Test
-        fun `참가자, 시작 15분 1초 전 거부`() = denied(Permission.ROOM_JOIN, roomCtx(room()), at = START.minusMinutes(15).minusSeconds(1))
+        fun `참가자, 시작 1초 전 거부`() = denied(Permission.ROOM_JOIN, roomCtx(room()), at = START.minusSeconds(1))
 
         @Test
         fun `참가자, 면접 종료 시각(경계) 허용`() = allowed(Permission.ROOM_JOIN, roomCtx(room()), at = INTERVIEW_ENDS_AT)
@@ -289,7 +289,7 @@ class AuthorizationServiceTest {
     private fun allowed(
         permission: Permission,
         context: AuthorizationContext,
-        at: Instant = START.minusMinutes(30),
+        at: Instant = START.plusMinutes(10),
     ) {
         assertThatCode { service(at).check(permission, context) }.doesNotThrowAnyException()
     }
@@ -297,7 +297,7 @@ class AuthorizationServiceTest {
     private fun denied(
         permission: Permission,
         context: AuthorizationContext,
-        at: Instant = START.minusMinutes(30),
+        at: Instant = START.plusMinutes(10),
     ) {
         val thrown = runCatching { service(at).check(permission, context) }.exceptionOrNull()
         assertThat(thrown).isInstanceOf(BusinessException::class.java)
@@ -354,7 +354,7 @@ class AuthorizationServiceTest {
         const val ROOM = 10L
         const val OTHER_ROOM = 11L
         val START: Instant = Instant.parse("2026-12-10T11:00:00Z")
-        val INTERVIEW_ENDS_AT: Instant = START.plus(Duration.ofMinutes(30))
+        val INTERVIEW_ENDS_AT: Instant = START.plus(Duration.ofMinutes(50))
         val EVALUATION_DEADLINE: Instant = INTERVIEW_ENDS_AT.plus(Duration.ofMinutes(5))
     }
 }

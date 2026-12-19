@@ -16,7 +16,8 @@ object InterviewRoomPolicy {
     /** 날짜와 기본 공개 시각을 정하는 시간대 (COM-02) */
     val ZONE: ZoneId = ZoneId.of("Asia/Seoul")
 
-    private val DEFAULT_OPEN_TIME = LocalTime.of(8, 0)
+    /** 하루 9개 고정 편성 시각 (RSV-04). 오전·오후·저녁 각 3개, 한국 시각 정각이다 */
+    val SLOT_TIMES: List<LocalTime> = listOf(9, 10, 11, 14, 15, 16, 19, 20, 21).map { LocalTime.of(it, 0) }
 
     /** 이모지 규칙은 두지 않는다. 운영자만 쓰는 제목이다 */
     fun isValidTitle(raw: String): Boolean = raw.isNotBlank() && !VisibleText.hasControlChar(raw) && VisibleText.fits(raw, TITLE_MAX)
@@ -28,6 +29,9 @@ object InterviewRoomPolicy {
         now: Instant,
     ): Boolean = startsAt > now
 
+    /** 시작 시각이 고정 편성의 한 슬롯(한국 시각 정각, 초·나노초 0)인지 */
+    fun isFixedSlot(startsAt: Instant): Boolean = startsAt.atZone(ZONE).toLocalTime() in SLOT_TIMES
+
     /** DB `TIMESTAMPTZ`는 마이크로초까지만 저장한다. 검사와 저장이 같은 값을 보도록 마이크로초 미만은 버린다 */
     fun toStoredPrecision(instant: Instant): Instant = instant.truncatedTo(ChronoUnit.MICROS)
 
@@ -37,21 +41,13 @@ object InterviewRoomPolicy {
         startsAt: Instant,
     ): Boolean = toStoredPrecision(opensAt) < toStoredPrecision(startsAt)
 
-    /** 시작 날 한국 시각 08:00. 그 시각이 시작보다 늦거나 같으면(시작이 08:00 이전) 전날 08:00 */
-    fun defaultOpensAt(rawStartsAt: Instant): Instant {
-        val startsAt = toStoredPrecision(rawStartsAt)
-        val startDate = startsAt.atZone(ZONE).toLocalDate()
-        val sameDay = startDate.atTime(DEFAULT_OPEN_TIME).atZone(ZONE).toInstant()
-        return if (sameDay < startsAt) {
-            sameDay
-        } else {
-            startDate
-                .minusDays(1)
-                .atTime(DEFAULT_OPEN_TIME)
-                .atZone(ZONE)
-                .toInstant()
-        }
-    }
+    /** 공개 시각은 항상 시작 날 한국 시각 00:00이다 (RSV-04) */
+    fun defaultOpensAt(rawStartsAt: Instant): Instant =
+        toStoredPrecision(rawStartsAt)
+            .atZone(ZONE)
+            .toLocalDate()
+            .atStartOfDay(ZONE)
+            .toInstant()
 
     /** 한국 날짜 하루를 [시작, 끝) 시각 범위로 바꾼다 */
     fun dayRange(date: LocalDate): Pair<Instant, Instant> =

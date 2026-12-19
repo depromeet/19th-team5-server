@@ -216,7 +216,7 @@ class ResultApiTest {
     @Test
     fun `남의 예약과 없는 예약과 면접관 예약과 취소된 예약은 같은 404다`() {
         val canceled = insertReservation(room, memberId("me@example.com"), "INTERVIEWEE", status = "CANCELED")
-        val myInterviewerSeat = insertReservation(insertRoom(minutesAgo(40)), memberId("me@example.com"), "INTERVIEWER")
+        val myInterviewerSeat = insertReservation(insertRoom(minutesAgo(60)), memberId("me@example.com"), "INTERVIEWER")
 
         val bodies =
             listOf(otherInterviewee, 9999L, myInterviewerSeat, canceled).map {

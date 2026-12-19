@@ -269,7 +269,7 @@ class ReservationConcurrencyTest {
     }
 
     @Test
-    fun `취소 요청은 회원 행도 방 행도 기다리지 않는다`() {
+    fun `취소 요청은 회원 행을 기다리지 않는다`() {
         val member = insertMember()
         val room = insertRoom()
         val id = service.create(member, room, ReservationRole.INTERVIEWEE).reservation.id!!
@@ -277,12 +277,32 @@ class ReservationConcurrencyTest {
         try {
             dataSource.connection.use { conn ->
                 conn.autoCommit = false
-                conn.createStatement().use {
-                    it.execute("SELECT id FROM member WHERE id = $member FOR NO KEY UPDATE")
-                    it.execute("SELECT id FROM interview_room WHERE id = $room FOR SHARE")
-                }
+                conn.createStatement().use { it.execute("SELECT id FROM member WHERE id = $member FOR NO KEY UPDATE") }
                 pool.submit(Callable { service.cancel(member, id) }).get(5, TimeUnit.SECONDS)
                 conn.rollback()
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        assertThat(statusOf(id)).isEqualTo("CANCELED")
+    }
+
+    @Test
+    fun `취소 요청은 방 행을 FOR UPDATE로 잠근 뒤 판단한다 - 방 행이 잠긴 동안 기다린다`() {
+        // 마감 뒤 인원 검사(RoomCapacityService)와 같은 잠금이다 (ADR-0049)
+        val member = insertMember()
+        val room = insertRoom()
+        val id = service.create(member, room, ReservationRole.INTERVIEWEE).reservation.id!!
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            dataSource.connection.use { conn ->
+                conn.autoCommit = false
+                conn.createStatement().use { it.execute("SELECT id FROM interview_room WHERE id = $room FOR UPDATE") }
+                val future = pool.submit(Callable { service.cancel(member, id) })
+                awaitLockWaiter()
+                assertThat(future.isDone).describedAs("취소가 방 행 잠금에서 기다려야 한다").isFalse()
+                conn.commit()
+                future.get(10, TimeUnit.SECONDS)
             }
         } finally {
             pool.shutdownNow()

@@ -1,6 +1,6 @@
 # 예약 설계
 
-담당: 노을 | 최종 갱신: 2026-12-08
+담당: 노을 | 최종 갱신: 2026-12-19
 
 ## 개요
 
@@ -65,7 +65,7 @@ CREATE TABLE interview_room (
 CREATE INDEX idx_interview_room_starts_at ON interview_room (starts_at);
 ```
 
-- 종료 시각(`endsAt`)은 저장하지 않고 `starts_at + 30분`으로 계산한다. 30분을 어디서부터 셀지(RUN-11)와 조기 종료(RUN-10)가 미정이라, 정해지면 계산 한 곳만 바꾼다
+- 종료 시각(`endsAt`)은 저장하지 않고 `starts_at + 50분`(대기실 20분 + 면접 30분, RSV-05)으로 계산한다. 조기 종료(INT-08)가 생기면 계산 한 곳만 바꾼다
 - 취소는 `canceled_at`에 시각을 넣는다. 행은 지우지 않는다. 취소된 방의 예약도 내 예약에서 `CANCELED`로 보여야 한다
 - 목록은 하루치 `starts_at` 범위로 찾으므로 `starts_at` 인덱스 하나를 둔다
 
@@ -100,11 +100,13 @@ CREATE INDEX idx_reservation_member ON reservation (member_id);
 | --- | --- | --- |
 | `title` | 1~30글자(화면에 보이는 글자). 공백만, 제어 문자 불가 | 운영자 명세 |
 | `roomType` | `PERSONALITY` | RSV-04 |
-| `startsAt` | 지금보다 뒤 | 운영자 명세 |
+| `startsAt` | 지금보다 뒤. 한국 시각 고정 슬롯 정각(09·10·11·14·15·16·19·20·21시)만 | RSV-04 |
 | `intervieweeSeats`, `interviewerSeats` | 1~2 | RSV-03 |
 | `opensAt` | 선택. `startsAt`보다 앞. 지난 시각이면 등록하자마자 공개된다 | RSV-02 |
 
-- `opensAt`을 보내지 않으면 `startsAt`의 한국 날짜 오전 8시로 정한다. 그 시각이 `startsAt`보다 늦거나 같으면(시작이 오전 8시 이전) 전날 오전 8시다. 예: 12/3 07:00 시작 → 12/2 08:00 공개
+- `startsAt`은 예약 시각이자 대기실 오픈 시각이다. 면접 시작은 그 20분 뒤, 종료는 50분 뒤다 (RSV-05)
+- `opensAt`을 보내지 않으면 `startsAt`의 한국 날짜 00:00으로 정한다(RSV-04). 예: 12/3 20:00 시작 → 12/3 00:00 공개. 운영자가 다른 값을 보내면 그대로 쓴다(개발·점검용, 정책 값은 00:00)
+- 하루 9개 방은 서버가 매일 자동으로 만든다(아래 「하루 방 자동 생성」). 운영자는 슬롯 시각으로 추가 등록할 수 있다
 - 글자 수는 [서류 설계](resume.md)「입력 규칙」과 같은 방식으로 센다. 방 제목은 운영자만 쓰므로 이모지 규칙은 두지 않는다
 
 ## 흐름
@@ -118,10 +120,10 @@ CREATE INDEX idx_reservation_member ON reservation (member_id);
 | (안 보임, 404) | `now < opens_at` | 공개 전 |
 | `CANCELED` | `canceled_at`이 있음. 아래보다 먼저 본다 | |
 | `OPEN` | `now < starts_at - 1시간` | ~ 19:00 |
-| `LOCKED` | `now < starts_at - 15분` | 19:00 ~ 19:45 |
-| `WAITING` | `now < starts_at` | 19:45 ~ 20:00 |
-| `IN_PROGRESS` | `now < starts_at + 30분` | 20:00 ~ 20:30 |
-| `FINISHED` | 그 뒤 | 20:30 ~ |
+| `LOCKED` | `now < starts_at` | 19:00 ~ 20:00 |
+| `WAITING` (대기실, 준비 20분) | `now < starts_at + 20분` | 20:00 ~ 20:20 |
+| `IN_PROGRESS` (면접 30분) | `now < starts_at + 50분` | 20:20 ~ 20:50 |
+| `FINISHED` | 그 뒤 | 20:50 ~ |
 
 - `now`는 주입한 `Clock`으로 읽는다. 테스트에서 시각을 고정한다
 - 계산은 한 함수에 둔다. 예약(순서 2)과 권한 검사가 같은 경계를 쓴다
@@ -207,9 +209,10 @@ ORDER BY r.starts_at, r.id;
 | 경우 | 기대 |
 | --- | --- |
 | 시작 1시간 전 정각 / 1ms 전 | `LOCKED` / `OPEN` |
-| 시작 15분 전 정각, 시작 정각, 시작 30분 뒤 정각 | `WAITING`, `IN_PROGRESS`, `FINISHED` |
+| 시작 정각, 시작 20분 뒤 정각, 시작 50분 뒤 정각 | `WAITING`, `IN_PROGRESS`, `FINISHED` |
 | 취소된 방, 시각과 무관 | `CANCELED` |
-| `opensAt` 없음, 한국 시각 20:00 시작 / 07:00 시작 / 08:00 시작 | 같은 날 08:00 / 전날 08:00 / 전날 08:00 |
+| `opensAt` 없음, 한국 시각 20:00 시작 / 09:00 시작 | 같은 날 00:00 / 같은 날 00:00 |
+| 슬롯이 아닌 시작 시각(20:01, 12:00, 초가 0이 아님) | 400 `INVALID_REQUEST` |
 
 ### 스키마
 
@@ -370,7 +373,7 @@ CREATE INDEX idx_room_request_created ON room_request (created_at, id);
 
 | 정한 것 | 내용 | ADR |
 | --- | --- | --- |
-| 잠금 순서 | 회원 행(`FOR NO KEY UPDATE`) → 방 행(`FOR UPDATE`). 회원 취소는 잠그지 않고 조건부 `UPDATE` | [ADR-0036](../adr/0036-reservation-lock-member-then-room.md) |
+| 잠금 순서 | 회원 행(`FOR NO KEY UPDATE`) → 방 행(`FOR UPDATE`). 회원 취소는 회원 행을 잠그지 않고 방 행만 `FOR UPDATE`로 잠근 뒤 조건부 `UPDATE` | [ADR-0036](../adr/0036-reservation-lock-member-then-room.md), [ADR-0049](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md) |
 | 면접권 | 컬럼도 내역 테이블도 두지 않고 예약 행에서 계산한다 | [ADR-0037](../adr/0037-reservation-derive-ticket-balance-from-reservations.md) |
 | 탈퇴 | 예약을 건드리지 않고, 자리 셈과 참가자 목록에서 탈퇴 회원을 뺀다 (순서 1의 `seatCounts`가 이미 한다) | [ADR-0038](../adr/0038-reservation-skip-withdrawn-members-instead-of-canceling.md) |
 | 방 상태 | 저장하지 않고 시각으로 계산한다 (순서 1의 `RoomStatus.of`가 이미 한다) | [ADR-0039](../adr/0039-reservation-derive-room-status-from-time.md) |
@@ -427,12 +430,12 @@ FROM reservation WHERE member_id = :memberId;
 ```
 
 - 오류는 이 순서로 하나만 준다. 자리도 없고 면접권도 없으면 `ROOM_FULL`이다 (명세 「검증 순서」)
-- 시간이 겹치는지는 면접 길이가 모두 30분이라 시작 시각 차이로 본다. 같은 방이면 차이 0이라 같은 쿼리가 잡는다
+- 시간이 겹치는지는 방이 쓰는 구간이 모두 50분(대기실 20분 + 면접 30분)이라 시작 시각 차이로 본다. 차이가 50분 미만이면 겹치고, 끝 시각 정각에 시작하는 방은 예약할 수 있다(RSV-09). 같은 방이면 차이 0이라 같은 쿼리가 잡는다
 
 ```sql
 SELECT 1 FROM reservation v JOIN interview_room r ON r.id = v.room_id
 WHERE v.member_id = :memberId AND v.status <> 'CANCELED'
-  AND r.starts_at > :startsAt - interval '30 minutes' AND r.starts_at < :startsAt + interval '30 minutes'
+  AND r.starts_at > :startsAt - interval '50 minutes' AND r.starts_at < :startsAt + interval '50 minutes'
 LIMIT 1;
 ```
 
@@ -454,7 +457,7 @@ LIMIT 1;
 
 - 환불에 쓰는 쓰기는 없다. 잔액이 예약 행에서 계산되므로 d가 곧 환불이다
 - d가 0행이면 그 사이 운영자가 방을 취소한 것이다. 이미 취소된 것이므로 204다
-- 회원 행도 방 행도 잠그지 않는다 ([ADR-0036](../adr/0036-reservation-lock-member-then-room.md)). 취소는 자리와 잔액을 늘리기만 한다
+- 회원 행은 잠그지 않고 방 행만 `FOR UPDATE`로 잠근 뒤 현재 시각으로 마감을 확인한다. 마감 뒤 인원 검사(아래 「인원 미달 자동 취소」)와 같은 잠금이라, 검사가 인원을 센 뒤에 커밋되는 취소가 없다 ([ADR-0049](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md)). 잠금을 기다리다 마감이 지나면 409다
 - 같은 방을 다시 예약하면 새 행이다. 옛 행은 `CANCELED`로 남는다
 
 ### 방 취소 연결 (2b)
@@ -482,7 +485,7 @@ LIMIT 1;
 }
 ```
 
-- `waitingRoomOpensAt` = 시작 15분 전, `cancelableUntil` = 시작 1시간 전, `endsAt` = 시작 30분 뒤. 모두 `RoomStatus`의 상수에서 계산한다
+- `waitingRoomOpensAt` = 시작 시각(대기실 오픈), `cancelableUntil` = 시작 1시간 전, `endsAt` = 시작 50분 뒤. 모두 `RoomStatus`의 상수에서 계산한다
 - 방 `status`는 `RoomStatus.of`다. 취소된 방은 `CANCELED`이고 예약의 `cancelReason`은 `ROOM_CANCELED`다
 - 내 예약 목록은 `{ "items": [상세...] }`이고 방 시작 시각 순(같으면 예약 `id` 순)이다. `?status=`로 거른다. 페이지는 나누지 않는다
 - 남의 예약, 없는 예약은 모두 404다. 응답에 다른 회원의 정보는 없다
@@ -530,7 +533,7 @@ LIMIT 1;
 - 검증 순서: 400 → `NOT_ONBOARDED` → `MEMBER_RESTRICTED` → 404 → `RESERVATION_LOCKED` → `ALREADY_RESERVED` → `ROOM_FULL` → `PROFILE_INCOMPLETE` → `NOT_ENOUGH_TICKETS`. 여러 조건이 겹쳐도 앞의 것 하나
 - 마감 경계: 시작 1시간 전 직전 예약·취소 201·204, 그 시각 409
 - 공개 전·없는 방 404, 취소된 방·시작한 방 `RESERVATION_LOCKED`
-- 시간이 겹치는 방(차이 29분 59초는 `ALREADY_RESERVED`, 30분은 통과), 같은 방 중복
+- 시간이 겹치는 방(차이 49분 59초는 `ALREADY_RESERVED`, 50분은 통과), 같은 방 중복
 - 면접관은 면접권 0장이어도 되고 서류가 없어도 된다. 면접자는 경험 0개면 `PROFILE_INCOMPLETE`(`requiredOneOf` 포함), 면접권 0장이면 `NOT_ENOUGH_TICKETS`
 - 면접자 예약 뒤 `ticketBalance`가 1 줄고, 취소하면 돌아온다. 다시 예약하면 새 `id`
 - 방 취소: 예약자 모두 `CANCELED`(`ROOM_CANCELED`), 면접자 잔액 복구, 다시 취소해도 같은 결과
@@ -550,6 +553,75 @@ LIMIT 1;
 | 예약과 방 취소 | 같은 회원이 같은 방을 다시 누르는 순간 운영자가 방을 취소 | 교착(40P01) 없음, 예약은 409, 잔액 정확 |
 | 예약과 탈퇴 | 같은 회원의 예약과 탈퇴가 동시에 | 탈퇴가 먼저면 401, 예약이 먼저면 탈퇴 뒤에도 예약 행이 남고 교착 없음 |
 
+## 인원 미달 자동 취소 (정책 INT-04, TKT-02)
+
+예약 마감(시작 1시간 전) 뒤에 면접자 또는 면접관이 0명이거나 1:1인 방을 자동으로 취소한다. 1:2, 2:1, 2:2는 진행한다 (`RoomCapacityPolicy`). 결정 이유는 [ADR-0049](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md).
+
+### 데이터 (Flyway V15)
+
+- `interview_room.capacity_checked_at TIMESTAMPTZ`: 마감 뒤 인원을 검사한 시각. NULL이면 미검사. 마이그레이션은 이미 마감된 방을 `starts_at - 1시간`으로 채운다
+- 부분 색인 `idx_interview_room_capacity_unchecked (starts_at) WHERE canceled_at IS NULL AND capacity_checked_at IS NULL`
+
+### 흐름
+
+1. 스케줄러(`room-capacity.interval`, 기본 1분)가 `starts_at <= now + 1시간`인 미검사·미취소 방을 (시작 시각, ID) 순으로 50개씩 읽는다. 앞 방이 계속 실패해도 뒤 방으로 넘어가도록 마지막으로 읽은 방을 커서로 넘긴다
+2. 방마다 새 트랜잭션에서 방 행을 `FOR UPDATE`로 잠그고 취소·검사 여부와 마감 여부를 다시 확인한다. 이미 처리된 방이면 건너뛴다
+3. 취소되지 않은 예약을 역할별로 센다. 탈퇴한 회원은 뺀다(`countTaken`, MEM-14). `ATTENDED`·`NO_SHOW`도 센다
+4. `capacity_checked_at`을 채우고, 인원이 모자라면 `canceled_at`을 채우고 그 방의 `RESERVED` 예약을 모두 `CANCELED`/`ROOM_CANCELED`로 바꾼다(`cancelAllOfRoom`, 운영자 방 취소와 같다)
+
+- 환불은 따로 하지 않는다. 면접권은 예약 행에서 계산하므로(ADR-0037) 면접자 예약이 `CANCELED`가 되면 1장이 돌아온다. 면접관은 보상(`rewarded_at`)을 받기 전이라 바뀌는 것이 없다
+- 한 방이 실패해도 나머지는 계속하고, 실패한 방은 검사하지 않은 채 남아 다음 주기에 다시 시도한다
+- `room-capacity.enabled=false`면 스케줄러가 켜지지 않는다. 테스트는 `RoomCapacityService`를 직접 부른다
+- 지금은 알림(`NTF-02`)을 보내지 않는다. 노쇼 판정 시점의 인원 미달 취소도 아직 없다 (입장 기록 계약 필요)
+
+### 테스트
+
+| 경우 | 기대 |
+| --- | --- |
+| 0:2, 2:0, 0:0, 1:1 | 방 취소, 예약 모두 `ROOM_CANCELED`, 면접자 면접권 복구 |
+| 1:2, 2:1, 2:2 | 진행, 예약 그대로, `capacity_checked_at`만 채움 |
+| 탈퇴 회원·취소된 예약 포함 | 세지 않는다 |
+| `ATTENDED`·`NO_SHOW` 포함 | 센다 |
+| 마감 전 | 건드리지 않음 |
+| 마감 정각 (고정 시계) | 검사한다. 마감 1초 전이면 `SKIPPED` |
+| 앞선 방이 계속 실패 | 뒤쪽 방은 검사한다 |
+| 마감 직전 취소가 방 잠금을 기다리는 동안 검사가 먼저 끝남 | 취소는 409, 검사 결과가 유지된다 |
+| 이미 검사한 방, 운영자가 취소한 방, 없는 방 | `SKIPPED` |
+| 같은 방을 8개 스레드가 동시에 검사 | 한 번만 취소 |
+| 마이그레이션 시점에 마감된 방 | 검사한 것으로 표시, 취소하지 않음 |
+
+## 하루 방 자동 생성 (정책 RSV-04)
+
+하루 9개 고정 방(09·10·11·14·15·16·19·20·21시)을 서버가 매일 만든다. 결정 이유는 [ADR-0050](../adr/0050-reservation-generate-daily-rooms-with-day-record.md).
+
+### 데이터 (Flyway V16)
+
+- `room_generation_day(day DATE PK, generated_at TIMESTAMPTZ)`: 방을 만든 날
+
+### 흐름
+
+1. 스케줄러(`room-generation.interval`, 기본 10분)가 한국 날짜로 오늘과 내일에 대해 `ensureRooms`를 부른다
+2. 날짜마다 새 트랜잭션에서 `room_generation_day`에 그날을 `ON CONFLICT DO NOTHING`으로 넣는다. 0행이면 다른 서버나 이전 주기에서 만든 날이므로 건너뛴다
+3. 1행이면 그날 슬롯 중 `starts_at > now`인 것마다 방을 만든다: 제목 `인성 면접 HH:00`, `PERSONALITY`, 면접자·면접관 정원 2, `opens_at`은 그날 00:00
+4. 방 생성이 실패하면 날짜 기록도 취소되어 다음 주기에 다시 시도한다
+
+- 내일 방은 오늘 미리 만들어 두고 내일 00:00에 공개된다(목록과 상세는 `opens_at <= now`일 때만 보인다)
+- 서버를 하루 중간에 처음 켜면 오늘은 남은 슬롯만 만든다
+- 운영자가 취소한 슬롯은 다시 만들지 않는다. 운영자가 직접 등록한 방과 시작 시각이 겹쳐도 막지 않는다(`starts_at` 유니크 제약 없음)
+- `room-generation.enabled=false`면 스케줄러가 켜지지 않는다. 테스트는 `DailyRoomGenerationService`를 직접 부른다
+
+### 테스트
+
+| 경우 | 기대 |
+| --- | --- |
+| 첫 실행 | 오늘과 내일 9개씩 18개, 정각 슬롯, 정원 2:2, 공개 00:00 |
+| 같은 날 다시 실행 | 새로 만들지 않음 |
+| 다음 날 실행 | 그다음 날 9개를 더 만듦 |
+| 15:30 첫 실행 / 09:00 정각 실행 | 남은 슬롯만 / 09:00은 만들지 않음 |
+| 운영자가 취소한 슬롯 | 다시 만들지 않음 |
+| 운영자가 먼저 등록한 같은 시각 방 | 막지 않고 둘 다 있음 |
+| 8개 스레드 동시 실행 | 18개만 만들어짐 |
+
 ## 관련 결정
 
 - [ADR-0006: 방 역할은 토큰에 넣지 않고 예약 데이터에서 받는다](../adr/0006-auth-room-role-from-reservation.md)
@@ -557,3 +629,6 @@ LIMIT 1;
 - [ADR-0037: 면접권 잔액은 저장하지 않고 예약 행에서 계산한다](../adr/0037-reservation-derive-ticket-balance-from-reservations.md)
 - [ADR-0038: 탈퇴한 회원의 예약은 취소하지 않고 자리 셈에서 뺀다](../adr/0038-reservation-skip-withdrawn-members-instead-of-canceling.md)
 - [ADR-0039: 면접방 상태는 저장하지 않고 시각으로 계산한다](../adr/0039-reservation-derive-room-status-from-time.md)
+- [ADR-0048: 방의 기준 시각 `starts_at`은 예약 시각(대기실 오픈)이고 방은 50분을 쓴다](../adr/0048-reservation-room-timeline-waiting-20-interview-30.md)
+- [ADR-0049: 인원 미달 방은 스케줄러가 마감 뒤에 한 번 검사해 취소한다](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md)
+- [ADR-0050: 하루 9개 방은 날짜 기록 테이블로 한 번만 만든다](../adr/0050-reservation-generate-daily-rooms-with-day-record.md)

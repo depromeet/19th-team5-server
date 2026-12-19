@@ -74,7 +74,7 @@ class ReservationService(
                 val roomStatus = room.status(now)
                 if (roomStatus != RoomStatus.OPEN) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
 
-                val length = RoomStatus.INTERVIEW_LENGTH
+                val length = RoomStatus.SLOT_LENGTH
                 if (reservationRepository.existsOverlapping(memberId, room.startsAt - length, room.startsAt + length)) {
                     throw BusinessException(ErrorCode.ALREADY_RESERVED)
                 }
@@ -134,7 +134,9 @@ class ReservationService(
             val reservation =
                 reservationRepository.findByIdAndMemberId(reservationId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
             if (reservation.status == ReservationStatus.CANCELED) return@executeWithoutResult
-            val room = roomRepository.findById(reservation.roomId).orElseThrow { BusinessException(ErrorCode.NOT_FOUND) }
+            // 방 행을 잠근 뒤 시각을 읽는다. 마감 뒤 인원 검사(RoomCapacityService)가 같은 잠금을 쓰므로,
+            // 검사가 인원을 센 뒤에 커밋되는 취소가 없다. 잠금을 못 얻어 늦어진 취소는 마감 뒤이므로 409가 된다 (ADR-0049)
+            val room = roomRepository.findByIdForUpdate(reservation.roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
             val now = clock.instant()
             val locked = now >= room.startsAt - RoomStatus.LOCK_BEFORE_START || reservation.status != ReservationStatus.RESERVED
             if (locked) throw BusinessException(ErrorCode.RESERVATION_LOCKED)

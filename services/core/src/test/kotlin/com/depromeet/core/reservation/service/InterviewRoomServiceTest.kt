@@ -50,7 +50,27 @@ class InterviewRoomServiceTest {
             Long::class.java,
         )!!
 
-    private fun inDays(days: Long): Instant = Instant.now().plus(Duration.ofDays(days))
+    /** [days]일 뒤 한국 날짜의 20:00 고정 슬롯 */
+    private fun inDays(days: Long): Instant =
+        InterviewRoomPolicy
+            .today(Instant.now())
+            .plusDays(days)
+            .atTime(20, 0)
+            .atZone(InterviewRoomPolicy.ZONE)
+            .toInstant()
+
+    private fun insertRoom(
+        startsAt: Instant,
+        opensAt: Instant,
+    ): Long =
+        jdbc.queryForObject(
+            "INSERT INTO interview_room " +
+                "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, created_at, updated_at) " +
+                "VALUES ('직접 넣은 방', 'PERSONALITY', ?, ?, 2, 2, now(), now()) RETURNING id",
+            Long::class.java,
+            java.sql.Timestamp.from(startsAt),
+            java.sql.Timestamp.from(opensAt),
+        )!!
 
     private fun request(
         startsAt: Instant = inDays(3),
@@ -98,6 +118,14 @@ class InterviewRoomServiceTest {
     }
 
     @Test
+    fun `기본 공개 시각은 시작 날 한국 시각 00시다`() {
+        val startsAt = inDays(3)
+        val view = service.create(adminId, request(startsAt))
+
+        assertThat(view.room.opensAt).isEqualTo(startsAt.atZone(InterviewRoomPolicy.ZONE).toLocalDate().atStartOfDay(InterviewRoomPolicy.ZONE).toInstant())
+    }
+
+    @Test
     fun `보낸 공개 시각은 그대로 쓴다 - 지난 시각도 된다`() {
         val opensAt = Instant.now().minus(Duration.ofDays(1))
         val view = service.create(adminId, request(opensAt = opensAt))
@@ -114,6 +142,8 @@ class InterviewRoomServiceTest {
                 request(intervieweeSeats = 0),
                 request(interviewerSeats = 3),
                 request(startsAt = Instant.now().minusSeconds(1)),
+                request(startsAt = inDays(3).plusSeconds(60)),
+                request(startsAt = inDays(3).plusSeconds(1800)),
                 request(startsAt = inDays(3), opensAt = inDays(3)),
                 request(startsAt = inDays(3), opensAt = inDays(4)),
             )
@@ -188,7 +218,7 @@ class InterviewRoomServiceTest {
         // 같은 한국 날짜 안의 고정 시각. 지금 시각에 따라 다음 날로 넘어가지 않는다
         val startsAt = dateOf(inDays(3)).atTime(10, 0).atZone(InterviewRoomPolicy.ZONE).toInstant()
         val full = service.create(adminId, request(startsAt, opensAt = Instant.now().minusSeconds(60), intervieweeSeats = 1)).room.id!!
-        val open = service.create(adminId, request(startsAt.plusSeconds(60), opensAt = Instant.now().minusSeconds(60))).room.id!!
+        val open = service.create(adminId, request(startsAt.plusSeconds(3600), opensAt = Instant.now().minusSeconds(60))).room.id!!
         reserve(full, memberId, "INTERVIEWEE")
 
         val interviewee = service.list(memberId, ReservationRole.INTERVIEWEE, dateOf(startsAt)).map { it.room.id }
@@ -201,7 +231,7 @@ class InterviewRoomServiceTest {
     @Test
     fun `날짜를 안 보내면 오늘 한국 날짜다`() {
         val soon = Instant.now().plus(Duration.ofHours(2))
-        service.create(adminId, request(soon, opensAt = Instant.now().minusSeconds(60)))
+        insertRoom(soon, Instant.now().minusSeconds(60))
         val farther = service.create(adminId, request(inDays(5), opensAt = Instant.now().minusSeconds(60))).room.id!!
 
         val todayBefore = InterviewRoomPolicy.today(Instant.now())

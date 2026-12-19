@@ -28,7 +28,7 @@ data class ReservationRoomResponse(
     val status: RoomStatus,
     @field:Schema(example = "2026-12-03T11:00:00Z")
     val startsAt: Instant,
-    @field:Schema(description = "시작 시각 + 30분", example = "2026-12-03T11:30:00Z")
+    @field:Schema(description = "시작 시각 + 50분(대기실 20분 + 면접 30분)", example = "2026-12-03T11:50:00Z")
     val endsAt: Instant,
 )
 
@@ -41,7 +41,7 @@ data class ReservationResponse(
     val cancelReason: ReservationCancelReason?,
     val role: ReservationRole,
     val room: ReservationRoomResponse,
-    @field:Schema(description = "대기실이 열리는 시각. 시작 15분 전", example = "2026-12-03T10:45:00Z")
+    @field:Schema(description = "대기실이 열리는 시각. 시작 시각과 같다", example = "2026-12-03T11:00:00Z")
     val waitingRoomOpensAt: Instant,
     @field:Schema(description = "이 시각 전까지 취소할 수 있다. 시작 1시간 전. 그 시각 정각부터는 취소할 수 없다", example = "2026-12-03T10:00:00Z")
     val cancelableUntil: Instant,
@@ -65,9 +65,9 @@ data class ReservationResponse(
                         title = room.title,
                         status = detail.roomStatus,
                         startsAt = room.startsAt,
-                        endsAt = room.startsAt + RoomStatus.INTERVIEW_LENGTH,
+                        endsAt = room.startsAt + RoomStatus.SLOT_LENGTH,
                     ),
-                waitingRoomOpensAt = room.startsAt - RoomStatus.WAITING_BEFORE_START,
+                waitingRoomOpensAt = room.startsAt,
                 cancelableUntil = room.startsAt - RoomStatus.LOCK_BEFORE_START,
                 ticketReward = if (reservation.role == ReservationRole.INTERVIEWER) 1 else 0,
                 createdAt = reservation.createdAt,

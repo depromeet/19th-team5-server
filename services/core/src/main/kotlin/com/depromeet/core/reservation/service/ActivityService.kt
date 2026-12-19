@@ -16,7 +16,7 @@ data class ActivitySummary(
 /**
  * 활동 레벨 계산 (정책 ONB-11, docs/design/activity-level.md).
  *
- * 면접 횟수 = 끝난 방(시작 + 30분이 지남)의 취소·노쇼가 아닌 예약 수. 면접자·면접관 역할은 구분하지 않는다.
+ * 면접 횟수 = 끝난 방(시작 + 50분이 지남)의 취소·노쇼가 아닌 예약 수. 면접자·면접관 역할은 구분하지 않는다.
  * 입장 확정(`ATTENDED`) 계약이 생기기 전이라 `RESERVED`도 센다. 계약이 생기면 [COUNTED]만 `ATTENDED`로 좁힌다.
  */
 @Service
@@ -29,7 +29,7 @@ class ActivityService(
     /** 여러 회원을 한 쿼리로 계산한다. 면접 기록이 없는 회원도 횟수 0으로 들어 있다 */
     fun ofAll(memberIds: Collection<Long>): Map<Long, ActivitySummary> {
         if (memberIds.isEmpty()) return emptyMap()
-        val startedBefore = clock.instant() - RoomStatus.INTERVIEW_LENGTH
+        val startedBefore = clock.instant() - RoomStatus.SLOT_LENGTH
         val counts =
             reservationRepository.countEndedInterviews(memberIds, COUNTED, startedBefore).associate { it.memberId to it.count.toInt() }
         return memberIds.associateWith {

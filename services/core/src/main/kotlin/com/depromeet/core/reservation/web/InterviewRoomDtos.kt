@@ -27,7 +27,7 @@ data class CreateInterviewRoomRequest(
     @field:Schema(description = "면접관 자리. 1~2", example = "2")
     val interviewerSeats: Int?,
     @field:Schema(
-        description = "목록 공개 시각. `startsAt`보다 앞. 지난 시각이면 바로 공개된다. 없으면 시작 날 한국 시각 08:00(시작이 08:00 이전이면 전날 08:00)",
+        description = "목록 공개 시각. `startsAt`보다 앞. 지난 시각이면 바로 공개된다. 없으면 시작 날 한국 시각 00:00(RSV-04)",
         example = "2026-12-02T23:00:00Z",
         nullable = true,
     )
@@ -67,12 +67,12 @@ data class InterviewRoomResponse(
     val roomType: RoomType,
     @field:Schema(example = "2026-12-03T11:00:00Z")
     val startsAt: Instant,
-    @field:Schema(description = "시작 시각 + 30분. 수동 종료가 생기면 바뀔 수 있다", example = "2026-12-03T11:30:00Z")
+    @field:Schema(description = "시작 시각 + 50분(대기실 20분 + 면접 30분). 조기 종료가 생기면 앞당겨질 수 있다", example = "2026-12-03T11:50:00Z")
     val endsAt: Instant,
     @field:Schema(
         description =
-            "요청 시각으로 계산한 상태. OPEN(시작 1시간 전까지) → LOCKED(15분 전까지) → WAITING(시작까지) → " +
-                "IN_PROGRESS(30분) → FINISHED. 운영자가 취소하면 CANCELED",
+            "요청 시각으로 계산한 상태. OPEN(시작 1시간 전까지) → LOCKED(시작까지) → WAITING(대기실 20분) → " +
+                "IN_PROGRESS(면접 30분) → FINISHED. 운영자가 취소하면 CANCELED",
     )
     val status: RoomStatus,
     val seats: RoomSeatsResponse,
@@ -87,7 +87,7 @@ data class InterviewRoomResponse(
                 title = room.title,
                 roomType = room.roomType,
                 startsAt = room.startsAt,
-                endsAt = room.startsAt + RoomStatus.INTERVIEW_LENGTH,
+                endsAt = room.startsAt + RoomStatus.SLOT_LENGTH,
                 status = view.status,
                 seats =
                     RoomSeatsResponse(

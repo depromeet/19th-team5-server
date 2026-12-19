@@ -17,14 +17,11 @@ object EvaluationPolicy {
     /** 평가 마감은 면접 당일 23:59(한국 시각)다 (EVL-01). 그 분이 끝나는 23:59:59까지 낼 수 있다 */
     val DEADLINE_TIME: LocalTime = LocalTime.of(23, 59, 59)
 
-    /** 서류는 면접 시작 이 시간 전부터 열린다 */
-    val DOCUMENTS_LEAD: Duration = Duration.ofHours(1)
-
-    fun interviewEndsAt(startsAt: Instant): Instant = startsAt + RoomStatus.INTERVIEW_LENGTH
+    fun interviewEndsAt(startsAt: Instant): Instant = startsAt + RoomStatus.SLOT_LENGTH
 
     /**
      * 면접이 끝난 날(한국 시각)의 23:59:59. 자정을 걸친 면접도 끝난 날에 마감해 마감이 면접 종료보다 앞서지 않는다.
-     * 종료가 23:59:59를 넘는 초 미만 값이면(시작이 23:29:59.001~23:29:59.999) 당일 마감이 종료보다 앞서 제출 구간이 비므로,
+     * 종료가 23:59:59를 넘는 초 미만 값이면(시작이 23:09:59.001~23:09:59.999) 당일 마감이 종료보다 앞서 제출 구간이 비므로,
      * 종료의 다음 정각 초까지 마감을 미룬다. 종료가 정확히 23:59:59인 방을 포함해 그 밖의 모든 방은 23:59:59 그대로다
      */
     fun deadline(startsAt: Instant): Instant {
@@ -49,11 +46,11 @@ object EvaluationPolicy {
         hasEvaluation: Boolean,
     ): Boolean = hasEvaluation || now > deadline(startsAt)
 
-    /** 면접관이 면접자 서류를 보는 시간: 시작 1시간 전부터 평가 마감 정각까지. 권한 규칙 `RESUME_READ`와 같은 구간이다 */
+    /** 면접관이 면접자 서류를 보는 시간: 대기실 오픈(예약 시각, DOC-05)부터 평가 마감 정각까지. 권한 규칙 `RESUME_READ`와 같은 구간이다 */
     fun isDocumentsOpenAt(
         startsAt: Instant,
         now: Instant,
-    ): Boolean = now >= startsAt.minus(DOCUMENTS_LEAD) && now <= deadline(startsAt)
+    ): Boolean = now >= startsAt && now <= deadline(startsAt)
 
     /** 면접이 끝난 때부터 마감 정각까지. 권한 규칙 `EVALUATION_SUBMIT`과 같은 구간이다 */
     fun isOpenAt(

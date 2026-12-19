@@ -2,6 +2,7 @@ package com.depromeet.core.reservation.repository
 
 import com.depromeet.core.reservation.domain.InterviewRoom
 import jakarta.persistence.LockModeType
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -34,6 +35,32 @@ interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
         now: Instant,
         bookableAfter: Instant,
     ): List<InterviewRoom>
+
+    /**
+     * 인원 검사를 기다리는 방. 취소되지 않았고 검사하지 않았고 시작 시각이 [startsBefore] 이하인(예약 마감이 지난) 방을
+     * (시작 시각, ID) 순으로 주되 `(afterStartsAt, afterId)` 뒤의 것만 준다. 앞 방이 계속 실패해도 뒤 방으로 넘어가도록
+     * 호출하는 쪽이 마지막 방을 커서로 넘긴다. 부분 색인 `idx_interview_room_capacity_unchecked`를 탄다.
+     */
+    @Query(
+        """
+        select r.id as id, r.startsAt as startsAt from InterviewRoom r
+        where r.canceledAt is null and r.capacityCheckedAt is null and r.startsAt <= :startsBefore
+          and (r.startsAt > :afterStartsAt or (r.startsAt = :afterStartsAt and r.id > :afterId))
+        order by r.startsAt, r.id
+        """,
+    )
+    fun findAwaitingCapacityCheck(
+        startsBefore: Instant,
+        afterStartsAt: Instant,
+        afterId: Long,
+        pageable: Pageable,
+    ): List<AwaitingRoom>
+
+    /** [findAwaitingCapacityCheck]의 한 줄 */
+    interface AwaitingRoom {
+        val id: Long
+        val startsAt: Instant
+    }
 
     /** 취소할 방을 잠그고 읽는다. 예약이 들어오는 트랜잭션도 이 행을 잠가 취소와 순서를 맞춘다 (순서 2) */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
