@@ -135,7 +135,7 @@ class InterviewGrpcApiTest {
     // ---------- 응답 ----------
 
     @Test
-    fun `시작 시각과 30분 길이와 참가자를 예약 순서로 준다`() {
+    fun `면접 시작 시각(예약 시각 + 20분)과 30분 길이와 참가자를 예약 순서로 준다`() {
         val startsAt = Instant.parse("2026-12-20T05:00:00Z")
         val room = insertRoom(startsAt = startsAt, opensAt = Instant.now().minus(Duration.ofDays(1)))
         val interviewer = insertMember("iv@example.com", "면접관", 2)
@@ -148,7 +148,7 @@ class InterviewGrpcApiTest {
         val interview = get("interviews/$room")
 
         assertThat(interview.name).isEqualTo("interviews/$room")
-        assertThat(interview.startTime.seconds).isEqualTo(startsAt.epochSecond)
+        assertThat(interview.startTime.seconds).isEqualTo(startsAt.plusSeconds(20 * 60).epochSecond)
         assertThat(interview.duration.seconds).isEqualTo(30 * 60L)
         assertThat(interview.participantsList.map { it.memberId }).containsExactly("$first", "$interviewer", "$second")
         assertThat(interview.participantsList.map { it.role })

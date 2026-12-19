@@ -737,7 +737,13 @@ class RoomRequestApiTest {
             title: String = "인성면접 A룸",
             roomRequestId: Long? = null,
         ): String {
-            val startsAt = Instant.now().plus(Duration.ofDays(3))
+            val startsAt =
+                com.depromeet.core.reservation.domain.InterviewRoomPolicy
+                    .today(Instant.now())
+                    .plusDays(3)
+                    .atTime(20, 0)
+                    .atZone(com.depromeet.core.reservation.domain.InterviewRoomPolicy.ZONE)
+                    .toInstant()
             val link = if (roomRequestId != null) ""","roomRequestId":$roomRequestId""" else ""
             return """{"title":"$title","roomType":"PERSONALITY","startsAt":"$startsAt","intervieweeSeats":2,"interviewerSeats":2$link}"""
         }

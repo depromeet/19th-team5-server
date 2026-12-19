@@ -29,7 +29,7 @@ import java.time.ZoneOffset
 
 /**
  * 시각을 고정해 열람 구간의 경계를 정확히 본다. 설계: docs/design/evaluation.md 「서류 열람」.
- * 볼 수 있는 시간은 `startsAt - 1시간 <= now <= startsAt + 35분`이다. 1마이크로초로 경계를 가른다.
+ * 볼 수 있는 시간은 `startsAt - 1시간 <= now <= startsAt + 55분`이다. 1마이크로초로 경계를 가른다.
  */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
