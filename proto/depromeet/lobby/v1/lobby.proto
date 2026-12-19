@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package depromeet.lobby.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/depromeet/19th-team5-server/services/realtime/internal/lobbypb;lobbypb";
+option java_multiple_files = true;
+option java_outer_classname = "LobbyProto";
+option java_package = "com.depromeet.core.lobby.grpc.v1";
+
+// Serves member profiles for lobby entry and persists world chat messages sent
+// through the realtime server.
+// (-- aip.dev/not-precedent: This is internal server-to-server gRPC with a
+//     single client, so there is no HTTP transcoding and no GAPIC client.
+//     Ordinarily, every RPC needs a `google.api.http` annotation (AIP-127) and
+//     every resource needs List (AIP-121). `GetMember` distinguishes errors by
+//     status code alone (ADR-0030); `CreateChatMessage` attaches
+//     `google.rpc.ErrorInfo` only to distinguish profanity rejection from
+//     other `INVALID_ARGUMENT` errors. --)
+service LobbyService {
+  // Gets a member's public profile for lobby entry. Fails with
+  // `FAILED_PRECONDITION` if onboarding is incomplete, `NOT_FOUND` if the
+  // member does not exist or has withdrawn, and `INVALID_ARGUMENT` if `name`
+  // is malformed.
+  // (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
+  //     and using them would add the `googleapis` dependency (ADR-0030).
+  //     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
+  rpc GetMember(GetMemberRequest) returns (Member);
+
+  // Validates and persists a world chat message and returns the stored message
+  // with server-assigned ID, creation time, and optional reply snapshot. Fails
+  // with `INVALID_ARGUMENT` for invalid text (with `google.rpc.ErrorInfo`
+  // `reason = "PROFANITY_DETECTED"`, `domain = "depromeet.lobby.v1"` when
+  // blocked by the profanity dictionary), `NOT_FOUND` if the reply target does
+  // not exist or expired, and `PERMISSION_DENIED` if the sender has withdrawn.
+  // (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
+  //     and using them would add the `googleapis` dependency (ADR-0030).
+  //     Ordinarily, this needs `google.api.method_signature` (AIP-133). --)
+  rpc CreateChatMessage(CreateChatMessageRequest) returns (ChatMessage);
+}
+
+// A member's public profile shown in the lobby (MEM-07).
+// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+//     (ADR-0030). Ordinarily, this needs `google.api.resource` (AIP-123). --)
+message Member {
+  // The resource name of the member. Format: `members/{member}`, where
+  // `{member}` is a positive integer of 1 to 19 digits, for example
+  // `members/42`.
+  string name = 1;
+  // The member's nickname shown in the lobby. Must not be empty.
+  string nickname = 2;
+  // The member's avatar number, 1 or greater.
+  int32 avatar_id = 3;
+
+  // A member's self-reported career range (MEM-06). Unset when the member did
+  // not enter one. New values may be added; the realtime server rejects a
+  // response with a value it does not know.
+  enum CareerLevel {
+    // Not set (optional field left blank by the member).
+    CAREER_LEVEL_UNSPECIFIED = 0;
+    // Less than 1 year.
+    UNDER_1Y = 1;
+    // 1 to 3 years.
+    Y1_TO_3 = 2;
+    // 3 years or more.
+    OVER_3Y = 3;
+  }
+
+  // The member's career range, or `CAREER_LEVEL_UNSPECIFIED` if unset.
+  CareerLevel career_level = 4;
+  // How many ended interviews the member has attended as an interviewee
+  // (MEM-08). Must be 0 or greater.
+  int32 interviewee_count = 5;
+  // How many ended interviews the member has attended as an interviewer
+  // (MEM-08). Must be 0 or greater.
+  int32 interviewer_count = 6;
+}
+
+// A world chat message sent in the lobby (LOB-04 to LOB-07).
+// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+//     (ADR-0030). Ordinarily, this needs `google.api.resource` (AIP-123). --)
+message ChatMessage {
+  // The resource name of the chat message (output only).
+  // Format: `chatMessages/{chat_message}`.
+  string name = 1;
+  // The server-assigned message identifier (output only).
+  string message_id = 2;
+  // The sender's member ID, matching the WebSocket ticket `sub` claim
+  // (input only).
+  // (-- aip.dev/not-precedent: Keeps raw member ID consistent with
+  //     `interview.proto` and WebSocket ticket `sub` without extra prefix
+  //     parsing. Ordinarily, a field that refers to another resource holds its
+  //     resource name (AIP-122). --)
+  string member_id = 3;
+  // The sender's nickname shown to lobby participants (output only).
+  string sender_nickname = 4;
+  // The chat message text (1 to 200 grapheme clusters, single line, not blank).
+  string text = 5;
+  // When the message was persisted by core (output only).
+  google.protobuf.Timestamp create_time = 6;
+  // Optional ID of the message being replied to (input only).
+  // (-- aip.dev/not-precedent: Keeps raw message ID consistent with the
+  //     WebSocket `replyToMessageId` payload without extra prefix parsing.
+  //     Ordinarily, a field that refers to another resource holds its resource
+  //     name (AIP-122). --)
+  string reply_target_message_id = 7;
+  // Snapshot of the replied-to message when `reply_target_message_id` was set
+  // (output only).
+  ChatReply reply_target = 8;
+}
+
+// Request message for `LobbyService.GetMember`.
+message GetMemberRequest {
+  // The resource name of the member. Format: `members/{member}`, where
+  // `{member}` is a positive integer of 1 to 19 digits, for example
+  // `members/42`.
+  // (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here
+  //     (ADR-0030). Ordinarily, this needs `google.api.field_behavior`
+  //     (AIP-203) and `google.api.resource_reference` (AIP-131). --)
+  string name = 1;
+}
+
+// Request message for `LobbyService.CreateChatMessage`.
+// (-- api-linter: core::0133::request-id-field=disabled
+//     aip.dev/not-precedent: Chat message IDs are database auto-increment
+//     values assigned by core, so `chat_message_id` is omitted (AIP-133 data
+//     plane exception). --)
+message CreateChatMessageRequest {
+  // The chat message to create.
+  ChatMessage chat_message = 1;
+  // A unique UUID for idempotent retries (AIP-155).
+  string request_id = 2;
+}
+
+// Snapshot of the original message quoted by a chat reply (LOB-07).
+message ChatReply {
+  // The original message identifier.
+  string message_id = 1;
+  // The original sender's nickname, or "탈퇴한 사용자" if withdrawn (MEM-13).
+  string sender_nickname = 2;
+  // The original message text.
+  string text = 3;
+}

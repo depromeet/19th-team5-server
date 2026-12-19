@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobby"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/space"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/media/pion"
@@ -83,8 +84,17 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 		NewInterviewRoom: newInterviewRoom,
 	})
 
+	lobbySrv := lobby.NewServer(devTicketVerifier{}, devMemberStore{}, lobby.Options{
+		Logger:         logger,
+		OriginPatterns: originPatterns,
+		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) lobby.SpaceRoom {
+			return space.NewRoom(send)
+		},
+	})
+
 	mux := http.NewServeMux()
 	mux.Handle("/ws", roomSrv)
+	mux.Handle("/ws/lobby", lobbySrv)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// Best-effort write to the HTTP client; nothing to recover if the connection drops.
@@ -121,6 +131,9 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 	if err := roomSrv.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("room server shutdown failed", "err", err)
 	}
+	if err := lobbySrv.Shutdown(shutdownCtx); err != nil {
+		logger.Warn("lobby server shutdown failed", "err", err)
+	}
 	if err := driver.Close(); err != nil {
 		logger.Warn("voice driver close failed", "err", err)
 	}
@@ -154,6 +167,25 @@ func (s devReservationStore) Reservation(_ context.Context, _ string) (room.Rese
 			// One minute of seating and 15 minutes of interviewing.
 			Duration: 16 * time.Minute,
 		},
+	}, nil
+}
+
+type devMemberStore struct{}
+
+func (devMemberStore) Member(_ context.Context, memberID string) (lobby.Member, error) {
+	avatar := "1"
+	career := "Y1_TO_3"
+	if len(memberID)%2 == 0 {
+		avatar = "2"
+		career = ""
+	}
+	return lobby.Member{
+		MemberID:         memberID,
+		Nickname:         "로비_" + memberID,
+		Avatar:           avatar,
+		CareerLevel:      career,
+		IntervieweeCount: 1,
+		InterviewerCount: 2,
 	}, nil
 }
 

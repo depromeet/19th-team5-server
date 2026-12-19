@@ -23,6 +23,7 @@ import (
 	"uuid"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobby"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/space"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/ticket"
@@ -34,6 +35,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interviewpb"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobbypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -160,6 +162,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	driver := pion.NewDriver(udpConn, tcpListener, pion.Options{PublicIP: cfg.voicePublicIP})
 	voiceSrv := signaling.NewServer(driver, logger)
 	core := coreClient{core: interviewpb.NewInterviewServiceClient(coreConn)}
+	lobbyCore := lobbyClient{core: lobbypb.NewLobbyServiceClient(coreConn)}
 	var coreTracker asyncTracker
 
 	roomSrv := room.NewServer(verifier, core, room.Options{
@@ -176,9 +179,17 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 		},
 		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewIDs, core, &coreTracker, logger),
 	})
+	lobbySrv := lobby.NewServer(verifier, lobbyCore, lobby.Options{
+		Logger:         logger,
+		OriginPatterns: cfg.originPatterns,
+		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) lobby.SpaceRoom {
+			return space.NewRoom(send)
+		},
+	})
 
 	mux := http.NewServeMux()
 	mux.Handle("/ws", roomSrv)
+	mux.Handle("/ws/lobby", lobbySrv)
 	httpSrv := &http.Server{
 		Addr:              cfg.httpAddr,
 		Handler:           mux,
@@ -209,6 +220,9 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	}
 	if err := roomSrv.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("room server shutdown failed", "err", err)
+	}
+	if err := lobbySrv.Shutdown(shutdownCtx); err != nil {
+		logger.Warn("lobby server shutdown failed", "err", err)
 	}
 	coreTracker.closeAndWait()
 	if err := driver.Close(); err != nil {
@@ -531,4 +545,57 @@ func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 		})
 	}
 	return out, nil
+}
+
+// lobbyClient talks to core's LobbyService over gRPC.
+type lobbyClient struct {
+	core lobbypb.LobbyServiceClient
+}
+
+// Member loads the public profile for memberID. It maps FAILED_PRECONDITION,
+// NOT_FOUND, and INVALID_ARGUMENT to [lobby.ErrForbidden], and rejects a
+// response that breaks the contract's validity rules (RFC-0003).
+func (c lobbyClient) Member(ctx context.Context, memberID string) (lobby.Member, error) {
+	resp, err := c.core.GetMember(ctx, &lobbypb.GetMemberRequest{Name: "members/" + memberID})
+	if err != nil {
+		switch status.Code(err) {
+		case codes.FailedPrecondition, codes.NotFound, codes.InvalidArgument:
+			return lobby.Member{}, fmt.Errorf("%w: %w", lobby.ErrForbidden, err)
+		}
+		return lobby.Member{}, err
+	}
+	return memberFromProto(memberID, resp)
+}
+
+func memberFromProto(memberID string, in *lobbypb.Member) (lobby.Member, error) {
+	var careerLevel string
+	switch in.GetCareerLevel() {
+	case lobbypb.Member_CAREER_LEVEL_UNSPECIFIED:
+	case lobbypb.Member_UNDER_1Y:
+		careerLevel = "UNDER_1Y"
+	case lobbypb.Member_Y1_TO_3:
+		careerLevel = "Y1_TO_3"
+	case lobbypb.Member_OVER_3Y:
+		careerLevel = "OVER_3Y"
+	default:
+		return lobby.Member{}, fmt.Errorf("member %q has invalid career_level %v", memberID, in.GetCareerLevel())
+	}
+	switch {
+	case in.GetNickname() == "":
+		return lobby.Member{}, fmt.Errorf("member %q has empty nickname", memberID)
+	case in.GetAvatarId() <= 0:
+		return lobby.Member{}, fmt.Errorf("member %q has invalid avatar_id %d", memberID, in.GetAvatarId())
+	case in.GetIntervieweeCount() < 0:
+		return lobby.Member{}, fmt.Errorf("member %q has negative interviewee_count %d", memberID, in.GetIntervieweeCount())
+	case in.GetInterviewerCount() < 0:
+		return lobby.Member{}, fmt.Errorf("member %q has negative interviewer_count %d", memberID, in.GetInterviewerCount())
+	}
+	return lobby.Member{
+		MemberID:         memberID,
+		Nickname:         in.GetNickname(),
+		Avatar:           strconv.Itoa(int(in.GetAvatarId())),
+		CareerLevel:      careerLevel,
+		IntervieweeCount: int(in.GetIntervieweeCount()),
+		InterviewerCount: int(in.GetInterviewerCount()),
+	}, nil
 }
