@@ -42,14 +42,19 @@ interface InterviewerLikeRepository : JpaRepository<InterviewerLike, Long> {
     @Query("select l.interviewerReservationId from InterviewerLike l where l.intervieweeReservationId = :intervieweeReservationId")
     fun findGivenInterviewerIds(intervieweeReservationId: Long): List<Long>
 
-    /** 면접관 회원이 받은 좋아요 수. 방이 달라도 합친다. 수를 저장하는 컬럼은 없다 (ADR-0037과 같은 이유) */
+    /**
+     * 면접관 회원이 받은 좋아요 수. 방이 달라도 합치고, 탈퇴한 면접자가 보낸 좋아요는 세지 않는다.
+     * 수를 저장하는 컬럼은 없다 (ADR-0037과 같은 이유)
+     */
     @Query(
         value =
             """
             SELECT count(*)
             FROM interviewer_like l
             JOIN reservation r ON r.id = l.interviewer_reservation_id
-            WHERE r.member_id = :memberId
+            JOIN reservation t ON t.id = l.interviewee_reservation_id
+            JOIN member m ON m.id = t.member_id
+            WHERE r.member_id = :memberId AND m.status <> 'WITHDRAWN'
             """,
         nativeQuery = true,
     )

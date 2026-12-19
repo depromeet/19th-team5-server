@@ -235,8 +235,11 @@ class LikeApiTest {
     }
 
     @Test
-    fun `탈퇴한 면접자가 보낸 좋아요도 받은 수에 센다`() {
+    fun `탈퇴한 면접자가 보낸 좋아요는 받은 수에 세지 않는다`() {
         mockMvc.put(likePath(interviewee, interviewer1)) { bearer(token) }.andExpect { status { isNoContent() } }
+        insertLike(otherInterviewee, interviewer1)
+        assertThat(likeRepository.countReceived(memberId("i1@example.com"))).isEqualTo(2)
+
         jdbc.update("UPDATE member SET status = 'WITHDRAWN', nickname = NULL, avatar_id = NULL WHERE email = 'me@example.com'")
 
         assertThat(likeRepository.countReceived(memberId("i1@example.com"))).isEqualTo(1)
