@@ -37,6 +37,7 @@ func main() {
 	voiceUDPAddr := flag.String("voice_udp_addr", "127.0.0.1:50000", "voice UDP listen address")
 	voiceTCPAddr := flag.String("voice_tcp_addr", "127.0.0.1:50000", "voice TCP listen address")
 	origins := flag.String("origins", "", "comma-separated allowed WebSocket origin patterns")
+	startDelay := flag.Duration("start_delay", devStartDelay, "delay before SEATING starts")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -48,13 +49,13 @@ func main() {
 		}
 	}
 
-	if err := run(logger, *httpAddr, *voiceUDPAddr, *voiceTCPAddr, originPatterns); err != nil {
+	if err := run(logger, *httpAddr, *voiceUDPAddr, *voiceTCPAddr, originPatterns, *startDelay); err != nil {
 		logger.Error("realtime-dev server failed", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, originPatterns []string) error {
+func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, originPatterns []string, startDelay time.Duration) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -70,7 +71,7 @@ func run(logger *slog.Logger, httpAddr, voiceUDPAddr, voiceTCPAddr string, origi
 	driver := pion.NewDriver(udpConn, tcpListener, pion.Options{})
 	voiceSrv := signaling.NewServer(driver, logger)
 
-	roomSrv := room.NewServer(devTicketVerifier{}, devReservationStore{}, room.Options{
+	roomSrv := room.NewServer(devTicketVerifier{}, devReservationStore{startDelay: startDelay}, room.Options{
 		Logger:         logger,
 		OriginPatterns: originPatterns,
 		NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
@@ -134,10 +135,12 @@ func (devTicketVerifier) Verify(_ context.Context, ticket string) (string, error
 }
 
 // devReservationStore returns four fixed participants for any interview ID,
-// with an interview that starts devStartDelay after the room is created.
-type devReservationStore struct{}
+// with an interview that starts startDelay after the room is created.
+type devReservationStore struct {
+	startDelay time.Duration
+}
 
-func (devReservationStore) Reservation(_ context.Context, _ string) (room.Reservation, error) {
+func (s devReservationStore) Reservation(_ context.Context, _ string) (room.Reservation, error) {
 	return room.Reservation{
 		Members: []room.Member{
 			{MemberID: "m1", Nickname: "면접관1", Role: room.RoleInterviewer, Avatar: "1"},
@@ -146,7 +149,7 @@ func (devReservationStore) Reservation(_ context.Context, _ string) (room.Reserv
 			{MemberID: "m4", Nickname: "면접자2", Role: room.RoleInterviewee, Avatar: "2"},
 		},
 		Schedule: room.Schedule{
-			StartTime: time.Now().Add(devStartDelay),
+			StartTime: time.Now().Add(s.startDelay),
 			// One minute of seating and 15 minutes of interviewing.
 			Duration: 16 * time.Minute,
 		},
@@ -155,7 +158,7 @@ func (devReservationStore) Reservation(_ context.Context, _ string) (room.Reserv
 
 // newInterviewRoom starts each room's interview with its reserved timetable
 // and counts the reserved interviewees.
-func newInterviewRoom(send func(ctx context.Context, participantID string, msg []byte), _ string, res room.Reservation) room.InterviewRoom {
+func newInterviewRoom(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), _ string, res room.Reservation) room.InterviewRoom {
 	var interviewees int
 	for _, m := range res.Members {
 		if m.Role == room.RoleInterviewee {
@@ -165,5 +168,6 @@ func newInterviewRoom(send func(ctx context.Context, participantID string, msg [
 	return interview.NewRoom(send, interview.Options{
 		Schedule:             interview.Schedule(res.Schedule),
 		ExpectedInterviewees: interviewees,
+		OnStageChange:        onStageChange,
 	})
 }

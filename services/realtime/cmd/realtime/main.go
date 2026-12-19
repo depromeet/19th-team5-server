@@ -224,7 +224,7 @@ func parsePublicIP(s string) (netip.Addr, error) {
 // listed in demoInterviewIDs ignore their start time and wait for an
 // interviewer to start them.
 func interviewRoomFactory(demoInterviewIDs []string) room.InterviewRoomFactory {
-	return func(send func(ctx context.Context, participantID string, msg []byte), interviewID string, res room.Reservation) room.InterviewRoom {
+	return func(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), interviewID string, res room.Reservation) room.InterviewRoom {
 		var interviewees int
 		for _, m := range res.Members {
 			if m.Role == room.RoleInterviewee {
@@ -235,6 +235,7 @@ func interviewRoomFactory(demoInterviewIDs []string) room.InterviewRoomFactory {
 			Schedule:             interview.Schedule(res.Schedule),
 			ExpectedInterviewees: interviewees,
 			ManualStart:          slices.Contains(demoInterviewIDs, interviewID),
+			OnStageChange:        onStageChange,
 		})
 	}
 }
