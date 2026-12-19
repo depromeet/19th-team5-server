@@ -21,12 +21,12 @@
 | `LOCKED` | 시작 1시간 전 ~ 시작 | 예약·취소 불가 |
 | `WAITING` | 시작 ~ +20분 | 대기실 |
 | `IN_PROGRESS` | +20분 ~ +50분 | 면접 진행 |
-| `FINISHED` | +50분 이후 | 조기 종료돼도 이 값은 `startsAt` + 50분 뒤에야 바뀐다 |
+| `FINISHED` | +50분 이후 | 조기 종료돼도 이 응답의 값은 `startsAt` + 50분 뒤에야 바뀐다 |
 | `CANCELED` | | 운영자 취소 또는 인원 미달 자동 취소 |
 
 `status`는 저장하지 않고 **요청 시각으로 계산**합니다. 경계 시각은 뒤 상태에 속합니다(시작 1시간 전 정각부터 `LOCKED`).
 
-> 이 응답은 **조기 종료를 알려 주지 않습니다.** 면접이 조기 종료돼도 `endsAt`은 그대로고 `status`는 예정 종료 시각 전까지 `IN_PROGRESS`입니다. 종료는 실시간 API의 종료 통지로 받습니다.
+> 조기 종료(`INT-08`: 면접 중 면접관 한 명이 종료하면 전원 종료)는 서버에 저장되지만 **방 응답에는 반영되지 않습니다.** 조기 종료돼도 `endsAt`은 그대로고 `status`는 예정 종료 시각 전까지 `IN_PROGRESS`입니다. 화면 전환은 실시간 API의 종료 통지로 하고, 평가표 제출이 열리는 시점에만 서버가 실제 종료 시각을 씁니다([feedback.md](feedback.md)).
 
 ---
 
@@ -40,7 +40,7 @@
 | `title` | string | |
 | `roomType` | string | `PERSONALITY` |
 | `startsAt` | string | 시작(대기실 오픈) 시각 |
-| `endsAt` | string | 항상 `startsAt` + 50분. 조기 종료돼도 바뀌지 않는다 |
+| `endsAt` | string | 항상 `startsAt` + 50분(예정 종료). 면접관이 조기 종료(`INT-08`)해도 이 응답에서는 바뀌지 않는다 |
 | `status` | string | 위 표 |
 | `seats.INTERVIEWEE` | `{ total, remaining }` | 면접자 자리. `remaining`은 정원에서 취소되지 않은 예약을 뺀 값(0 이상) |
 | `seats.INTERVIEWER` | `{ total, remaining }` | 면접관 자리 |
