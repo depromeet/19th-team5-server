@@ -77,6 +77,65 @@ func (Participant_Role) EnumDescriptor() ([]byte, []int) {
 	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{2, 0}
 }
 
+// A participant's self-reported career range (MEM-06). Unset when the member
+// did not enter one. New values may be added; the realtime server rejects a
+// response with a value it does not know.
+type Participant_CareerLevel int32
+
+const (
+	// Not set (optional field left blank by the member).
+	Participant_CAREER_LEVEL_UNSPECIFIED Participant_CareerLevel = 0
+	// Less than 1 year.
+	Participant_UNDER_1Y Participant_CareerLevel = 1
+	// 1 to 3 years.
+	Participant_Y1_TO_3 Participant_CareerLevel = 2
+	// 3 years or more.
+	Participant_OVER_3Y Participant_CareerLevel = 3
+)
+
+// Enum value maps for Participant_CareerLevel.
+var (
+	Participant_CareerLevel_name = map[int32]string{
+		0: "CAREER_LEVEL_UNSPECIFIED",
+		1: "UNDER_1Y",
+		2: "Y1_TO_3",
+		3: "OVER_3Y",
+	}
+	Participant_CareerLevel_value = map[string]int32{
+		"CAREER_LEVEL_UNSPECIFIED": 0,
+		"UNDER_1Y":                 1,
+		"Y1_TO_3":                  2,
+		"OVER_3Y":                  3,
+	}
+)
+
+func (x Participant_CareerLevel) Enum() *Participant_CareerLevel {
+	p := new(Participant_CareerLevel)
+	*p = x
+	return p
+}
+
+func (x Participant_CareerLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Participant_CareerLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_depromeet_interview_v1_interview_proto_enumTypes[1].Descriptor()
+}
+
+func (Participant_CareerLevel) Type() protoreflect.EnumType {
+	return &file_depromeet_interview_v1_interview_proto_enumTypes[1]
+}
+
+func (x Participant_CareerLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Participant_CareerLevel.Descriptor instead.
+func (Participant_CareerLevel) EnumDescriptor() ([]byte, []int) {
+	return file_depromeet_interview_v1_interview_proto_rawDescGZIP(), []int{2, 1}
+}
+
 // Why the interview was canceled by the realtime server. New values may be
 // added.
 type CancelInterviewRequest_Reason int32
@@ -116,11 +175,11 @@ func (x CancelInterviewRequest_Reason) String() string {
 }
 
 func (CancelInterviewRequest_Reason) Descriptor() protoreflect.EnumDescriptor {
-	return file_depromeet_interview_v1_interview_proto_enumTypes[1].Descriptor()
+	return file_depromeet_interview_v1_interview_proto_enumTypes[2].Descriptor()
 }
 
 func (CancelInterviewRequest_Reason) Type() protoreflect.EnumType {
-	return &file_depromeet_interview_v1_interview_proto_enumTypes[1]
+	return &file_depromeet_interview_v1_interview_proto_enumTypes[2]
 }
 
 func (x CancelInterviewRequest_Reason) Number() protoreflect.EnumNumber {
@@ -283,10 +342,19 @@ type Participant struct {
 	Nickname string `protobuf:"bytes,2,opt,name=nickname,proto3" json:"nickname,omitempty"`
 	// The participant's role in the interview.
 	Role Participant_Role `protobuf:"varint,3,opt,name=role,proto3,enum=depromeet.interview.v1.Participant_Role" json:"role,omitempty"`
-	// The member's onboarding avatar number, 1 or greater.
-	AvatarId      int32 `protobuf:"varint,4,opt,name=avatar_id,json=avatarId,proto3" json:"avatar_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The avatar number shown in the room, 1 or greater. For an interviewer,
+	// core picks from the avatar set by reservation ID (MEM-05).
+	AvatarId int32 `protobuf:"varint,4,opt,name=avatar_id,json=avatarId,proto3" json:"avatar_id,omitempty"`
+	// The participant's career range, or `CAREER_LEVEL_UNSPECIFIED` if unset.
+	CareerLevel Participant_CareerLevel `protobuf:"varint,5,opt,name=career_level,json=careerLevel,proto3,enum=depromeet.interview.v1.Participant_CareerLevel" json:"career_level,omitempty"`
+	// How many ended interviews the member has attended as an interviewee (MEM-08).
+	// Must be 0 or greater.
+	IntervieweeCount int32 `protobuf:"varint,6,opt,name=interviewee_count,json=intervieweeCount,proto3" json:"interviewee_count,omitempty"`
+	// How many ended interviews the member has attended as an interviewer (MEM-08).
+	// Must be 0 or greater.
+	InterviewerCount int32 `protobuf:"varint,7,opt,name=interviewer_count,json=interviewerCount,proto3" json:"interviewer_count,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Participant) Reset() {
@@ -343,6 +411,27 @@ func (x *Participant) GetRole() Participant_Role {
 func (x *Participant) GetAvatarId() int32 {
 	if x != nil {
 		return x.AvatarId
+	}
+	return 0
+}
+
+func (x *Participant) GetCareerLevel() Participant_CareerLevel {
+	if x != nil {
+		return x.CareerLevel
+	}
+	return Participant_CAREER_LEVEL_UNSPECIFIED
+}
+
+func (x *Participant) GetIntervieweeCount() int32 {
+	if x != nil {
+		return x.IntervieweeCount
+	}
+	return 0
+}
+
+func (x *Participant) GetInterviewerCount() int32 {
+	if x != nil {
+		return x.InterviewerCount
 	}
 	return 0
 }
@@ -924,16 +1013,24 @@ const file_depromeet_interview_v1_interview_proto_rawDesc = "" +
 	"\bduration\x18\a \x01(\v2\x19.google.protobuf.DurationR\bduration\x12O\n" +
 	"\x16waiting_room_open_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x13waitingRoomOpenTimeJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x0fcommon_durationR\x0fcustom_durationR\rfree_duration\")\n" +
 	"\x13GetInterviewRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\xe1\x01\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\xe4\x03\n" +
 	"\vParticipant\x12\x1b\n" +
 	"\tmember_id\x18\x01 \x01(\tR\bmemberId\x12\x1a\n" +
 	"\bnickname\x18\x02 \x01(\tR\bnickname\x12<\n" +
 	"\x04role\x18\x03 \x01(\x0e2(.depromeet.interview.v1.Participant.RoleR\x04role\x12\x1b\n" +
-	"\tavatar_id\x18\x04 \x01(\x05R\bavatarId\">\n" +
+	"\tavatar_id\x18\x04 \x01(\x05R\bavatarId\x12R\n" +
+	"\fcareer_level\x18\x05 \x01(\x0e2/.depromeet.interview.v1.Participant.CareerLevelR\vcareerLevel\x12+\n" +
+	"\x11interviewee_count\x18\x06 \x01(\x05R\x10intervieweeCount\x12+\n" +
+	"\x11interviewer_count\x18\a \x01(\x05R\x10interviewerCount\">\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vINTERVIEWER\x10\x01\x12\x0f\n" +
-	"\vINTERVIEWEE\x10\x02\"\x87\x01\n" +
+	"\vINTERVIEWEE\x10\x02\"S\n" +
+	"\vCareerLevel\x12\x1c\n" +
+	"\x18CAREER_LEVEL_UNSPECIFIED\x10\x00\x12\f\n" +
+	"\bUNDER_1Y\x10\x01\x12\v\n" +
+	"\aY1_TO_3\x10\x02\x12\v\n" +
+	"\aOVER_3Y\x10\x03\"\x87\x01\n" +
 	"\x17RecordAttendanceRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tmember_id\x18\x02 \x01(\tR\bmemberId\x12;\n" +
@@ -995,57 +1092,59 @@ func file_depromeet_interview_v1_interview_proto_rawDescGZIP() []byte {
 	return file_depromeet_interview_v1_interview_proto_rawDescData
 }
 
-var file_depromeet_interview_v1_interview_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_depromeet_interview_v1_interview_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_depromeet_interview_v1_interview_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_depromeet_interview_v1_interview_proto_goTypes = []any{
 	(Participant_Role)(0),                  // 0: depromeet.interview.v1.Participant.Role
-	(CancelInterviewRequest_Reason)(0),     // 1: depromeet.interview.v1.CancelInterviewRequest.Reason
-	(*Interview)(nil),                      // 2: depromeet.interview.v1.Interview
-	(*GetInterviewRequest)(nil),            // 3: depromeet.interview.v1.GetInterviewRequest
-	(*Participant)(nil),                    // 4: depromeet.interview.v1.Participant
-	(*RecordAttendanceRequest)(nil),        // 5: depromeet.interview.v1.RecordAttendanceRequest
-	(*RecordAttendanceResponse)(nil),       // 6: depromeet.interview.v1.RecordAttendanceResponse
-	(*ReportDropoutRequest)(nil),           // 7: depromeet.interview.v1.ReportDropoutRequest
-	(*ReportDropoutResponse)(nil),          // 8: depromeet.interview.v1.ReportDropoutResponse
-	(*FinishInterviewRequest)(nil),         // 9: depromeet.interview.v1.FinishInterviewRequest
-	(*FinishInterviewResponse)(nil),        // 10: depromeet.interview.v1.FinishInterviewResponse
-	(*CancelInterviewRequest)(nil),         // 11: depromeet.interview.v1.CancelInterviewRequest
-	(*CancelInterviewResponse)(nil),        // 12: depromeet.interview.v1.CancelInterviewResponse
-	(*InterviewQuestion)(nil),              // 13: depromeet.interview.v1.InterviewQuestion
-	(*CreateInterviewQuestionRequest)(nil), // 14: depromeet.interview.v1.CreateInterviewQuestionRequest
-	(*timestamppb.Timestamp)(nil),          // 15: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),            // 16: google.protobuf.Duration
+	(Participant_CareerLevel)(0),           // 1: depromeet.interview.v1.Participant.CareerLevel
+	(CancelInterviewRequest_Reason)(0),     // 2: depromeet.interview.v1.CancelInterviewRequest.Reason
+	(*Interview)(nil),                      // 3: depromeet.interview.v1.Interview
+	(*GetInterviewRequest)(nil),            // 4: depromeet.interview.v1.GetInterviewRequest
+	(*Participant)(nil),                    // 5: depromeet.interview.v1.Participant
+	(*RecordAttendanceRequest)(nil),        // 6: depromeet.interview.v1.RecordAttendanceRequest
+	(*RecordAttendanceResponse)(nil),       // 7: depromeet.interview.v1.RecordAttendanceResponse
+	(*ReportDropoutRequest)(nil),           // 8: depromeet.interview.v1.ReportDropoutRequest
+	(*ReportDropoutResponse)(nil),          // 9: depromeet.interview.v1.ReportDropoutResponse
+	(*FinishInterviewRequest)(nil),         // 10: depromeet.interview.v1.FinishInterviewRequest
+	(*FinishInterviewResponse)(nil),        // 11: depromeet.interview.v1.FinishInterviewResponse
+	(*CancelInterviewRequest)(nil),         // 12: depromeet.interview.v1.CancelInterviewRequest
+	(*CancelInterviewResponse)(nil),        // 13: depromeet.interview.v1.CancelInterviewResponse
+	(*InterviewQuestion)(nil),              // 14: depromeet.interview.v1.InterviewQuestion
+	(*CreateInterviewQuestionRequest)(nil), // 15: depromeet.interview.v1.CreateInterviewQuestionRequest
+	(*timestamppb.Timestamp)(nil),          // 16: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),            // 17: google.protobuf.Duration
 }
 var file_depromeet_interview_v1_interview_proto_depIdxs = []int32{
-	15, // 0: depromeet.interview.v1.Interview.start_time:type_name -> google.protobuf.Timestamp
-	4,  // 1: depromeet.interview.v1.Interview.participants:type_name -> depromeet.interview.v1.Participant
-	16, // 2: depromeet.interview.v1.Interview.duration:type_name -> google.protobuf.Duration
-	15, // 3: depromeet.interview.v1.Interview.waiting_room_open_time:type_name -> google.protobuf.Timestamp
+	16, // 0: depromeet.interview.v1.Interview.start_time:type_name -> google.protobuf.Timestamp
+	5,  // 1: depromeet.interview.v1.Interview.participants:type_name -> depromeet.interview.v1.Participant
+	17, // 2: depromeet.interview.v1.Interview.duration:type_name -> google.protobuf.Duration
+	16, // 3: depromeet.interview.v1.Interview.waiting_room_open_time:type_name -> google.protobuf.Timestamp
 	0,  // 4: depromeet.interview.v1.Participant.role:type_name -> depromeet.interview.v1.Participant.Role
-	15, // 5: depromeet.interview.v1.RecordAttendanceRequest.attend_time:type_name -> google.protobuf.Timestamp
-	15, // 6: depromeet.interview.v1.ReportDropoutRequest.dropout_time:type_name -> google.protobuf.Timestamp
-	15, // 7: depromeet.interview.v1.FinishInterviewRequest.finish_time:type_name -> google.protobuf.Timestamp
-	1,  // 8: depromeet.interview.v1.CancelInterviewRequest.reason:type_name -> depromeet.interview.v1.CancelInterviewRequest.Reason
-	15, // 9: depromeet.interview.v1.CancelInterviewRequest.cancel_time:type_name -> google.protobuf.Timestamp
-	15, // 10: depromeet.interview.v1.InterviewQuestion.ask_time:type_name -> google.protobuf.Timestamp
-	13, // 11: depromeet.interview.v1.CreateInterviewQuestionRequest.interview_question:type_name -> depromeet.interview.v1.InterviewQuestion
-	3,  // 12: depromeet.interview.v1.InterviewService.GetInterview:input_type -> depromeet.interview.v1.GetInterviewRequest
-	5,  // 13: depromeet.interview.v1.InterviewService.RecordAttendance:input_type -> depromeet.interview.v1.RecordAttendanceRequest
-	7,  // 14: depromeet.interview.v1.InterviewService.ReportDropout:input_type -> depromeet.interview.v1.ReportDropoutRequest
-	9,  // 15: depromeet.interview.v1.InterviewService.FinishInterview:input_type -> depromeet.interview.v1.FinishInterviewRequest
-	11, // 16: depromeet.interview.v1.InterviewService.CancelInterview:input_type -> depromeet.interview.v1.CancelInterviewRequest
-	14, // 17: depromeet.interview.v1.InterviewService.CreateInterviewQuestion:input_type -> depromeet.interview.v1.CreateInterviewQuestionRequest
-	2,  // 18: depromeet.interview.v1.InterviewService.GetInterview:output_type -> depromeet.interview.v1.Interview
-	6,  // 19: depromeet.interview.v1.InterviewService.RecordAttendance:output_type -> depromeet.interview.v1.RecordAttendanceResponse
-	8,  // 20: depromeet.interview.v1.InterviewService.ReportDropout:output_type -> depromeet.interview.v1.ReportDropoutResponse
-	10, // 21: depromeet.interview.v1.InterviewService.FinishInterview:output_type -> depromeet.interview.v1.FinishInterviewResponse
-	12, // 22: depromeet.interview.v1.InterviewService.CancelInterview:output_type -> depromeet.interview.v1.CancelInterviewResponse
-	13, // 23: depromeet.interview.v1.InterviewService.CreateInterviewQuestion:output_type -> depromeet.interview.v1.InterviewQuestion
-	18, // [18:24] is the sub-list for method output_type
-	12, // [12:18] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	1,  // 5: depromeet.interview.v1.Participant.career_level:type_name -> depromeet.interview.v1.Participant.CareerLevel
+	16, // 6: depromeet.interview.v1.RecordAttendanceRequest.attend_time:type_name -> google.protobuf.Timestamp
+	16, // 7: depromeet.interview.v1.ReportDropoutRequest.dropout_time:type_name -> google.protobuf.Timestamp
+	16, // 8: depromeet.interview.v1.FinishInterviewRequest.finish_time:type_name -> google.protobuf.Timestamp
+	2,  // 9: depromeet.interview.v1.CancelInterviewRequest.reason:type_name -> depromeet.interview.v1.CancelInterviewRequest.Reason
+	16, // 10: depromeet.interview.v1.CancelInterviewRequest.cancel_time:type_name -> google.protobuf.Timestamp
+	16, // 11: depromeet.interview.v1.InterviewQuestion.ask_time:type_name -> google.protobuf.Timestamp
+	14, // 12: depromeet.interview.v1.CreateInterviewQuestionRequest.interview_question:type_name -> depromeet.interview.v1.InterviewQuestion
+	4,  // 13: depromeet.interview.v1.InterviewService.GetInterview:input_type -> depromeet.interview.v1.GetInterviewRequest
+	6,  // 14: depromeet.interview.v1.InterviewService.RecordAttendance:input_type -> depromeet.interview.v1.RecordAttendanceRequest
+	8,  // 15: depromeet.interview.v1.InterviewService.ReportDropout:input_type -> depromeet.interview.v1.ReportDropoutRequest
+	10, // 16: depromeet.interview.v1.InterviewService.FinishInterview:input_type -> depromeet.interview.v1.FinishInterviewRequest
+	12, // 17: depromeet.interview.v1.InterviewService.CancelInterview:input_type -> depromeet.interview.v1.CancelInterviewRequest
+	15, // 18: depromeet.interview.v1.InterviewService.CreateInterviewQuestion:input_type -> depromeet.interview.v1.CreateInterviewQuestionRequest
+	3,  // 19: depromeet.interview.v1.InterviewService.GetInterview:output_type -> depromeet.interview.v1.Interview
+	7,  // 20: depromeet.interview.v1.InterviewService.RecordAttendance:output_type -> depromeet.interview.v1.RecordAttendanceResponse
+	9,  // 21: depromeet.interview.v1.InterviewService.ReportDropout:output_type -> depromeet.interview.v1.ReportDropoutResponse
+	11, // 22: depromeet.interview.v1.InterviewService.FinishInterview:output_type -> depromeet.interview.v1.FinishInterviewResponse
+	13, // 23: depromeet.interview.v1.InterviewService.CancelInterview:output_type -> depromeet.interview.v1.CancelInterviewResponse
+	14, // 24: depromeet.interview.v1.InterviewService.CreateInterviewQuestion:output_type -> depromeet.interview.v1.InterviewQuestion
+	19, // [19:25] is the sub-list for method output_type
+	13, // [13:19] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_depromeet_interview_v1_interview_proto_init() }
@@ -1058,7 +1157,7 @@ func file_depromeet_interview_v1_interview_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_depromeet_interview_v1_interview_proto_rawDesc), len(file_depromeet_interview_v1_interview_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,

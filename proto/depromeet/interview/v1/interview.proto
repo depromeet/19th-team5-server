@@ -112,8 +112,32 @@ message Participant {
 
   // The participant's role in the interview.
   Role role = 3;
-  // The member's onboarding avatar number, 1 or greater.
+  // The avatar number shown in the room, 1 or greater. For an interviewer,
+  // core picks from the avatar set by reservation ID (MEM-05).
   int32 avatar_id = 4;
+
+  // A participant's self-reported career range (MEM-06). Unset when the member
+  // did not enter one. New values may be added; the realtime server rejects a
+  // response with a value it does not know.
+  enum CareerLevel {
+    // Not set (optional field left blank by the member).
+    CAREER_LEVEL_UNSPECIFIED = 0;
+    // Less than 1 year.
+    UNDER_1Y = 1;
+    // 1 to 3 years.
+    Y1_TO_3 = 2;
+    // 3 years or more.
+    OVER_3Y = 3;
+  }
+
+  // The participant's career range, or `CAREER_LEVEL_UNSPECIFIED` if unset.
+  CareerLevel career_level = 5;
+  // How many ended interviews the member has attended as an interviewee (MEM-08).
+  // Must be 0 or greater.
+  int32 interviewee_count = 6;
+  // How many ended interviews the member has attended as an interviewer (MEM-08).
+  // Must be 0 or greater.
+  int32 interviewer_count = 7;
 }
 
 // Request message for `InterviewService.RecordAttendance`.
