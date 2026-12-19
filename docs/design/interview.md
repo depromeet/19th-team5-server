@@ -1,6 +1,6 @@
 # 면접 진행 설계
 
-담당: happyhun | 최종 갱신: 2026-12-10
+담당: happyhun | 최종 갱신: 2026-12-19
 
 ## 개요
 
@@ -50,7 +50,7 @@ stateDiagram-v2
 - core는 면접 전체 길이(`duration`)를 시작 시각부터 세어 준다. `INTERVIEWING`은 착석이 언제 끝났든 시작 시각 + `duration`에 끝난다([ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)).
 - `SEATING`은 실제로 들어간 시각부터 60초를 센다. 그래서 첫 입장이 시작 시각보다 늦으면 `INTERVIEWING`이 그만큼 짧아지고, 끝 시각이 지난 뒤 방이 다시 만들어지면 착석 뒤 바로 `FINISHED`가 된다.
 - 시연방은 위 규칙과 다르다. 아래 "시연방"을 본다.
-- `FINISHED`는 종료 상태이며 타이머를 걸지 않고 `stageEndTime`을 생략한다. 방, 연결, 음성은 강제로 닫지 않고 그대로 둔다([ADR-0028](../adr/0028-interview-manage-stage-in-memory.md)). 참가자가 모두 나가면 면접방 규칙대로 방이 지워진다.
+- `FINISHED`는 종료 상태이며 타이머를 걸지 않고 `stageEndTime`을 생략한다. WebSocket 연결과 방은 종료 화면 표시를 위해 그대로 두고, 방의 음성 연결은 즉시 닫는다([ADR-0051](../adr/0051-voice-group-subscription-and-close-on-finish.md), [서비스 정책](../policy.md) `INT-08`). 참가자가 모두 나가면 면접방 규칙대로 방이 지워진다.
 - 입장, 퇴장, 메시지, 타이머 만료는 방마다 들어온 순서대로 하나씩 처리한다. 타이머 만료는 그 타이머를 건 단계가 아직 현재 단계일 때만 전이시키고, 그 사이 다른 전이가 있었으면 무시한다.
 
 ### 시연방
@@ -129,7 +129,7 @@ sequenceDiagram
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
 | 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·역할), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
-| 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지 |
+| 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림(면접방이 음성 구독 그룹 전환과 `FINISHED` 음성 종료에 쓴다) |
 
 ## API
 
@@ -189,3 +189,4 @@ sequenceDiagram
 - [ADR-0041: 면접 진행의 1·2·3부를 `INTERVIEWING` 단계 하나로 합친다](../adr/0041-interview-merge-parts-into-one-stage.md)
 - [ADR-0030: 실시간 서버는 core의 `GetInterview` 하나로 면접 시간표와 참가자 목록을 받는다](../adr/0030-room-get-interview-over-grpc.md)
 - [ADR-0031: 실시간 서버는 JWKS 캐시를 직접 짜고, 면접 진행 방은 core 예약을 받은 뒤 만든다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)
+- [ADR-0051: 음성 시그널링은 도메인 중립 구독 그룹으로 대기실 음성을 분리하고, 면접 종료 시 음성 연결을 즉시 닫는다](../adr/0051-voice-group-subscription-and-close-on-finish.md)

@@ -60,6 +60,7 @@ type wsVoiceClient struct {
 	ws           *websocket.Conn
 	pid          string
 	participants []wsParticipant
+	stage        string
 	pc           *webrtc.PeerConnection
 	mic          *webrtc.TrackLocalStaticRTP
 	micOn        bool
@@ -198,6 +199,16 @@ func (c *wsVoiceClient) readLoop(ctx context.Context, ws *websocket.Conn, joined
 			c.mu.Unlock()
 		case "voice.offer":
 			c.handleOffer(ctx, env.Payload)
+		case "interview.state":
+			var p struct {
+				Stage string `json:"stage"`
+			}
+			if err := json.Unmarshal(env.Payload, &p); err != nil {
+				continue
+			}
+			c.mu.Lock()
+			c.stage = p.Stage
+			c.mu.Unlock()
 		}
 	}
 }
@@ -528,13 +539,14 @@ func TestInterviewStageOverWebSocket(t *testing.T) {
 		},
 		room.Options{
 			Logger: slog.New(slog.DiscardHandler),
-			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), _ string, _ room.Reservation) room.InterviewRoom {
+			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), _ string, _ room.Reservation) room.InterviewRoom {
 				return interview.NewRoom(send, interview.Options{
 					Schedule: interview.Schedule{
 						StartTime: time.Now(),
 						Duration:  3 * time.Hour,
 					},
 					ExpectedInterviewees: 1,
+					OnStageChange:        onStageChange,
 				})
 			},
 		},
@@ -588,4 +600,174 @@ func TestInterviewStageOverWebSocket(t *testing.T) {
 		t.Errorf("ws2 interview.state diff (-want +got):\n%s", diff)
 	}
 
+}
+
+func (c *wsVoiceClient) heardSince(streamID string, since time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.heard[streamID].After(since)
+}
+
+func (c *wsVoiceClient) waitStage(want string) error {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c.mu.Lock()
+		got := c.stage
+		c.mu.Unlock()
+		if got == want {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s stage = %q, want %q", c.ticket, got, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestVoiceWaitingSeatingAndFinishOverWebSocket(t *testing.T) {
+	ctx := t.Context()
+
+	var lc net.ListenConfig
+	udp, err := lc.ListenPacket(ctx, "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ListenPacket() failed: %v", err)
+	}
+	tcp, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		if closeErr := udp.Close(); closeErr != nil {
+			t.Errorf("udp.Close() failed: %v", closeErr)
+		}
+		t.Fatalf("Listen() failed: %v", err)
+	}
+	driver := pion.NewDriver(udp, tcp, pion.Options{})
+	t.Cleanup(func() {
+		t.Helper()
+		if err := driver.Close(); err != nil {
+			t.Errorf("Driver.Close() failed: %v", err)
+		}
+	})
+
+	voiceSrv := signaling.NewServer(driver, slog.New(slog.DiscardHandler))
+	roomSrv := room.NewServer(
+		mapVerifier{"t1": "m1", "t2": "m2", "t3": "m3"},
+		staticStore{
+			{MemberID: "m1", Nickname: "I1", Role: room.RoleInterviewer, Avatar: "1"},
+			{MemberID: "m2", Nickname: "I2", Role: room.RoleInterviewer, Avatar: "2"},
+			{MemberID: "m3", Nickname: "E1", Role: room.RoleInterviewee, Avatar: "1"},
+		},
+		room.Options{
+			Logger: slog.New(slog.DiscardHandler),
+			NewVoiceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.VoiceRoom {
+				return voiceSrv.NewRoom(send)
+			},
+			NewInterviewRoom: func(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), _ string, _ room.Reservation) room.InterviewRoom {
+				return interview.NewRoom(send, interview.Options{
+					Schedule: interview.Schedule{
+						StartTime: time.Now().Add(time.Hour),
+						Duration:  30 * time.Minute,
+					},
+					ExpectedInterviewees: 1,
+					ManualStart:          true,
+					OnStageChange:        onStageChange,
+				})
+			},
+		},
+	)
+	ts := httptest.NewServer(roomSrv)
+	t.Cleanup(func() {
+		t.Helper()
+		// Best-effort server shutdown during test cleanup.
+		_ = roomSrv.Shutdown(context.WithoutCancel(ctx))
+		ts.Close()
+	})
+
+	c1 := newWSVoiceClient(t, ts.URL, "t1")
+	c2 := newWSVoiceClient(t, ts.URL, "t2")
+	c3 := newWSVoiceClient(t, ts.URL, "t3")
+	t.Cleanup(func() {
+		t.Helper()
+		c1.close()
+		c2.close()
+		c3.close()
+	})
+
+	pid1, err := c1.connectAndJoinRoom(ctx, "interview-1")
+	if err != nil {
+		t.Fatalf("c1 join room failed: %v", err)
+	}
+	pid2, err := c2.connectAndJoinRoom(ctx, "interview-1")
+	if err != nil {
+		t.Fatalf("c2 join room failed: %v", err)
+	}
+	pid3, err := c3.connectAndJoinRoom(ctx, "interview-1")
+	if err != nil {
+		t.Fatalf("c3 join room failed: %v", err)
+	}
+
+	start := time.Now()
+	for _, c := range []*wsVoiceClient{c1, c2, c3} {
+		if err := c.joinVoice(ctx); err != nil {
+			t.Fatalf("%s join voice failed: %v", c.ticket, err)
+		}
+	}
+	// In WAITING, interviewers hear each other while the interviewee is isolated.
+	if err := c1.waitHearing(pid2, start); err != nil {
+		t.Fatalf("WAITING c1 waitHearing(%s): %v", pid2, err)
+	}
+	if err := c2.waitHearing(pid1, start); err != nil {
+		t.Fatalf("WAITING c2 waitHearing(%s): %v", pid1, err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if c3.heardSince(pid1, start) || c3.heardSince(pid2, start) {
+		t.Error("during WAITING, interviewee heard an interviewer")
+	}
+	if c1.heardSince(pid3, start) || c2.heardSince(pid3, start) {
+		t.Error("during WAITING, an interviewer heard the interviewee")
+	}
+
+	// Advancing to SEATING expands voice to the whole room.
+	seatingAt := time.Now()
+	if err := c1.sendJSON(ctx, "interview.advanceStage", map[string]string{"expectedStage": "WAITING"}); err != nil {
+		t.Fatalf("advanceStage WAITING failed: %v", err)
+	}
+	if err := c3.waitHearing(pid1, seatingAt); err != nil {
+		t.Fatalf("SEATING c3 waitHearing(%s): %v", pid1, err)
+	}
+	if err := c1.waitHearing(pid3, seatingAt); err != nil {
+		t.Fatalf("SEATING c1 waitHearing(%s): %v", pid3, err)
+	}
+
+	// Sit to enter INTERVIEWING, then end early to enter FINISHED.
+	if err := c3.sendJSON(ctx, "interview.sit", nil); err != nil {
+		t.Fatalf("interview.sit failed: %v", err)
+	}
+	if err := c1.waitStage("INTERVIEWING"); err != nil {
+		t.Fatalf("c1 waitStage(INTERVIEWING): %v", err)
+	}
+	if err := c1.sendJSON(ctx, "interview.advanceStage", map[string]string{"expectedStage": "INTERVIEWING"}); err != nil {
+		t.Fatalf("advanceStage INTERVIEWING failed: %v", err)
+	}
+	if err := c1.waitStage("FINISHED"); err != nil {
+		t.Fatalf("c1 waitStage(FINISHED): %v", err)
+	}
+	// Wait for in-flight RTP packets to drain, then confirm voice stopped.
+	time.Sleep(300 * time.Millisecond)
+	finishedAt := time.Now()
+	time.Sleep(200 * time.Millisecond)
+	if c1.heardSince(pid2, finishedAt) || c3.heardSince(pid1, finishedAt) {
+		t.Error("after FINISHED, audio packets continued to arrive")
+	}
+
+	// WebSocket stays open after FINISHED.
+	if err := c1.sendJSON(ctx, "room.setReady", map[string]bool{"ready": true}); err != nil {
+		t.Fatalf("room.setReady after FINISHED failed: %v", err)
+	}
+	wantParticipants := []wsParticipant{
+		{ParticipantID: pid1, Nickname: "I1", Role: room.RoleInterviewer, Avatar: "1", State: room.StateConnected, Ready: true},
+		{ParticipantID: pid2, Nickname: "I2", Role: room.RoleInterviewer, Avatar: "2", State: room.StateConnected, Ready: false},
+		{ParticipantID: pid3, Nickname: "E1", Role: room.RoleInterviewee, Avatar: "1", State: room.StateConnected, Ready: false},
+	}
+	if err := c3.waitParticipants(wantParticipants); err != nil {
+		t.Fatalf("after FINISHED, WebSocket did not stay open: %v", err)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"maps"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -482,6 +483,7 @@ type fakeVoiceRoom struct {
 	mu     sync.Mutex
 	send   func(ctx context.Context, participantID string, msg []byte)
 	events []string
+	groups []map[string]string
 }
 
 func (v *fakeVoiceRoom) record(e string) {
@@ -506,6 +508,12 @@ func (v *fakeVoiceRoom) Reconnect(_ context.Context, pid string) {
 	v.record("reconnect:" + pid)
 }
 
+func (v *fakeVoiceRoom) SetGroups(_ context.Context, groups map[string]string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.groups = append(v.groups, maps.Clone(groups))
+}
+
 func (v *fakeVoiceRoom) Close(context.Context) {
 	v.record("close")
 }
@@ -515,6 +523,14 @@ func (v *fakeVoiceRoom) snapshot() []string {
 	defer v.mu.Unlock()
 	out := make([]string, len(v.events))
 	copy(out, v.events)
+	return out
+}
+
+func (v *fakeVoiceRoom) groupCalls() []map[string]string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	out := make([]map[string]string, len(v.groups))
+	copy(out, v.groups)
 	return out
 }
 
@@ -915,8 +931,9 @@ func TestSpaceRoutingAndLifecycle(t *testing.T) {
 }
 
 type fakeInterviewRoom struct {
-	interviewID string
-	reservation Reservation
+	interviewID   string
+	reservation   Reservation
+	onStageChange func(ctx context.Context, stage string)
 
 	mu     sync.Mutex
 	events []string
@@ -956,8 +973,12 @@ func (f *fakeInterviewRoom) snapshot() []string {
 // fake that *ir points to.
 func newInterviewHub(store ReservationStore, ir **fakeInterviewRoom) *hub {
 	h := newHub(store, slog.New(slog.DiscardHandler))
-	h.newInterviewRoom = func(_ func(ctx context.Context, participantID string, msg []byte), interviewID string, res Reservation) InterviewRoom {
-		*ir = &fakeInterviewRoom{interviewID: interviewID, reservation: res}
+	h.newInterviewRoom = func(_ func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), interviewID string, res Reservation) InterviewRoom {
+		*ir = &fakeInterviewRoom{
+			interviewID:   interviewID,
+			reservation:   res,
+			onStageChange: onStageChange,
+		}
 		return *ir
 	}
 	return h
@@ -1112,5 +1133,67 @@ func TestRemoveIfEmptyKeepsRoomWithQueuedWork(t *testing.T) {
 		}
 		close(release)
 		synctest.Wait()
+	})
+}
+
+func TestRoomVoiceGroupsAndCloseOnFinish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		var (
+			ir *fakeInterviewRoom
+			vr *fakeVoiceRoom
+		)
+		h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+		h.newVoiceRoom = func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom {
+			vr = &fakeVoiceRoom{send: send}
+			return vr
+		}
+
+		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
+		c1, c2 := &fakeConn{}, &fakeConn{}
+		s1, s2 := h.newSession("m1", c1), h.newSession("m2", c2)
+
+		// Before onStageChange arrives, SetGroups is not called (fail-closed).
+		s1.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+		if len(vr.groupCalls()) != 0 {
+			t.Fatalf("before stage is known, SetGroups calls = %v, want none", vr.groupCalls())
+		}
+
+		// WAITING assigns interviewers to "interviewer" and interviewees to "".
+		ir.onStageChange(ctx, stageWaiting)
+		synctest.Wait()
+		s2.handleMessage(ctx, joinMsg)
+		synctest.Wait()
+
+		// SEATING expands everyone to "all".
+		ir.onStageChange(ctx, "SEATING")
+		synctest.Wait()
+
+		wantGroups := []map[string]string{
+			{"p1": voiceGroupInterviewer},
+			{"p1": voiceGroupInterviewer, "p2": ""},
+			{"p1": voiceGroupAll, "p2": voiceGroupAll},
+		}
+		if diff := cmp.Diff(wantGroups, vr.groupCalls()); diff != "" {
+			t.Errorf("SetGroups calls diff (-want +got):\n%s", diff)
+		}
+
+		// FINISHED closes voice immediately; later voice.* messages and stage
+		// updates are ignored, and shutdown does not close voice twice.
+		ir.onStageChange(ctx, stageFinished)
+		synctest.Wait()
+		beforeVoice := len(c1.messages())
+		s1.handleMessage(ctx, []byte(`{"type":"voice.join"}`))
+		ir.onStageChange(ctx, stageFinished)
+		synctest.Wait()
+		h.shutdown(ctx)
+
+		if diff := cmp.Diff([]string{"close"}, vr.snapshot()); diff != "" {
+			t.Errorf("after FINISHED and shutdown, VoiceRoom calls diff (-want +got):\n%s", diff)
+		}
+		if len(c1.messages()) != beforeVoice {
+			t.Errorf("voice.join after FINISHED sent %v, want none", c1.messages()[beforeVoice:])
+		}
 	})
 }

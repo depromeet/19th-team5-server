@@ -81,6 +81,12 @@ type VoiceRoom interface {
 	Disconnect(ctx context.Context, participantID string)
 	// Reconnect notifies voice signaling that participantID's WebSocket is back.
 	Reconnect(ctx context.Context, participantID string)
+	// SetGroups replaces the room's participant subscription groups without
+	// blocking. Participants with the same non-empty group subscribe to each
+	// other; participants with an empty group subscribe to no one. SetGroups
+	// only adds new subscriptions (monotonic expansion) and does not remove
+	// existing ones.
+	SetGroups(ctx context.Context, groups map[string]string)
 	// Close closes every media connection and returns after they are closed,
 	// even if ctx is cancelled, when the server shuts down.
 	Close(ctx context.Context)
@@ -121,8 +127,19 @@ type InterviewRoom interface {
 
 // InterviewRoomFactory creates an [InterviewRoom] once the reservation of the
 // interview room with interviewID is loaded. send delivers a serialized
-// interview.* message to participantID without blocking.
-type InterviewRoomFactory func(send func(ctx context.Context, participantID string, msg []byte), interviewID string, reservation Reservation) InterviewRoom
+// interview.* message to participantID without blocking, and onStageChange
+// notifies the room whenever the interview enters a stage without blocking.
+type InterviewRoomFactory func(send func(ctx context.Context, participantID string, msg []byte), onStageChange func(ctx context.Context, stage string), interviewID string, reservation Reservation) InterviewRoom
+
+const (
+	stageWaiting  = "WAITING"
+	stageFinished = "FINISHED"
+)
+
+const (
+	voiceGroupInterviewer = "interviewer"
+	voiceGroupAll         = "all"
+)
 
 const (
 	defaultGracePeriod        = 30 * time.Second
@@ -476,8 +493,9 @@ type hub struct {
 	gracePeriod        time.Duration
 	reservationTimeout time.Duration
 
-	mu    sync.Mutex
-	rooms map[string]*room
+	mu           sync.Mutex
+	rooms        map[string]*room
+	voiceCloseWG sync.WaitGroup
 }
 
 func newHub(store ReservationStore, logger *slog.Logger) *hub {
@@ -567,6 +585,7 @@ func (h *hub) shutdown(ctx context.Context) {
 		})
 	}
 	wg.Wait()
+	h.voiceCloseWG.Wait()
 }
 
 // room runs the state of one interview room on a single goroutine.
@@ -590,6 +609,7 @@ type room struct {
 	nextPID       int
 	nextSeq       int
 	participants  map[string]*participant
+	stage         string
 	voice         VoiceRoom
 	space         SpaceRoom
 	interview     InterviewRoom
@@ -634,11 +654,53 @@ func (r *room) sendToParticipant(_ context.Context, participantID string, msg []
 }
 
 func (r *room) handleVoiceMessage(ctx context.Context, memberID string, c conn, data []byte) {
+	if r.voice == nil {
+		return
+	}
 	p, ok := r.participants[memberID]
 	if !ok || p.conn != c {
 		return
 	}
 	r.voice.Receive(ctx, p.pid, data)
+}
+
+func (r *room) onStageChange(ctx context.Context, stage string) {
+	stageCtx := context.WithoutCancel(ctx)
+	r.post(func() { r.handleStageChange(stageCtx, stage) })
+}
+
+func (r *room) handleStageChange(ctx context.Context, stage string) {
+	r.stage = stage
+	if r.voice == nil {
+		return
+	}
+	if stage == stageFinished {
+		v := r.voice
+		r.voice = nil
+		r.hub.voiceCloseWG.Go(func() {
+			v.Close(ctx)
+		})
+		return
+	}
+	r.syncVoiceGroups(ctx)
+}
+
+func (r *room) syncVoiceGroups(ctx context.Context) {
+	groups := make(map[string]string, len(r.participants))
+	for _, p := range r.participants {
+		groups[p.pid] = r.voiceGroup(p.member.Role)
+	}
+	r.voice.SetGroups(ctx, groups)
+}
+
+func (r *room) voiceGroup(role Role) string {
+	if r.stage == stageWaiting {
+		if role == RoleInterviewer {
+			return voiceGroupInterviewer
+		}
+		return ""
+	}
+	return voiceGroupAll
 }
 
 func (r *room) handleSpaceMessage(ctx context.Context, memberID string, c conn, data []byte) {
@@ -742,7 +804,7 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 		r.space = r.hub.newSpaceRoom(r.sendToParticipant)
 	}
 	if r.hub.newInterviewRoom != nil {
-		r.interview = r.hub.newInterviewRoom(r.sendToParticipant, r.interviewID, res)
+		r.interview = r.hub.newInterviewRoom(r.sendToParticipant, r.onStageChange, r.interviewID, res)
 	}
 	for _, s := range pending {
 		r.applyJoin(ctx, s)
@@ -789,6 +851,9 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 	s.markJoined(r)
 	s.conn.send(marshalServerMessage(typeJoined, joinedPayload{ParticipantID: pid}))
 	r.broadcastParticipants()
+	if r.voice != nil && (r.interview == nil || r.stage != "") {
+		r.syncVoiceGroups(ctx)
+	}
 	if reconnected && r.voice != nil {
 		r.voice.Reconnect(ctx, pid)
 	}

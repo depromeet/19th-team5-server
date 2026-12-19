@@ -1,6 +1,6 @@
 # 면접방 설계
 
-담당: happyhun | 최종 갱신: 2026-12-10
+담당: happyhun | 최종 갱신: 2026-12-19
 
 ## 개요
 
@@ -114,12 +114,12 @@ stateDiagram-v2
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 실시간 서버 → 음성 서버 | 퇴장(`room.leave`, 유예 만료), 끊김, 다시 붙음, 서버 종료(모든 연결을 닫고 닫힐 때까지 기다림), 들어온 `voice.*` 메시지 |
+| 실시간 서버 → 음성 서버 | 참가자 구독 그룹 설정(단계·역할 기준, `WAITING` 면접관 분리·`SEATING` 전원 확장), 퇴장(`room.leave`, 유예 만료), 끊김, 다시 붙음, 방 음성 종료(`FINISHED` 진입·서버 종료), 들어온 `voice.*` 메시지(`FINISHED` 뒤에는 무시) |
 | 음성 서버 → 실시간 서버 | 참가자 한 명에게 보낼 `voice.*` 메시지 |
 | 실시간 서버 → 공간 동기화 | 입장·재접속(`room.join`), 퇴장(`room.leave`, 유예 만료), 들어온 `space.*` 메시지 |
 | 공간 동기화 → 실시간 서버 | 참가자 한 명에게 보낼 `space.*` 메시지 |
 | 실시간 서버 → 면접 진행 | 그 방의 면접방 ID와 예약(시간표와 참가자 목록. core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID로 시연방인지 가린다), 입장·재접속(`room.join`, 역할 포함), 퇴장(`room.leave`, 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
-| 면접 진행 → 실시간 서버 | 참가자 한 명에게 보낼 `interview.*` 메시지 |
+| 면접 진행 → 실시간 서버 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림 |
 
 음성 입장은 방 입장과 따로다. 브라우저는 `room.joined`를 받은 뒤 마이크 권한을 받고 `voice.join`을 보낸다.
 
@@ -188,3 +188,4 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 - [ADR-0021: 실시간 서버 WebSocket은 coder/websocket을 쓴다](../adr/0021-realtime-use-coder-websocket.md)
 - [ADR-0030: 실시간 서버는 core의 `GetInterview` 하나로 면접 시간표와 참가자 목록을 받는다](../adr/0030-room-get-interview-over-grpc.md)
 - [ADR-0031: 실시간 서버는 JWKS 캐시를 직접 짜고, 면접 진행 방은 core 예약을 받은 뒤 만든다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)
+- [ADR-0051: 음성 시그널링은 도메인 중립 구독 그룹으로 대기실 음성을 분리하고, 면접 종료 시 음성 연결을 즉시 닫는다](../adr/0051-voice-group-subscription-and-close-on-finish.md)

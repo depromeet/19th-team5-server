@@ -39,19 +39,22 @@ type negotiation struct {
 	pendingOffer      string
 	pendingCandidates []media.Candidate
 
-	// muted is whether the participant's voice is muted. It is not part of the
-	// negotiation, and only the room uses it.
-	muted bool
+	// muted is whether the participant's voice is muted. subscribed tracks the
+	// participant IDs whose tracks conn is subscribed to. Neither is part of
+	// the negotiation, and only the room uses them.
+	muted      bool
+	subscribed map[string]struct{}
 }
 
 func newNegotiation(conn media.Conn, send func(context.Context, protocol.ServerMessage), post func(func()), logger *slog.Logger) *negotiation {
 	return &negotiation{
-		conn:      conn,
-		send:      send,
-		post:      post,
-		logger:    logger,
-		state:     stateStable,
-		connected: true,
+		conn:       conn,
+		send:       send,
+		post:       post,
+		logger:     logger,
+		state:      stateStable,
+		connected:  true,
+		subscribed: make(map[string]struct{}),
 	}
 }
 

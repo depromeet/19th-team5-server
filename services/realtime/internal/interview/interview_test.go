@@ -291,6 +291,36 @@ func TestTimersAdvanceEveryStage(t *testing.T) {
 	})
 }
 
+func TestOnStageChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		f := &fakeSender{}
+		var got []string
+		r := NewRoom(f.send, Options{
+			Schedule: Schedule{
+				StartTime: time.Now().Add(time.Minute),
+				Duration:  360 * time.Second,
+			},
+			ExpectedInterviewees: 1,
+			OnStageChange: func(_ context.Context, stage string) {
+				got = append(got, stage)
+			},
+		})
+
+		r.Join(ctx, "p1", roleInterviewer)
+		r.Join(ctx, "p2", roleInterviewee)
+		time.Sleep(time.Minute)
+		time.Sleep(time.Minute)
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+
+		want := []string{stageWaiting, stageSeating, stageInterviewing, stageFinished}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("OnStageChange stages diff (-want +got):\n%s", diff)
+		}
+	})
+}
+
 func TestSeatingAndAdvanceStage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()

@@ -65,7 +65,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 					sent = append(sent, msg)
 					mu.Unlock()
 				}
-				ir := interviewRoomFactory(demoIDs)(send, tt.interviewID, room.Reservation{
+				ir := interviewRoomFactory(demoIDs)(send, nil, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
 						{MemberID: "m2", Role: room.RoleInterviewee},
