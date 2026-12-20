@@ -56,6 +56,33 @@ object EvaluationPolicy {
         allInterviewersSubmitted: Boolean,
     ): Boolean = allInterviewersSubmitted || (now >= publicationAt(startsAt) && now > deadline(startsAt))
 
+    /**
+     * 결과 봉투가 열린 시각(피드백 도착). [isResultOpenAt]의 두 조건 중 먼저 참이 된 시점이다.
+     * 필수 면접관 전원이 냈으면 마지막 제출 시각([requiredSubmittedAts])과 [publicationAt] 중 이른 쪽, 아니면 [publicationAt]이다.
+     * 저장한 값이 아니라 판정과 같은 규칙으로 계산하므로, 열린 뒤 필수 면접관 집합이 바뀌면(예: 탈퇴) 값이 달라질 수 있다.
+     * 호출하는 쪽이 결과가 열린 것을 먼저 확인한다.
+     */
+    fun resultOpenedAt(
+        startsAt: Instant,
+        requiredSubmittedAts: List<Instant>,
+        allInterviewersSubmitted: Boolean,
+    ): Instant {
+        val publication = publicationAt(startsAt)
+        return if (allInterviewersSubmitted &&
+            requiredSubmittedAts.isNotEmpty()
+        ) {
+            minOf(requiredSubmittedAts.max(), publication)
+        } else {
+            publication
+        }
+    }
+
+    /** 실제 면접 진행 길이(분, 내림). 면접은 대기실 준비가 끝난 시각에 시작하고 [finishedAt] 때 끝난다. 조기 종료로 시작보다 앞서면 0이다 */
+    fun interviewMinutes(
+        startsAt: Instant,
+        finishedAt: Instant?,
+    ): Long = maxOf(0L, Duration.between(startsAt + RoomStatus.PREPARATION_LENGTH, finishedAt(startsAt, finishedAt)).toMinutes())
+
     /** 면접관이 면접자 서류를 보는 시간: 대기실 오픈(예약 시각, DOC-05)부터 평가 마감 정각까지. 권한 규칙 `RESUME_READ`와 같은 구간이다 */
     fun isDocumentsOpenAt(
         startsAt: Instant,

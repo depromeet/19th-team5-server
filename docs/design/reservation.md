@@ -65,7 +65,7 @@ CREATE TABLE interview_room (
 CREATE INDEX idx_interview_room_starts_at ON interview_room (starts_at);
 ```
 
-- 종료 시각(`endsAt`)은 저장하지 않고 `starts_at + 50분`(대기실 20분 + 면접 30분, RSV-05)으로 계산한다. 조기 종료(INT-08)가 생기면 계산 한 곳만 바꾼다
+- 방 응답의 `endsAt`은 저장하지 않고 `starts_at + 50분`(대기실 20분 + 면접 30분, RSV-05)으로 계산한다. 조기 종료(INT-08)는 realtime이 알리는 `interview_room.finished_at`에 따로 남고(「면접 수명 주기」), 결과 봉투의 `room.endedAt`·`room.durationMinutes`만 이를 반영한다
 - 취소는 `canceled_at`에 시각을 넣는다. 행은 지우지 않는다. 취소된 방의 예약도 내 예약에서 `CANCELED`로 보여야 한다
 - 목록은 하루치 `starts_at` 범위로 찾으므로 `starts_at` 인덱스 하나를 둔다
 

@@ -90,4 +90,39 @@ class EvaluationPolicyTest {
             ),
         ).isFalse()
     }
+
+    // 2026-12-10 20:00 KST 시작. 대기실 20:00~20:20, 면접 20:20~20:50, 공개는 12-11 00:00 KST(= 12-10 15:00Z)
+    private val startsAt = Instant.parse("2026-12-10T11:00:00Z")
+    private val publication = Instant.parse("2026-12-10T15:00:00Z")
+
+    @Test
+    fun `전원이 냈으면 마지막 제출 시각에 열린다`() {
+        val last = Instant.parse("2026-12-10T12:10:00Z")
+
+        assertThat(EvaluationPolicy.resultOpenedAt(startsAt, listOf(Instant.parse("2026-12-10T12:00:00Z"), last), true)).isEqualTo(last)
+    }
+
+    @Test
+    fun `전원이 내지 않았으면 당일 24시에 열린다`() {
+        assertThat(EvaluationPolicy.resultOpenedAt(startsAt, listOf(Instant.parse("2026-12-10T12:00:00Z")), false)).isEqualTo(publication)
+        assertThat(EvaluationPolicy.resultOpenedAt(startsAt, emptyList(), false)).isEqualTo(publication)
+    }
+
+    @Test
+    fun `제출 시각이 24시보다 늦게 잡혀도 24시를 넘기지 않는다`() {
+        assertThat(EvaluationPolicy.resultOpenedAt(startsAt, listOf(publication.plusSeconds(5)), true)).isEqualTo(publication)
+    }
+
+    @Test
+    fun `면접 길이는 대기실이 끝난 시각부터 실제 종료까지 분 단위로 내림한다`() {
+        assertThat(EvaluationPolicy.interviewMinutes(startsAt, null)).isEqualTo(30)
+        assertThat(EvaluationPolicy.interviewMinutes(startsAt, Instant.parse("2026-12-10T11:50:00Z"))).isEqualTo(30)
+        assertThat(EvaluationPolicy.interviewMinutes(startsAt, Instant.parse("2026-12-10T11:32:59Z"))).isEqualTo(12)
+    }
+
+    @Test
+    fun `조기 종료가 면접 시작보다 앞서면 0분이고 정상 종료보다 늦은 통지는 30분으로 자른다`() {
+        assertThat(EvaluationPolicy.interviewMinutes(startsAt, Instant.parse("2026-12-10T11:10:00Z"))).isEqualTo(0)
+        assertThat(EvaluationPolicy.interviewMinutes(startsAt, Instant.parse("2026-12-10T12:30:00Z"))).isEqualTo(30)
+    }
 }

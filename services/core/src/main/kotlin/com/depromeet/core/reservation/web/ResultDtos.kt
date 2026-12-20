@@ -9,6 +9,10 @@ data class ResultRoomResponse(
     @field:Schema(example = "인성면접 A룸")
     val title: String,
     val startsAt: Instant,
+    @field:Schema(description = "실제 면접 종료 시각. 면접관 조기 종료를 반영하고, 종료 통지를 받지 못한 방은 시작 50분 뒤로 본다")
+    val endedAt: Instant,
+    @field:Schema(description = "실제 면접 진행 길이(분, 내림). 대기실 준비가 끝난 시각부터 종료까지이고 0 이상이다", example = "30")
+    val durationMinutes: Int,
 )
 
 @Schema(description = "면접관이 고른 키워드 하나")
@@ -49,6 +53,8 @@ data class ResultQuestionResponse(
 @Schema(description = "결과 봉투. 평가표를 낸 면접관만 interviewers에 담는다. 평가가 하나도 없으면 빈 배열이다")
 data class ResultResponse(
     val room: ResultRoomResponse,
+    @field:Schema(description = "결과가 열린 시각(피드백 도착). 면접관 전원 제출 시각과 면접 당일 24시 중 먼저 온 쪽")
+    val resultOpenedAt: Instant,
     val interviewers: List<ResultInterviewerResponse>,
     @field:Schema(description = "면접 중 내가 받은 실시간 질문 목록 (출제 시각 순)")
     val questions: List<ResultQuestionResponse>,
@@ -62,7 +68,8 @@ data class ResultResponse(
     companion object {
         fun from(result: FeedbackResult): ResultResponse =
             ResultResponse(
-                room = ResultRoomResponse(result.room.title, result.room.startsAt),
+                room = ResultRoomResponse(result.room.title, result.room.startsAt, result.endedAt, result.durationMinutes),
+                resultOpenedAt = result.resultOpenedAt,
                 interviewers =
                     result.interviewers.map { interviewer ->
                         ResultInterviewerResponse(

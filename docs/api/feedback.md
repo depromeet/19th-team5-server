@@ -110,7 +110,10 @@
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | `room.title` | string | |
-| `room.startsAt` | string | |
+| `room.startsAt` | string | 대기실 오픈(예약 시각) |
+| `room.endedAt` | string | **실제** 면접 종료 시각. 면접관 조기 종료(`INT-08`)를 반영하고 `startsAt`+50분을 넘지 않는다. 종료 통지를 받지 못한 방은 `startsAt`+50분으로 본다(항상 값이 있다) |
+| `room.durationMinutes` | number | 실제 면접 진행 길이(분, 내림). 대기실 20분이 끝난 시각(`startsAt`+20분)부터 `endedAt`까지이고 0 이상이다. 정상 종료는 30 |
+| `resultOpenedAt` | string | 결과가 열린 시각(피드백 도착). 면접관 전원이 낸 시각(마지막 제출)과 면접 당일 24시 중 먼저 온 쪽. 열린 응답에만 있으므로 항상 값이 있다 |
 | `interviewers[]` | object[] | 평가표를 **낸** 면접관만. 면접관 번호 순. 한 명도 없으면 빈 배열 |
 | `questions[]` | object[] | 면접 중 실시간으로 받은 질문. 출제 시각 순 |
 | `intervieweeCount` | number | 내가 면접자로 참여한 횟수 |
@@ -138,7 +141,8 @@
 
 ```json
 {
-  "room": { "title": "인성면접 A룸", "startsAt": "2026-12-03T11:00:00Z" },
+  "room": { "title": "인성면접 A룸", "startsAt": "2026-12-03T11:00:00Z", "endedAt": "2026-12-03T11:50:00Z", "durationMinutes": 30 },
+  "resultOpenedAt": "2026-12-03T12:10:00Z",
   "interviewers": [
     {
       "interviewerId": 701,
@@ -160,6 +164,8 @@
   "ticketBalance": 2
 }
 ```
+
+`resultOpenedAt`은 저장한 값이 아니라 공개 판정과 같은 규칙으로 계산합니다. 열린 뒤 맡은 면접관 집합이 바뀌면(예: 면접관 탈퇴) 값이 달라질 수 있고, 알림이 실제로 나간 시각은 아닙니다. `endedAt`·`durationMinutes`가 정상 종료 가정값인지 실제 통지값인지는 응답으로 구분되지 않습니다.
 
 면접관 구분은 닉네임·아바타로 합니다(`면접관 1/2` 같은 익명 라벨은 없음). 키워드는 합산하지 않고 면접관별로 나뉩니다.
 
