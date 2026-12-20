@@ -22,7 +22,7 @@
 - 방 안 권한 표. [권한(인가) 모델 설계(#11)](https://github.com/depromeet/19th-team5-server/issues/11)에서 정한다
 - 면접 종료 시각에 방을 강제로 닫는 일. [면접 진행 설계](interview.md)에서 닫지 않기로 정했다
 - 강퇴. 인증/인가 설계와 같다
-- 실시간 서버 여러 대와 방 상태 저장. 서버가 재시작하면 방이 모두 사라지고 클라이언트는 다시 입장한다
+- 실시간 서버 여러 대와 방 상태 저장. 서버가 재시작하면 방이 모두 사라지고 클라이언트는 다시 입장한다. 출석 이력도 함께 사라지므로, 노쇼 판정 시각이 지난 뒤 재시작하면 이미 출석한 참가자도 `4010`으로 닫힌다
 
 ## 서버별 역할
 
@@ -54,7 +54,7 @@ sequenceDiagram
 3. 메모리에 그 방이 없으면 core에서 시간표와 참가자 목록을 받아 방을 만든다(④). 음성·공간·면접 진행 방은 예약을 받은 뒤 만들고, 받지 못하면 만들지 않는다. 면접 진행 방에는 받은 시간표와 면접방 ID를 넘긴다(면접방 ID는 시연방인지 가리는 데 쓴다, [면접 진행 설계](interview.md) "시연방"). 방을 만드는 동안 들어온 다른 `room.join`은 기다렸다가 같은 목록으로 처리한다. 방이 이미 있으면 core에 다시 묻지 않는다.
 4. 예약자·방 상태·시각 검증을 아래 순서로 수행한다(시연방 `-demo_interview_ids`는 시각 차단과 `RecordAttendance` 호출 예외, [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)).
    - 목록에 없는 계정이거나 그런 면접이 없으면(`NOT_FOUND`, 형식이 틀린 ID의 `INVALID_ARGUMENT`) `4003 FORBIDDEN`으로 닫는다.
-   - 취소·종료된 방(`FAILED_PRECONDITION`, 방이 이미 `FINISHED` 또는 `CANCELED`, 또는 `now >= start_time + duration`)이거나 대기실 오픈 전(`now < waiting_room_open_time`, `RSV-05`)이면 `4012 ROOM_NOT_OPEN`으로 닫는다. `RSV-05`("취소된 방은 취소 상태 최우선")에 따라 `4012`를 `4010`보다 먼저 검사한다.
+   - 취소·종료된 방(core의 `FAILED_PRECONDITION`, 메모리의 방이 이미 `FINISHED` 또는 `CANCELED`, 또는 `now >= start_time + duration`)이거나 대기실 오픈 전(`now < waiting_room_open_time`, `RSV-05`)이면 `4012 ROOM_NOT_OPEN`으로 닫는다. `RSV-05`("취소된 방은 취소 상태 최우선")에 따라 `4012`를 `4010`보다 먼저 검사한다.
    - 노쇼 판정 시각(`waiting_room_open_time + 10분`, `INT-01`) 이후에 출석 이력이 없거나 `SEATING`·`INTERVIEWING` 중 5분 유예 만료로 중도 이탈이 확정된 참가자(`INT-11`)면 `4010 NO_SHOW`로 닫는다. 판정 전에 한 번이라도 입장해 출석한 참가자는 중도 이탈이 확정되지 않은 한 이후에도 재입장할 수 있다.
    - core가 응답하지 않거나 응답이 계약의 유효성 규칙을 어기면 `1013 Try Again Later`로 닫는다. 상태 코드 대응은 [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절과 [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)를 따른다.
 5. 비시연방 최초 입장 시 `room.joined` 전송 전에 core의 `RecordAttendance`를 비블로킹으로 호출해 fail-closed로 검증한다(`FAILED_PRECONDITION` → `4012`, `NOT_FOUND`·`INVALID_ARGUMENT` → `4003`, 그 외 → `1013`). 같은 계정이 동시에 여러 탭으로 입장해도 중복 호출하지 않으며, 호출 중 방이 `CANCELED`/`FINISHED`로 바뀌면 `4012`로 닫는다.
@@ -126,7 +126,7 @@ stateDiagram-v2
 | 음성 서버 → 실시간 서버 | 참가자 한 명에게 보낼 `voice.*` 메시지 |
 | 실시간 서버 → 공간 동기화 | 입장·재접속(`room.join`), 퇴장(`room.leave`, 유예 만료), 들어온 `space.*` 메시지 |
 | 공간 동기화 → 실시간 서버 | 참가자 한 명에게 보낼 `space.*` 메시지 |
-| 실시간 서버 → 면접 진행 | 그 방의 면접방 ID와 예약(시간표와 참가자 목록. core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID로 시연방인지 가린다), 입장·재접속(`room.join`, 역할 포함), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 실시간 서버 → 면접 진행 | 그 방의 면접방 ID와 예약(시간표와 참가자 목록. core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID로 시연방인지 가린다), 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 출석 기록의 시작과 끝(노쇼 판정 보류·해제), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 실시간 서버 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림 |
 
 음성 입장은 방 입장과 따로다. 브라우저는 `room.joined`를 받은 뒤 마이크 권한을 받고 `voice.join`을 보낸다.
@@ -174,11 +174,11 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 | --- | --- | --- |
 | `1000` | `room.leave` 뒤 | 없음 |
 | `1001 Going Away` | 서버 종료 또는 재시작 | 재연결 규칙대로 다시 연결 |
-| `1013 Try Again Later` | core가 면접 조회에 응답하지 않거나 응답이 유효성 규칙을 어김 | 재연결 규칙대로 다시 연결 |
-| `4003 FORBIDDEN` | 참가자 목록에 없는 계정, 없는 면접 | 다시 연결하지 않음 |
+| `1013 Try Again Later` | core가 면접 조회나 출석 기록에 응답하지 않거나, 면접 조회 응답이 유효성 규칙을 어김 | 재연결 규칙대로 다시 연결 |
+| `4003 FORBIDDEN` | 참가자 목록에 없는 계정, 없는 면접, 출석 기록 때 예약이 없음 | 다시 연결하지 않음 |
 | `4009 REPLACED` | 같은 계정의 새 연결이 대신함 | 다시 연결하지 않고 `RTCPeerConnection`을 닫음 |
 | `4010 NO_SHOW` | 노쇼 판정 시각(`waiting_room_open_time + 10분`) 이후 미출석자의 입장(`INT-01`), 또는 `SEATING`·`INTERVIEWING` 중 5분 유예 만료로 중도 이탈이 확정된 참가자의 재입장(`INT-11`) | 다시 연결하지 않음 |
-| `4012 ROOM_NOT_OPEN` | 대기실 오픈 전, 면접 종료·취소됨(`RSV-05`, `4010`보다 우선) | 다시 연결하지 않음 |
+| `4012 ROOM_NOT_OPEN` | 대기실 오픈 전, 면접 종료·취소됨(`RSV-05`, `4010`보다 우선), core가 출석 기록을 `FAILED_PRECONDITION`으로 거절 | 다시 연결하지 않음 |
 
 `1013`은 RFC 6455가 아니라 IANA WebSocket Close Code Number Registry에 등록된 코드다. 그 밖의 이유로 끊기면(`1006` 등) 재연결 규칙대로 다시 연결한다.
 

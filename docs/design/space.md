@@ -88,7 +88,7 @@ sequenceDiagram
 | `participantId` | string | 방 참가자 ID |
 | `avatars` | array | 참가자마다 `participantId`, `x`, `z`, `yawRad`, `pose` |
 
-`space.error`의 `INVALID_MESSAGE`는 아래 경우에 보낸다. `metadata`에는 `cause`와 `field`가 있다. 봉투 단계의 오류(JSON 형식 오류, 잘못된 UTF-8, 같은 필드 이름 중복, 객체가 아닌 `payload`)는 면접방이 봉투를 파싱하며 먼저 걸러 `room.error`로 답하므로 `space.error`로는 나가지 않는다.
+`space.error`의 `INVALID_MESSAGE`는 아래 경우에 보낸다. `metadata`에는 `cause`와 `field`가 있다. 봉투 단계의 오류(JSON 형식 오류, 잘못된 UTF-8, 같은 필드 이름 중복, 객체가 아닌 `payload`)는 봉투를 먼저 파싱하는 면접방이 `room.error`로, 로비가 `lobby.error`로 답하므로 `space.error`로는 나가지 않는다.
 
 | 경우 | `cause` | `field` |
 | --- | --- | --- |

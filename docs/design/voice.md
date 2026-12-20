@@ -91,11 +91,11 @@ sequenceDiagram
 
 기존 참가자가 여럿이면 ②와 ④를 각자와 주고받는다.
 
-같은 계정이 `voice.join`을 또 보내면 기존 연결을 닫고 새 연결로 바꾼다. 입장하지 않은 참가자가 보낸 `voice.answer`, `voice.candidate`, `voice.setMuted`, `voice.leave`는 무시한다.
+같은 계정이 `voice.join`을 또 보내면 기존 연결을 닫고 새 연결로 바꾼다. 입장하지 않은 참가자가 보낸 `voice.answer`, `voice.candidate`, `voice.restartIce`, `voice.setMuted`, `voice.leave`는 무시한다.
 
 ### 재협상
 
-연결된 뒤 트랙이 늘거나 줄면 offer와 answer를 다시 주고받는다. 이를 재협상이라 하며, 이미 찾은 경로와 암호 키는 그대로 쓰므로 재협상하는 동안에도 기존 음성은 끊기지 않는다. 누가 들어오거나 나갈 때마다 서버는 방의 나머지 참가자 모두와 재협상한다.
+연결된 뒤 트랙이 늘거나 줄면 offer와 answer를 다시 주고받는다. 이를 재협상이라 하며, 이미 찾은 경로와 암호 키는 그대로 쓰므로 재협상하는 동안에도 기존 음성은 끊기지 않는다. 누가 들어오거나 나갈 때마다 서버는 같은 구독 그룹의 나머지 참가자와 재협상한다. 구독 그룹이 넓어질 때(`SEATING` 진입)는 새로 구독이 생긴 참가자와 재협상한다.
 
 - offer는 항상 서버만 만들고 클라이언트는 answer만 보낸다.
 - 참가자마다 협상은 한 번에 하나만 진행한다. 진행 중에 또 변화가 생기면 표시만 해 두고, answer를 받은 뒤 그동안의 변화를 모아 offer 한 번으로 반영한다.
@@ -118,7 +118,7 @@ sequenceDiagram
 
 | 이벤트 | 발생 시점 |
 | --- | --- |
-| 변화 | 같은 방에 누가 들어오거나 나가 받는 트랙이 바뀌었을 때, ICE 재시작이 필요할 때(연결 실패 감지, `voice.restartIce` 수신). 참가자의 첫 연결도 변화로 처리한다 |
+| 변화 | 같은 구독 그룹에 누가 들어오거나 나가거나 구독 그룹이 넓어져 받는 트랙이 바뀌었을 때, ICE 재시작이 필요할 때(연결 실패 감지, `voice.restartIce` 수신). 참가자의 첫 연결도 변화로 처리한다 |
 | answer 수신 | 클라이언트의 `voice.answer`가 도착했을 때 |
 | ICE 후보 수신 | 클라이언트의 `voice.candidate`가 도착했을 때 |
 | 타임아웃 | offer를 보내고 10초가 지났을 때. 어느 offer의 타이머인지 알 수 있게 그 offer의 `offerId`를 싣는다 |
@@ -252,7 +252,7 @@ stateDiagram-v2
 | 모르는 `type`. 클라이언트가 서버 → 클라이언트 전용 타입(`voice.offer`, `voice.muted`, `voice.error`)을 보낸 경우도 포함한다 | `unknown-type` | `/type` |
 | 필드 타입 오류 | `wrong-field-type` | 그 필드 |
 | 필수 필드 누락. 필드 이름의 대소문자가 다르면 그 필드는 없는 것으로 본다 | `missing-field` | 그 필드 |
-| `offerId`가 1보다 작은 answer | `invalid-field-value` | `/payload/offerId` |
+| `offerId`가 1보다 작거나 없는 answer | `invalid-field-value` | `/payload/offerId` |
 | `candidate`가 빈 문자열이 아닌데 `sdpMid`와 `sdpMLineIndex`가 둘 다 null인 후보 | `missing-field` | `/payload/sdpMid` |
 
 `message`는 `cause`마다 고정된 문구에 "fix the message and send it again"을 붙인다.
@@ -385,7 +385,7 @@ CPU는 주로 패킷마다 암호를 풀고 다시 거는 데 쓰인다. TURN으
 
 ## 관측성
 
-OpenTelemetry로 로그, 메트릭, 트레이스를 남긴다.
+지금은 `log/slog`로 경고 로그만 남긴다. 아래는 OpenTelemetry를 도입하는 후속 작업의 목표다.
 
 - **트레이스:** 입장부터 첫 음성 패킷 도착까지(`voice.join`, offer, answer, ICE 연결, DTLS 완료)를 하나의 트레이스로 남기고, 재협상도 매번 남긴다. 패킷 전달은 트레이스하지 않는다.
 - **메트릭:** 경로(UDP, ICE-TCP, TURN 도입 시 TURN)별 활성 연결 수, 연결 성립에 걸린 시간, 협상 실패와 타임아웃 수, 트랙별 패킷 손실률과 지터, 초당 패킷 수
