@@ -186,6 +186,34 @@ class NoticeApiTest {
         assertThat(titleOf(id)).isEqualTo("기존 공지")
     }
 
+    @Test
+    fun `탈퇴한 회원의 토큰은 목록과 운영자 API가 401 INVALID_TOKEN이다`() {
+        val id = insert("기존 공지", at = "2026-12-01T00:00:00Z")
+        mockMvc.delete("/api/v1/members/me") { bearer(admin) }.andExpect { status { isNoContent() } }
+        mockMvc.delete("/api/v1/members/me") { bearer(member) }.andExpect { status { isNoContent() } }
+
+        listOf(
+            mockMvc.get(LIST) { bearer(member) },
+            mockMvc.post(ADMIN) {
+                bearer(admin)
+                json(VALID_CREATE)
+            },
+            mockMvc.patch("$ADMIN/$id") {
+                bearer(admin)
+                json(PATCH_TITLE)
+            },
+            mockMvc.delete("$ADMIN/$id") { bearer(admin) },
+        ).forEach {
+            it.andExpect {
+                status { isUnauthorized() }
+                jsonPath("$.code") { value("INVALID_TOKEN") }
+            }
+        }
+        assertThat(count()).isEqualTo(1)
+        assertThat(titleOf(id)).isEqualTo("기존 공지")
+        mockMvc.get(BANNER).andExpect { status { isOk() } }
+    }
+
     // 등록
 
     @Test
@@ -228,6 +256,8 @@ class NoticeApiTest {
             """{"title":"제목","content":""}""",
             """{"title":"제목","content":"   "}""",
             """{"title":"두\n줄","content":"본문"}""",
+            """{"title":"A\u2028B","content":"본문"}""",
+            """{"title":"A\u2029B","content":"본문"}""",
             """{"title":"제목","content":"본문","pinned":"yes"}""",
         ],
     )
@@ -425,6 +455,7 @@ class NoticeApiTest {
         const val BANNER = "/api/v1/notices/banner"
         const val LIST = "/api/v1/notices"
         const val ADMIN = "/api/v1/admin/notices"
+        const val PATCH_TITLE = """{"title":"바뀜"}"""
         const val VALID_CREATE = """{"title":"제목","content":"본문"}"""
     }
 }

@@ -40,8 +40,9 @@ class NoticeController(
     override fun list(
         @AuthenticationPrincipal jwt: Jwt,
     ): NoticeListResponse {
-        authorizationService.check(Permission.NOTICE_LIST, AuthorizationContext(jwt.memberId(), jwt.memberRoles()))
-        return NoticeListResponse(noticeService.list().map(NoticeResponse::from))
+        val memberId = jwt.memberId()
+        authorizationService.check(Permission.NOTICE_LIST, AuthorizationContext(memberId, jwt.memberRoles()))
+        return NoticeListResponse(noticeService.list(memberId).map(NoticeResponse::from))
     }
 }
 
@@ -58,8 +59,8 @@ class AdminNoticeController(
         @AuthenticationPrincipal jwt: Jwt,
         @Valid @RequestBody request: CreateNoticeRequest,
     ): NoticeResponse {
-        checkWrite(jwt)
-        return NoticeResponse.from(noticeService.create(request.title!!, request.content!!, request.pinned ?: false))
+        val adminId = checkWrite(jwt)
+        return NoticeResponse.from(noticeService.create(adminId, request.title!!, request.content!!, request.pinned ?: false))
     }
 
     /** `title`, `content`, `pinned`만 받는다. 모르는 키, null, 타입이 틀린 값은 400 */
@@ -69,10 +70,11 @@ class AdminNoticeController(
         @PathVariable noticeId: Long,
         @RequestBody body: Map<String, Any?>,
     ): NoticeResponse {
-        checkWrite(jwt)
+        val adminId = checkWrite(jwt)
         if (!KEYS.containsAll(body.keys)) throw BusinessException(ErrorCode.INVALID_REQUEST)
         return NoticeResponse.from(
             noticeService.change(
+                adminId = adminId,
                 noticeId = noticeId,
                 title = body.valueOrNull<String>(TITLE),
                 content = body.valueOrNull<String>(CONTENT),
@@ -86,13 +88,17 @@ class AdminNoticeController(
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable noticeId: Long,
     ): ResponseEntity<Void> {
-        checkWrite(jwt)
-        noticeService.delete(noticeId)
+        val adminId = checkWrite(jwt)
+        noticeService.delete(adminId, noticeId)
         return ResponseEntity.noContent().build()
     }
 
-    private fun checkWrite(jwt: Jwt) =
-        authorizationService.check(Permission.NOTICE_WRITE, AuthorizationContext(jwt.memberId(), jwt.memberRoles()))
+    /** 권한을 확인하고 운영자의 회원 ID를 돌려준다 */
+    private fun checkWrite(jwt: Jwt): Long {
+        val adminId = jwt.memberId()
+        authorizationService.check(Permission.NOTICE_WRITE, AuthorizationContext(adminId, jwt.memberRoles()))
+        return adminId
+    }
 
     private companion object {
         const val TITLE = "title"
