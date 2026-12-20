@@ -176,7 +176,7 @@ func TestVerifyForgetsExpiredJTI(t *testing.T) {
 			t.Fatalf("Verify() error = %v", err)
 		}
 		if _, ok := v.used["j1"]; ok {
-			t.Error("jti j1 is still remembered after exp + leeway")
+			t.Error("Verify() still remembers jti j1 after exp + leeway")
 		}
 	})
 }
@@ -289,7 +289,7 @@ func TestVerifyRejects(t *testing.T) {
 				v := newTestVerifier(t.Context(), t, jwks)
 
 				if _, err := v.Verify(t.Context(), tt.ticket(t)); err == nil {
-					t.Error("Verify() succeeded, want error")
+					t.Errorf("Verify(%s) succeeded, want error", tt.name)
 				}
 				if got := jwks.fetchCount(); got != 1 {
 					t.Errorf("Verify(): JWKS fetches = %d, want 1", got)
@@ -415,7 +415,7 @@ func TestNewVerifierFetchErrors(t *testing.T) {
 			})
 			if err == nil {
 				v.Close()
-				t.Fatal("NewVerifier() succeeded, want error")
+				t.Fatalf("NewVerifier(%s) succeeded, want error", tt.name)
 			}
 		})
 	}

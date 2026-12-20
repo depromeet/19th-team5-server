@@ -68,7 +68,7 @@ flowchart TD
 
 화살표는 import 방향이다.
 
-### 음성 패키지 규칙
+### 패키지 규칙
 
 1. 위 그림의 화살표를 거스르는 import는 하지 않는다. 지금은 리뷰로 확인하고, 자동 검사 방법은 아직 정하지 않았다.
 2. `protocol`, `media`는 다른 음성 패키지를 import하지 않는다. TURN을 도입하면 `relay`도 같다.
@@ -94,7 +94,7 @@ flowchart TD
 | 시그널링 → 미디어 | `media.Driver.Open`과 `media.Conn`의 메서드 | 연결 생성(`Open`)과 종료(`Close`. 그 연결이 낀 구독도 끝난다), 구독 추가(`Subscribe`), offer 생성(`CreateOffer`), ICE 재시작 표시(`RestartICE`. 다음 `CreateOffer`가 재시작한다), answer 적용(`ApplyAnswer`), ICE 후보 추가(`AddCandidate`), 음소거(`SetMuted`) |
 | 미디어 → 시그널링 | `Open`에 넘기는 함수 | 연결 실패. 실패할 때마다 부르고, `Close` 뒤에도 불릴 수 있다 |
 
-- `Subscribe`는 화자의 음성이 아직 도착하지 않았어도 송신 트랙을 바로 붙인다. 트랙은 입장과 퇴장 때만 바뀌므로, `signaling`이 그때 협상 상태 머신에 변화를 알려 `CreateOffer`를 호출한다.
+- `Subscribe`는 화자의 음성이 아직 도착하지 않았어도 송신 트랙을 바로 붙인다. 트랙은 입장, 퇴장, 구독 그룹 확장 때만 바뀌므로, `signaling`이 그때 협상 상태 머신에 변화를 알려 `CreateOffer`를 호출한다.
 - `CreateOffer`가 돌려주는 SDP에는 서버의 ICE 후보가 모두 들어 있다.
 
 ## 실행 방법
@@ -149,7 +149,7 @@ go run ./cmd/realtime-dev \
 - `-demo_interview_ids`: 시연방으로 쓸 면접방 ID 목록, 쉼표로 구분 (선택). 이 방들은 시작 시각과 관계없이 면접관이 대기실에서 면접을 시작한다. 시연 절차는 [DEPLOY.md](../../DEPLOY.md) "시연방"
 - 환경 변수 `REALTIME_CORE_TOKEN`: core gRPC 공유 토큰 (`ps`에 보이지 않게 플래그로 받지 않는다)
 
-로컬 core(`./gradlew bootRun`, 8080)와 붙이는 예. core gRPC 서버는 아직 없어 주소는 정해지지 않았다:
+로컬 core(`./gradlew bootRun`, 8080)와 붙이는 예. core gRPC 서버는 9090 포트를 쓴다. `<토큰>`은 core에 설정한 gRPC 토큰과 같아야 한다:
 
 ```bash
 cd services/realtime
@@ -157,10 +157,10 @@ REALTIME_CORE_TOKEN=<토큰> go run ./cmd/realtime \
   -http_addr 127.0.0.1:8081 -voice_udp_addr 127.0.0.1:50000 -voice_tcp_addr 127.0.0.1:50000 \
   -jwks_url http://localhost:8080/.well-known/jwks.json \
   -ticket_issuer http://localhost:8080 -ticket_audience ws://localhost:8081 \
-  -core_grpc_addr <core gRPC 주소>
+  -core_grpc_addr 127.0.0.1:9090
 ```
 
-로컬 core가 발급한 티켓으로 `cmd/realtime`에 입장하는 테스트는 core 주소를 줄 때만 돈다. core에 가입해 티켓을 받고, 아직 없는 core gRPC는 가짜 서버로 대신한다:
+로컬 core가 발급한 티켓으로 `cmd/realtime`에 입장하는 테스트는 core 주소를 줄 때만 돈다. core에 가입해 티켓을 받고, `GetInterview`는 core에 예약을 만들지 않아도 되게 가짜 서버로 대신한다. 실제 core gRPC는 아래 전체 스택 E2E가 지난다:
 
 ```bash
 cd services/realtime

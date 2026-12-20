@@ -62,8 +62,27 @@ func httpBaseURL(wsURL string) string {
 	}
 }
 
-// currentPrivacyVersion은 대상 core가 지금 시행 중인 개인정보 처리방침 버전을 읽는다.
-// 가입 요청이 이 버전을 그대로 보내야 하므로, core의 terms.privacy.current를 올려도 테스트가 깨지지 않는다.
+// signupMember signs up a member with email and returns its access token.
+func signupMember(ctx context.Context, t *testing.T, coreURL, email string) string {
+	t.Helper()
+	var tokens struct {
+		AccessToken string `json:"accessToken"`
+	}
+	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/signup", "", map[string]any{
+		"email":             email,
+		"password":          "e2e-test-1234",
+		"verificationToken": verifiedEmailToken(ctx, t, coreURL, email),
+		"privacyConsent":    map[string]any{"agreed": true, "version": currentPrivacyVersion(ctx, t, coreURL)},
+	}, &tokens)
+	if tokens.AccessToken == "" {
+		t.Fatalf("signup(%s) returned empty accessToken", email)
+	}
+	return tokens.AccessToken
+}
+
+// currentPrivacyVersion returns the privacy policy version core enforces now.
+// Signup must send this version, so the tests keep working when core raises
+// terms.privacy.current.
 func currentPrivacyVersion(ctx context.Context, t *testing.T, coreURL string) string {
 	t.Helper()
 	var privacy struct {

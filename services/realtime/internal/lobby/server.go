@@ -149,6 +149,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.pingLoop(pingCtx, wc)
 	}()
 
+	// stop ends the ping loop and the writer once the read loop has ended.
+	stop := func() {
+		pingCancel()
+		<-pingDone
+		connCancel()
+		<-wc.writeDone
+	}
+
 	member, err := s.store.Member(memberCtx, memberID)
 	s.mu.Lock()
 	delete(s.memberCancels, &memberCancel)
@@ -156,37 +164,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	memberCancel()
 
-	if shuttingDown {
-		// Shutdown already initiated 1001 Going Away; wait for the read loop
-		// to observe the close handshake without overwriting the close code.
-		for {
-			if _, _, err := ws.Read(connCtx); err != nil {
-				break
-			}
-		}
-		pingCancel()
-		<-pingDone
-		connCancel()
-		wc.stopWriter()
-		return
-	}
-
-	if err != nil {
-		if errors.Is(err, ErrForbidden) {
+	if shuttingDown || err != nil {
+		switch {
+		case shuttingDown:
+			// Shutdown already sent 1001 Going Away.
+		case errors.Is(err, ErrForbidden):
 			wc.close(closeForbidden, "FORBIDDEN")
-		} else {
+		default:
 			s.logger.WarnContext(connCtx, "load lobby member failed", "memberId", memberID, "err", err)
 			wc.close(closeTryAgainLater, "Try Again Later")
 		}
+		// Read until the close handshake ends.
 		for {
 			if _, _, err := ws.Read(connCtx); err != nil {
 				break
 			}
 		}
-		pingCancel()
-		<-pingDone
-		connCancel()
-		wc.stopWriter()
+		stop()
 		return
 	}
 
@@ -198,11 +192,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.hub.handleMessage(connCtx, sess, data)
 	}
-
-	pingCancel()
-	<-pingDone
-	connCancel()
-	wc.stopWriter()
+	stop()
 
 	s.mu.Lock()
 	shuttingDown = s.closed
@@ -231,9 +221,11 @@ func (s *Server) pingLoop(ctx context.Context, wc *wsConn) {
 	}
 }
 
-// Shutdown cancels in-flight member lookups, closes all active WebSocket
-// connections with 1001 Going Away, waits for connection goroutines to exit
-// until ctx expires, and stops hub timers.
+// Shutdown cancels in-flight member lookups and chat saves, closes all active
+// WebSocket connections with 1001 Going Away, and waits for connection
+// goroutines to exit until ctx expires. If ctx expires first, remaining
+// connections are closed immediately. It then stops hub timers and waits for
+// the canceled chat saves to return even if ctx has expired.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	if s.closed {
@@ -290,9 +282,7 @@ type wsConn struct {
 	cancel context.CancelFunc
 
 	sendCh       chan []byte
-	writeStop    chan struct{}
 	writeDone    chan struct{}
-	stopOnce     sync.Once
 	closeOnce    sync.Once
 	closeNowOnce sync.Once
 }
@@ -302,18 +292,17 @@ func newWSConn(ws *websocket.Conn, cancel context.CancelFunc) *wsConn {
 		ws:        ws,
 		cancel:    cancel,
 		sendCh:    make(chan []byte, sendQueueSize),
-		writeStop: make(chan struct{}),
 		writeDone: make(chan struct{}),
 	}
 }
 
+// startWriter starts the writer goroutine, which closes writeDone and exits
+// when ctx is done or a write fails.
 func (c *wsConn) startWriter(ctx context.Context) {
 	go func() {
 		defer close(c.writeDone)
 		for {
 			select {
-			case <-c.writeStop:
-				return
 			case <-ctx.Done():
 				return
 			case msg := <-c.sendCh:
@@ -324,13 +313,6 @@ func (c *wsConn) startWriter(ctx context.Context) {
 			}
 		}
 	}()
-}
-
-func (c *wsConn) stopWriter() {
-	c.stopOnce.Do(func() {
-		close(c.writeStop)
-	})
-	<-c.writeDone
 }
 
 // send enqueues msg for the writer goroutine. If the queue is full, the

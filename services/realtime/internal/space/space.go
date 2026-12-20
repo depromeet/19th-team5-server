@@ -1,5 +1,5 @@
 // Package space synchronizes participant avatar positions and poses within an
-// interview room.
+// interview room or a lobby channel.
 package space
 
 import (
@@ -104,7 +104,7 @@ func (e *parseError) payload() errorPayload {
 
 func parseClientMessage(data []byte) (movePayload, *parseError) {
 	var env clientEnvelope
-	// The interview room has already parsed this envelope with the same
+	// The caller has already parsed this envelope with the same
 	// options and rejected a payload that is not an object, so it cannot fail
 	// here.
 	_ = json.Unmarshal(data, &env)
@@ -126,7 +126,7 @@ func parseMove(payload jsontext.Value) (movePayload, *parseError) {
 	// input, which json.Unmarshal rejects.
 	if payload.Kind() != jsontext.KindInvalid {
 		if err := json.Unmarshal(payload, &p); err != nil {
-			// The interview room has already rejected malformed JSON, so only a
+			// The caller has already rejected malformed JSON, so only a
 			// field of the wrong type is left.
 			semantic, _ := errors.AsType[*json.SemanticError](err)
 			return movePayload{}, &parseError{cause: causeWrongFieldType, field: "/payload" + string(semantic.JSONPointer)}
@@ -165,14 +165,15 @@ func parseMove(payload jsontext.Value) (movePayload, *parseError) {
 }
 
 func marshalServerMessage(typ string, payload any) []byte {
-	// Every string in the payloads is valid UTF-8: the interview room has
+	// Every string in the payloads is valid UTF-8: the caller has
 	// already validated the client's message, and participant IDs come from the
 	// server. So json.Marshal cannot fail.
 	data, _ := json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
 	return data
 }
 
-// Room holds the avatar space state and rate limiters for one interview room.
+// Room holds the avatar space state and rate limiters for one interview
+// room or lobby channel.
 // It is not safe for concurrent use.
 type Room struct {
 	send     func(ctx context.Context, participantID string, msg []byte)
@@ -208,7 +209,7 @@ func (r *Room) Join(ctx context.Context, participantID string) {
 }
 
 // Receive handles one serialized space.* message from participantID. data
-// must be an envelope the interview room has already validated: Receive does
+// must be an envelope the caller has already validated: Receive does
 // not report malformed JSON. Messages from participants who have not joined
 // are ignored.
 func (r *Room) Receive(ctx context.Context, participantID string, data []byte) {

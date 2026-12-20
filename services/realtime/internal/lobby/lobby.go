@@ -172,6 +172,8 @@ func marshalServerMessage(typ string, payload any) []byte {
 	return data
 }
 
+// conn is a client WebSocket connection seen by the hub. Its methods must not
+// block because the hub calls them under its lock.
 type conn interface {
 	send(msg []byte)
 	close(code int, reason string)
@@ -207,13 +209,10 @@ type hub struct {
 	presenceTimer       *time.Timer
 	lastBroadcastOnline int
 	chatCancels         map[*context.CancelFunc]struct{}
-	chatWg              sync.WaitGroup
+	chatWG              sync.WaitGroup
 }
 
 func newHub(newSpaceRoom SpaceRoomFactory, chatStore ChatStore, presenceInterval time.Duration, logger *slog.Logger) *hub {
-	if logger == nil {
-		logger = slog.Default()
-	}
 	return &hub{
 		channels:         make(map[uint64]*channel),
 		byMember:         make(map[string]*session),
@@ -331,7 +330,7 @@ func (h *hub) handleMessage(ctx context.Context, sess *session, data []byte) {
 		sess.conn.close(closeNormal, "")
 	case strings.HasPrefix(typ, "space.") && h.newSpaceRoom != nil:
 		h.mu.Lock()
-		if h.byMember[sess.member.MemberID] == sess && sess.ch.space != nil {
+		if h.byMember[sess.member.MemberID] == sess {
 			sess.ch.space.Receive(ctx, sess.pid, data)
 		}
 		h.mu.Unlock()
@@ -455,5 +454,5 @@ func (h *hub) shutdown() {
 	}
 	h.mu.Unlock()
 
-	h.chatWg.Wait()
+	h.chatWG.Wait()
 }

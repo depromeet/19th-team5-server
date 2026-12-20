@@ -97,7 +97,7 @@ func TestRoomPostWaitsForRunningFunction(t *testing.T) {
 
 func TestRoomRoutesMessages(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newRoomHarness(&fakeDriver{})
 
 		h.receive(ctx, testParticipantID, `{"type":"voice.join"}`)
@@ -127,7 +127,7 @@ func TestRoomRoutesMessages(t *testing.T) {
 
 func TestRoomRejoin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newRoomHarness(&fakeDriver{})
 
 		h.receive(ctx, testParticipantID, `{"type":"voice.join"}`)
@@ -148,7 +148,7 @@ func TestRoomRejoin(t *testing.T) {
 
 func TestRoomIgnoresMessagesBeforeJoin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newRoomHarness(&fakeDriver{})
 
 		h.receive(ctx, testParticipantID, `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
@@ -169,13 +169,13 @@ func TestRoomIgnoresMessagesBeforeJoin(t *testing.T) {
 
 func TestRoomInvalidMessage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newRoomHarness(&fakeDriver{})
 
 		const in = `{"type":"voice.unknown"}`
 		_, err := protocol.Parse([]byte(in))
-		var parseErr *protocol.ParseError
-		if !errors.As(err, &parseErr) {
+		parseErr, ok := errors.AsType[*protocol.ParseError](err)
+		if !ok {
 			t.Fatalf("Parse(%s) error = %v, want a *ParseError", in, err)
 		}
 
@@ -192,7 +192,7 @@ func TestRoomInvalidMessage(t *testing.T) {
 
 func TestRoomOpenError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newRoomHarness(&fakeDriver{openErr: errFake})
 
 		h.receive(ctx, testParticipantID, `{"type":"voice.join"}`)
@@ -208,7 +208,7 @@ func TestRoomOpenError(t *testing.T) {
 
 func TestRoomMarshalError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		// encoding/json/v2 rejects invalid UTF-8.
 		h := newRoomHarness(&fakeDriver{offerSDP: "\xff"})
 
@@ -222,7 +222,7 @@ func TestRoomMarshalError(t *testing.T) {
 
 func TestRoomJoinAndLeaveRenegotiateOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		// subscribeErr only drives the warning log path.
 		p1, p2 := &fakeDriver{subscribeErr: errFake}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
@@ -258,7 +258,7 @@ func TestRoomJoinAndLeaveRenegotiateOthers(t *testing.T) {
 
 func TestRoomJoinSkipsClosedNegotiation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		p1, p2 := &fakeDriver{answerErr: errFake}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
 		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
@@ -275,7 +275,7 @@ func TestRoomJoinSkipsClosedNegotiation(t *testing.T) {
 
 func TestRoomSetMuted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		p1, p2 := &fakeDriver{}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
 		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
@@ -301,7 +301,7 @@ func TestRoomSetMuted(t *testing.T) {
 
 func TestRoomSetMutedIgnoresClosedNegotiation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newRoomHarness(&fakeDriver{answerErr: errFake})
 		h.receive(ctx, testParticipantID, `{"type":"voice.join"}`)
 		h.receive(ctx, testParticipantID, `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
@@ -316,7 +316,7 @@ func TestRoomSetMutedIgnoresClosedNegotiation(t *testing.T) {
 
 func TestRoomJoinSendsMutedStates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newMultiRoomHarness(fakeDrivers{"p1": {}, "p2": {}, "p3": {}})
 		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all", "p3": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
@@ -343,7 +343,7 @@ func TestRoomJoinSendsMutedStates(t *testing.T) {
 
 func TestRoomLeaveUnmutes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newMultiRoomHarness(fakeDrivers{"p1": {}, "p2": {}})
 		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
 		h.receive(ctx, "p1", `{"type":"voice.join"}`)
@@ -366,7 +366,7 @@ func TestRoomLeaveUnmutes(t *testing.T) {
 
 func TestRoomRestartICE(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := newRoomHarness(&fakeDriver{})
 		h.receive(ctx, testParticipantID, `{"type":"voice.join"}`)
 		h.receive(ctx, testParticipantID, `{"type":"voice.answer","payload":{"sdp":"answer","offerId":1}}`)
@@ -396,7 +396,7 @@ func TestRoomRestartICE(t *testing.T) {
 
 func TestRoomDisconnectReconnectAndLeave(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		p1, p2 := &fakeDriver{}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
 		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
@@ -437,7 +437,7 @@ func TestRoomDisconnectReconnectAndLeave(t *testing.T) {
 
 func TestRoomCloseClosesEveryConnectionWithoutRenegotiating(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		p1, p2 := &fakeDriver{}, &fakeDriver{}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2})
 		h.setGroups(ctx, map[string]string{"p1": "all", "p2": "all"})
@@ -459,7 +459,7 @@ func TestRoomCloseClosesEveryConnectionWithoutRenegotiating(t *testing.T) {
 
 func TestRoomGroupIsolationAndExpansion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		p1, p2, p3, p4 := &fakeDriver{}, &fakeDriver{}, &fakeDriver{}, &fakeDriver{answerErr: errFake}
 		h := newMultiRoomHarness(fakeDrivers{"p1": p1, "p2": p2, "p3": p3, "p4": p4})
 

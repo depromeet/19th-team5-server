@@ -214,13 +214,13 @@ func (h *hub) handleChatMessage(ctx context.Context, sess *session, typ string, 
 	// hub shutdown cancels it explicitly via chatCancels.
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultChatTimeout)
 	h.chatCancels[&cancel] = struct{}{}
-	h.chatWg.Add(1)
+	h.chatWG.Add(1)
 	h.mu.Unlock()
 
 	// The goroutine exits when CreateChatMessage returns, bounded by
 	// defaultChatTimeout or hub cancellation during Shutdown.
 	go func() {
-		defer h.chatWg.Done()
+		defer h.chatWG.Done()
 		msg, err := h.chatStore.CreateChatMessage(callCtx, ChatMessageInput{
 			MemberID:             sess.member.MemberID,
 			Text:                 text,

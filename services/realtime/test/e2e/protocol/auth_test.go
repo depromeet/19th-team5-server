@@ -22,24 +22,12 @@ func TestAuthAndTicketToRealtime(t *testing.T) {
 	// ticket issued below does not predate realtime's verifier start time.
 	waitRealtimeReady(ctx, t, realtimeURL)
 
-	var tokens struct {
-		AccessToken string `json:"accessToken"`
-	}
-	email := fmt.Sprintf("e2e-%d@example.com", time.Now().UnixNano())
-	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/signup", "", map[string]any{
-		"email":             email,
-		"password":          "e2e-test-1234",
-		"verificationToken": verifiedEmailToken(ctx, t, coreURL, email),
-		"privacyConsent":    map[string]any{"agreed": true, "version": currentPrivacyVersion(ctx, t, coreURL)},
-	}, &tokens)
-	if tokens.AccessToken == "" {
-		t.Fatal("signup returned empty accessToken")
-	}
+	accessToken := signupMember(ctx, t, coreURL, fmt.Sprintf("e2e-%d@example.com", time.Now().UnixNano()))
 
 	var issued struct {
 		Ticket string `json:"ticket"`
 	}
-	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/ws-ticket", tokens.AccessToken, nil, &issued)
+	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/ws-ticket", accessToken, nil, &issued)
 	if issued.Ticket == "" {
 		t.Fatal("ws-ticket returned empty ticket")
 	}
@@ -58,7 +46,7 @@ func TestAuthAndTicketToRealtime(t *testing.T) {
 		url  string
 	}{
 		{name: "reused_ticket", url: ticketURL},
-		{name: "access_token_as_ticket", url: realtimeURL + "/ws?ticket=" + url.QueryEscape(tokens.AccessToken)},
+		{name: "access_token_as_ticket", url: realtimeURL + "/ws?ticket=" + url.QueryEscape(accessToken)},
 	}
 	for _, tc := range rejectCases {
 		t.Run(tc.name, func(t *testing.T) {

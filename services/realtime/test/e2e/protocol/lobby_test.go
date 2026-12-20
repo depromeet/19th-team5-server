@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,26 +43,48 @@ func TestLobbyChannelSpaceChatAndWithdrawal(t *testing.T) {
 	onboardMember(ctx, t, coreURL, tokenA, "앨리스", 1, "Y1_TO_3")
 	onboardMember(ctx, t, coreURL, tokenB, "밥", 2, "")
 
+	wantInitialTypes := []string{"lobby.joined", "lobby.participants", "space.state", "lobby.presence"}
 	wsA := dialLobbyE2E(ctx, t, coreURL, realtimeURL, tokenA)
 	defer func() {
 		// Best-effort cleanup of test connection.
 		_ = wsA.CloseNow()
 	}()
-	pidA := expectInitialLobbyMessages(ctx, t, wsA)
+	typesA, pidA, err := readInitialLobbyMessages(ctx, wsA)
+	if err != nil {
+		t.Fatalf("readInitialLobbyMessages(A) error = %v", err)
+	}
+	if diff := cmp.Diff(wantInitialTypes, typesA); diff != "" {
+		t.Fatalf("A initial message types mismatch (-want +got):\n%s", diff)
+	}
+	if pidA == "" {
+		t.Fatal("A lobby.joined participantId is empty")
+	}
 
 	wsB := dialLobbyE2E(ctx, t, coreURL, realtimeURL, tokenB)
 	defer func() {
 		// Best-effort cleanup of test connection.
 		_ = wsB.CloseNow()
 	}()
-	_ = expectInitialLobbyMessages(ctx, t, wsB)
+	typesB, pidB, err := readInitialLobbyMessages(ctx, wsB)
+	if err != nil {
+		t.Fatalf("readInitialLobbyMessages(B) error = %v", err)
+	}
+	if diff := cmp.Diff(wantInitialTypes, typesB); diff != "" {
+		t.Fatalf("B initial message types mismatch (-want +got):\n%s", diff)
+	}
+	if pidB == "" {
+		t.Fatal("B lobby.joined participantId is empty")
+	}
 
 	// 3. Avatar move sync: A sends space.move and B receives space.moved.
 	writeLobbyJSON(ctx, t, wsA, map[string]any{
 		"type":    "space.move",
 		"payload": map[string]any{"x": 1.5, "z": -2.5, "yawRad": 0.5, "pose": "STAND"},
 	})
-	moved := waitLobbyMessage(ctx, t, wsB, "space.moved")
+	moved, err := waitLobbyMessage(ctx, wsB, "space.moved")
+	if err != nil {
+		t.Fatalf("B waitLobbyMessage() error = %v", err)
+	}
 	if got := moved.Payload["participantId"]; got != pidA {
 		t.Errorf("space.moved participantId = %v, want %q", got, pidA)
 	}
@@ -72,8 +95,14 @@ func TestLobbyChannelSpaceChatAndWithdrawal(t *testing.T) {
 		"type":    "chat.send",
 		"payload": map[string]any{"text": plainText},
 	})
-	chatA := waitLobbyMessage(ctx, t, wsA, "chat.message")
-	chatB := waitLobbyMessage(ctx, t, wsB, "chat.message")
+	chatA, err := waitLobbyMessage(ctx, wsA, "chat.message")
+	if err != nil {
+		t.Fatalf("A waitLobbyMessage() error = %v", err)
+	}
+	chatB, err := waitLobbyMessage(ctx, wsB, "chat.message")
+	if err != nil {
+		t.Fatalf("B waitLobbyMessage() error = %v", err)
+	}
 	msgID1, _ := chatA.Payload["messageId"].(string)
 	if msgID1 == "" {
 		t.Fatalf("chat.message missing messageId: %v", chatA.Payload)
@@ -88,8 +117,14 @@ func TestLobbyChannelSpaceChatAndWithdrawal(t *testing.T) {
 		"type":    "chat.send",
 		"payload": map[string]any{"text": replyText, "replyTargetMessageId": msgID1},
 	})
-	replyOnA := waitLobbyMessage(ctx, t, wsA, "chat.message")
-	replyOnB := waitLobbyMessage(ctx, t, wsB, "chat.message")
+	replyOnA, err := waitLobbyMessage(ctx, wsA, "chat.message")
+	if err != nil {
+		t.Fatalf("A waitLobbyMessage() error = %v", err)
+	}
+	replyOnB, err := waitLobbyMessage(ctx, wsB, "chat.message")
+	if err != nil {
+		t.Fatalf("B waitLobbyMessage() error = %v", err)
+	}
 	msgID2, _ := replyOnB.Payload["messageId"].(string)
 	wantReplyTarget := map[string]any{
 		"messageId":      msgID1,
@@ -102,8 +137,11 @@ func TestLobbyChannelSpaceChatAndWithdrawal(t *testing.T) {
 
 	// 6. REST recent chat history returns both messages in ascending time order.
 	history := fetchChatHistory(ctx, t, coreURL, tokenA)
-	item1 := findHistoryItem(t, history, msgID1)
-	item2 := findHistoryItem(t, history, msgID2)
+	i1, i2 := findHistoryItem(history, msgID1), findHistoryItem(history, msgID2)
+	if i1 < 0 || i2 <= i1 {
+		t.Fatalf("history has messages %q and %q at %d and %d, want both in ascending time order", msgID1, msgID2, i1, i2)
+	}
+	item1, item2 := history[i1], history[i2]
 	if item1.SenderNickname != "앨리스" || item1.Text != plainText || item1.ReplyTarget != nil {
 		t.Errorf("history item1 = %+v, want senderNickname=앨리스 text=%q replyTarget=nil", item1, plainText)
 	}
@@ -114,8 +152,11 @@ func TestLobbyChannelSpaceChatAndWithdrawal(t *testing.T) {
 	// 7. Withdraw A: B's history shows "탈퇴한 사용자" for A's message and replyTarget.
 	doJSON(ctx, t, http.MethodDelete, coreURL+"/api/v1/members/me", tokenA, nil, nil)
 	afterWithdraw := fetchChatHistory(ctx, t, coreURL, tokenB)
-	anon1 := findHistoryItem(t, afterWithdraw, msgID1)
-	anon2 := findHistoryItem(t, afterWithdraw, msgID2)
+	j1, j2 := findHistoryItem(afterWithdraw, msgID1), findHistoryItem(afterWithdraw, msgID2)
+	if j1 < 0 || j2 <= j1 {
+		t.Fatalf("afterWithdraw has messages %q and %q at %d and %d, want both in ascending time order", msgID1, msgID2, j1, j2)
+	}
+	anon1, anon2 := afterWithdraw[j1], afterWithdraw[j2]
 	if anon1.SenderNickname != "탈퇴한 사용자" {
 		t.Errorf("withdrawn sender nickname = %q, want 탈퇴한 사용자", anon1.SenderNickname)
 	}
@@ -150,7 +191,6 @@ type chatHistoryItem struct {
 	MessageID      string            `json:"messageId"`
 	SenderNickname string            `json:"senderNickname"`
 	Text           string            `json:"text"`
-	SentAt         string            `json:"sentAt"`
 	ReplyTarget    *chatHistoryReply `json:"replyTarget"`
 }
 
@@ -158,23 +198,6 @@ type chatHistoryReply struct {
 	MessageID      string `json:"messageId"`
 	SenderNickname string `json:"senderNickname"`
 	Text           string `json:"text"`
-}
-
-func signupMember(ctx context.Context, t *testing.T, coreURL, email string) string {
-	t.Helper()
-	var tokens struct {
-		AccessToken string `json:"accessToken"`
-	}
-	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/signup", "", map[string]any{
-		"email":             email,
-		"password":          "e2e-test-1234",
-		"verificationToken": verifiedEmailToken(ctx, t, coreURL, email),
-		"privacyConsent":    map[string]any{"agreed": true, "version": currentPrivacyVersion(ctx, t, coreURL)},
-	}, &tokens)
-	if tokens.AccessToken == "" {
-		t.Fatalf("signup(%s) returned empty accessToken", email)
-	}
-	return tokens.AccessToken
 }
 
 func onboardMember(ctx context.Context, t *testing.T, coreURL, token, nickname string, avatarID int, careerLevel string) {
@@ -206,48 +229,49 @@ func dialLobbyE2E(ctx context.Context, t *testing.T, coreURL, realtimeURL, acces
 	return ws
 }
 
-func expectInitialLobbyMessages(ctx context.Context, t *testing.T, ws *websocket.Conn) string {
-	t.Helper()
-	wantTypes := []string{"lobby.joined", "lobby.participants", "space.state", "lobby.presence"}
-	var pid string
-	for _, wantType := range wantTypes {
-		env := readLobbyEnv(ctx, t, ws)
-		if env.Type != wantType {
-			t.Fatalf("initial message type = %q, want %q (payload=%v)", env.Type, wantType, env.Payload)
+// readInitialLobbyMessages reads the messages sent right after entry, until
+// lobby.presence, and returns their types and the assigned participant ID.
+func readInitialLobbyMessages(ctx context.Context, ws *websocket.Conn) (types []string, pid string, err error) {
+	for {
+		env, err := readLobbyEnv(ctx, ws)
+		if err != nil {
+			return types, pid, err
 		}
-		if wantType == "lobby.joined" {
+		types = append(types, env.Type)
+		switch env.Type {
+		case "lobby.joined":
 			pid, _ = env.Payload["participantId"].(string)
+		case "lobby.presence":
+			return types, pid, nil
 		}
 	}
-	if pid == "" {
-		t.Fatal("lobby.joined returned empty participantId")
-	}
-	return pid
 }
 
-func readLobbyEnv(ctx context.Context, t *testing.T, ws *websocket.Conn) lobbyEnv {
-	t.Helper()
+func readLobbyEnv(ctx context.Context, ws *websocket.Conn) (lobbyEnv, error) {
 	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_, data, err := ws.Read(readCtx)
 	if err != nil {
-		t.Fatalf("ws.Read() error = %v", err)
+		return lobbyEnv{}, err
 	}
 	var env lobbyEnv
 	if err := json.Unmarshal(data, &env); err != nil {
-		t.Fatalf("json.Unmarshal(%q) error = %v", string(data), err)
+		return lobbyEnv{}, fmt.Errorf("unmarshal %q: %w", data, err)
 	}
-	return env
+	return env, nil
 }
 
-func waitLobbyMessage(ctx context.Context, t *testing.T, ws *websocket.Conn, wantType string) lobbyEnv {
-	t.Helper()
+// waitLobbyMessage reads from ws until a message of type typ arrives.
+func waitLobbyMessage(ctx context.Context, ws *websocket.Conn, typ string) (lobbyEnv, error) {
 	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for {
-		env := readLobbyEnv(deadline, t, ws)
-		if env.Type == wantType {
-			return env
+		env, err := readLobbyEnv(deadline, ws)
+		if err != nil {
+			return lobbyEnv{}, fmt.Errorf("wait for %s: %w", typ, err)
+		}
+		if env.Type == typ {
+			return env, nil
 		}
 	}
 }
@@ -270,13 +294,7 @@ func fetchChatHistory(ctx context.Context, t *testing.T, coreURL, token string) 
 	return resp.Items
 }
 
-func findHistoryItem(t *testing.T, items []chatHistoryItem, messageID string) chatHistoryItem {
-	t.Helper()
-	for _, it := range items {
-		if it.MessageID == messageID {
-			return it
-		}
-	}
-	t.Fatalf("chat history missing messageId %q (got %d items)", messageID, len(items))
-	return chatHistoryItem{}
+// findHistoryItem returns the index of messageID in items, or -1.
+func findHistoryItem(items []chatHistoryItem, messageID string) int {
+	return slices.IndexFunc(items, func(it chatHistoryItem) bool { return it.MessageID == messageID })
 }
