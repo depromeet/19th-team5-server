@@ -164,6 +164,17 @@ sequenceDiagram
 
 - 로그인 회원(이용 제한 회원 포함, `Permission.LOBBY_CHAT_READ`, `LOB-04`)이 로비 진입 시 최근 30일 이내 메시지 중 최신 최대 50건을 시간 오름차순으로 조회한다. 상세 계약은 [로비 REST API 명세](../api/lobby.md)를 따른다.
 
+### 공지 (`LOB-09`)
+
+로비 하단 공지 배너와 월드 채팅 패널의 「공지」 탭이 쓰는 REST API다. 실시간 푸시는 없고 화면이 진입·탭 열 때 조회한다. 상세 계약은 [공지 API 명세](../api/notice.md), 운영자 API는 [운영자 API](../api/admin.md)를 따른다.
+
+- **저장**: core `notice` 테이블(`V23`). `title`, `content`, `pinned`, `created_at`, `updated_at`. 자동 만료는 없고(`LOB-09`) 삭제는 행을 지운다.
+- **배너 선택**: `ORDER BY pinned DESC, created_at DESC, id DESC LIMIT 1`. 고정된 공지가 있으면 그중 최신 1건, 없으면 전체 중 최신 1건, 공지가 하나도 없으면 `notice: null`이다. 고정은 여러 건 허용하므로 "고정된 최신 1건"은 고정 공지 사이의 `created_at`(같으면 `id`) 비교다. 고정한 시각은 순서에 쓰지 않는다.
+- **목록 순서**: `ORDER BY created_at DESC, id DESC`. 고정 여부와 무관한 최신순이다. 페이지네이션은 없고 `items` 배열로 모두 준다.
+- **권한**: 배너 `GET /api/v1/notices/banner`는 `PUBLIC`(비회원 열람, 토큰이 붙어도 읽지 않음). 목록 `GET /api/v1/notices`는 로그인 회원 `notice:list` — 공지 탭이 로그인 회원 전용인 월드 채팅 패널 안에 있어서다(`LOB-01`, `LOB-04`). 등록·수정·삭제·고정은 `ADMIN` `notice:write`.
+- **입력 규칙(개발 임시값, 정책에 없음)**: 제목 보이는 글자 1~50자 한 줄, 본문 1~2,000자(줄바꿈 허용), 공백만 불가. 글자 수는 `VisibleText` 기준이다.
+- **고정·해제**: 별도 엔드포인트 없이 `PATCH`의 `pinned`로 한다. `PATCH`는 `created_at`을 바꾸지 않아 목록 순서가 유지된다.
+
 ### WebSocket Close Code
 
 | 코드 | 언제 | 재연결 |

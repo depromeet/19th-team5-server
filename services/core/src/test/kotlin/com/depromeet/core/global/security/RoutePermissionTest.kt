@@ -147,6 +147,11 @@ class RoutePermissionTest {
                 "GET /api/v1/admin/room-requests" to "room-request:list",
                 "PATCH /api/v1/admin/room-requests/{requestId}" to "room-request:review",
                 "GET /api/v1/lobby/chat-messages" to "lobby-chat:read",
+                "GET /api/v1/notices/banner" to PUBLIC,
+                "GET /api/v1/notices" to "notice:list",
+                "POST /api/v1/admin/notices" to "notice:write",
+                "PATCH /api/v1/admin/notices/{noticeId}" to "notice:write",
+                "DELETE /api/v1/admin/notices/{noticeId}" to "notice:write",
                 // API 문서(springdoc). local 프로필에서만 켜진다
                 "GET /v3/api-docs" to PUBLIC,
                 "GET /v3/api-docs.yaml" to PUBLIC,

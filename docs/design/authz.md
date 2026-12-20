@@ -1,6 +1,6 @@
 # 권한(인가) 설계
 
-담당: 노을 | 최종 갱신: 2026-12-19
+담당: 노을 | 최종 갱신: 2026-12-20
 
 ## 개요
 
@@ -141,7 +141,8 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | `lobby-chat:read` | 로그인한 회원 | 로비 월드 채팅 최근 50건 이력 조회. 이용 제한 회원 포함 (`LOB-04`) | core |
 | `chat:send` | `MEMBER` | 로비 월드 채팅 전송 (`/ws/lobby`) | realtime + core (`LobbyService`) |
 | `chat:report` | `MEMBER` | 신고 저장·전달 경로 미정 | 미정 (core 저장 경로 설계 필요) |
-| `notice:write` | `ADMIN` | v1은 DB에서 직접 | |
+| `notice:list` | 로그인한 회원 | 공지 목록 조회. 온보딩 전·이용 제한 회원 포함. 공지 배너(`GET /api/v1/notices/banner`)는 `PUBLIC`이라 권한 키가 없다 (`LOB-09`) | core |
+| `notice:write` | `ADMIN` | 공지 등록·수정·삭제·고정 | core (`/api/v1/admin/**`) |
 | `notification:read` | 본인 | | core |
 
 ## 흐름
@@ -225,6 +226,11 @@ GET /api/v1/members/2/resume/files/1
 | `GET /api/v1/admin/room-requests` | `room-request:list` |
 | `PATCH /api/v1/admin/room-requests/{requestId}` | `room-request:review` |
 | `GET /api/v1/lobby/chat-messages` | `lobby-chat:read` |
+| `GET /api/v1/notices/banner` | `PUBLIC` |
+| `GET /api/v1/notices` | `notice:list` |
+| `POST /api/v1/admin/notices` | `notice:write` |
+| `PATCH /api/v1/admin/notices/{noticeId}` | `notice:write` |
+| `DELETE /api/v1/admin/notices/{noticeId}` | `notice:write` |
 | `GET /v3/api-docs` | `PUBLIC` (API 문서, local·dev 프로필만) |
 | `GET /v3/api-docs.yaml` | `PUBLIC` (API 문서, local·dev 프로필만) |
 | `GET /v3/api-docs/swagger-config` | `PUBLIC` (API 문서, local·dev 프로필만) |
@@ -232,7 +238,7 @@ GET /api/v1/members/2/resume/files/1
 
 `GET /actuator/health`는 Spring Actuator 경로로, MVC 컨트롤러 라우트 목록과 별도로 공개 경로 설정에서 관리한다. 자소서·포트폴리오 API는 명세 초안만 있고 현재 컨트롤러가 없어 이 목록에는 넣지 않는다. 이메일 인증과 비밀번호 재설정 API는 로그인 없이 쓰므로 `PUBLIC`이고, 접근 통제는 액세스 토큰이 아니라 이메일 인증코드와 검증 토큰이 한다([인증 설계](auth.md) 「이메일 인증」). 이 경로는 컨트롤러를 만들 때 위 목록, 테스트의 `permissionOf`, `SecurityConfig`의 `permitAll`에 함께 넣는다.
 
-현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`, `resume:read`, `resume:list`, `resume:write`, `room:list`, `room:read`, `room:create`, `room:cancel`, `reservation:create`, `reservation:read`, `reservation:cancel`, `evaluation:read`, `evaluation:submit`, `feedback:read`, `question:read`, `question:write`, `question:archive`, `room-request:create`, `room-request:list`, `room-request:review`이다. 모든 정책 판단은 이 함수 한곳에서 한다. core의 `Permission`에는 검사 칸에 core가 있는 행만 둔다. 검사 위치가 realtime이거나 미정인 행(`room.setReady`, `interview.sit`, `interview.askQuestion`, `room.leave`, `recording:choose`, `chat:send`, `chat:report`)과 API가 없는 `notice:write`는 넣지 않는다. 위치가 정해지면 그때 추가한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약 API 세 권한(`reservation:*`)은 라우트에서 `MEMBER` 역할만 보고, 온보딩·이용 제한·마감·자리·면접권·남의 예약 판단은 예약 서비스가 한다([예약 설계](reservation.md) 「정한 것」). `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
+현재 core에서 `AuthorizationService.check` 호출까지 연결된 권한은 `member:read`, `profile:complete`, `profile:update`, `password:change`, `member:withdraw`, `session:ws-ticket`, `resume:read`, `resume:list`, `resume:write`, `room:list`, `room:read`, `room:create`, `room:cancel`, `reservation:create`, `reservation:read`, `reservation:cancel`, `evaluation:read`, `evaluation:submit`, `feedback:read`, `question:read`, `question:write`, `question:archive`, `room-request:create`, `room-request:list`, `room-request:review`, `notice:list`, `notice:write`이다. 모든 정책 판단은 이 함수 한곳에서 한다. core의 `Permission`에는 검사 칸에 core가 있는 행만 둔다. 검사 위치가 realtime이거나 미정인 행(`room.setReady`, `interview.sit`, `interview.askQuestion`, `room.leave`, `recording:choose`, `chat:send`, `chat:report`)는 넣지 않는다. 위치가 정해지면 그때 추가한다. `global.security`는 권한 키와 판단 흐름을 소유하고, 참가 예약과 방 시간 사실은 `reservation` 도메인이 제공한다. 예약 API 세 권한(`reservation:*`)은 라우트에서 `MEMBER` 역할만 보고, 온보딩·이용 제한·마감·자리·면접권·남의 예약 판단은 예약 서비스가 한다([예약 설계](reservation.md) 「정한 것」). `PUBLIC` 경로와 `/actuator/health`는 Spring Security 공개 경로 설정으로 처리한다. 녹음 동의 후 처리 정책은 별도로 미정이다. realtime 구현은 이 범위에 포함하지 않는다.
 
 ## 테스트
 
