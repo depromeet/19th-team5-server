@@ -143,8 +143,8 @@ type harness struct {
 	posted chan func()
 }
 
-func eventContext(t *testing.T) context.Context {
-	return context.WithValue(t.Context(), eventKey{}, true)
+func eventContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, eventKey{}, true)
 }
 
 // startNegotiation creates a negotiation on d and sends the first offer. Tests
@@ -167,7 +167,7 @@ func startNegotiation(ctx context.Context, d *fakeDriver) *harness {
 }
 
 func TestNegotiationCreateOfferError(t *testing.T) {
-	ctx := eventContext(t)
+	ctx := eventContext(t.Context())
 	h := startNegotiation(ctx, &fakeDriver{offerErr: errFake})
 
 	want := []protocol.ServerMessage{wantConnectionFailed("create-offer", "the server could not create an offer")}
@@ -184,7 +184,7 @@ func TestNegotiationCreateOfferError(t *testing.T) {
 
 func TestNegotiationAddsPendingCandidatesAfterAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := startNegotiation(ctx, &fakeDriver{})
 		h.n.receiveCandidate(ctx, protocol.Candidate{Candidate: "c1"})
 
@@ -206,7 +206,7 @@ func TestNegotiationAddsPendingCandidatesAfterAnswer(t *testing.T) {
 func TestNegotiationStableState(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// candidateErr only drives the warning log path.
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := startNegotiation(ctx, &fakeDriver{candidateErr: errFake})
 		h.n.receiveAnswer(ctx, protocol.Answer{SDP: "answer", OfferID: 1})
 
@@ -235,7 +235,7 @@ func TestNegotiationStableState(t *testing.T) {
 
 func TestNegotiationRenegotiationPending(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := startNegotiation(ctx, &fakeDriver{})
 		h.n.renegotiationNeeded(ctx)
 
@@ -267,7 +267,7 @@ func TestNegotiationRenegotiationPending(t *testing.T) {
 
 func TestNegotiationApplyAnswerError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := startNegotiation(ctx, &fakeDriver{answerErr: errFake})
 
 		h.n.receiveAnswer(ctx, protocol.Answer{SDP: "answer", OfferID: 1})
@@ -287,7 +287,7 @@ func TestNegotiationApplyAnswerError(t *testing.T) {
 
 func TestNegotiationTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := startNegotiation(ctx, &fakeDriver{})
 		h.n.receiveAnswer(ctx, protocol.Answer{SDP: "answer", OfferID: 1})
 		// Sending offer 2 half a timeout later makes the two timers fire apart.
@@ -323,7 +323,7 @@ func TestNegotiationTimeout(t *testing.T) {
 func TestNegotiationLeave(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// closeErr only drives the warning log path.
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := startNegotiation(ctx, &fakeDriver{closeErr: errFake})
 		h.n.receiveAnswer(ctx, protocol.Answer{SDP: "answer", OfferID: 1})
 
@@ -353,7 +353,7 @@ func TestNegotiationLeave(t *testing.T) {
 
 func TestNegotiationDisconnectAndReconnectResendsPendingOffer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := startNegotiation(ctx, &fakeDriver{})
 
 		h.n.disconnect()
@@ -389,7 +389,7 @@ func TestNegotiationDisconnectAndReconnectResendsPendingOffer(t *testing.T) {
 
 func TestNegotiationReconnectInStableAndClosedSendsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := eventContext(t)
+		ctx := eventContext(t.Context())
 		h := startNegotiation(ctx, &fakeDriver{})
 		h.n.receiveAnswer(ctx, protocol.Answer{SDP: "answer", OfferID: 1})
 

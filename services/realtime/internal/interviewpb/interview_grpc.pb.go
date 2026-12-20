@@ -42,8 +42,9 @@ const (
 //	status code alone, as mapped in ADR-0030. --)
 type InterviewServiceClient interface {
 	// Gets an interview's timetable and reserved participants. Fails with
-	// `FAILED_PRECONDITION` if the interview was canceled, `NOT_FOUND` if no
-	// interview has the name, and `INVALID_ARGUMENT` if the name is malformed.
+	// `FAILED_PRECONDITION` if the interview is already canceled or finished,
+	// `NOT_FOUND` if no interview has the name, and `INVALID_ARGUMENT` if the
+	// name is malformed.
 	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
 	//     and using them would add the `googleapis` dependency (ADR-0030).
 	//     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
@@ -153,8 +154,9 @@ func (c *interviewServiceClient) CreateInterviewQuestion(ctx context.Context, in
 //	status code alone, as mapped in ADR-0030. --)
 type InterviewServiceServer interface {
 	// Gets an interview's timetable and reserved participants. Fails with
-	// `FAILED_PRECONDITION` if the interview was canceled, `NOT_FOUND` if no
-	// interview has the name, and `INVALID_ARGUMENT` if the name is malformed.
+	// `FAILED_PRECONDITION` if the interview is already canceled or finished,
+	// `NOT_FOUND` if no interview has the name, and `INVALID_ARGUMENT` if the
+	// name is malformed.
 	// (-- aip.dev/not-precedent: Nothing reads `google.api` annotations here,
 	//     and using them would add the `googleapis` dependency (ADR-0030).
 	//     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)

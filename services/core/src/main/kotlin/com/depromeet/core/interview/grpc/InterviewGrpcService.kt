@@ -54,8 +54,8 @@ class InterviewGrpcService(
                 responseObserver.onError(Status.NOT_FOUND.withDescription("interview not found").asRuntimeException())
             }
 
-            InterviewLookup.Canceled -> {
-                responseObserver.onError(Status.FAILED_PRECONDITION.withDescription("interview canceled").asRuntimeException())
+            InterviewLookup.Closed -> {
+                responseObserver.onError(Status.FAILED_PRECONDITION.withDescription("interview canceled or finished").asRuntimeException())
             }
 
             is InterviewLookup.Found -> {

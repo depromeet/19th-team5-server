@@ -82,7 +82,7 @@ WebSocket이 끊기면 참가자 상태가 `RECONNECTING`으로 바뀌고, 5분 
 | 코드 | Reason | 발생 원인 | FE 권장 동작 |
 | --- | --- | --- | --- |
 | `1000` | - | 클라이언트가 `room.leave`를 보내 정상 퇴장 | 정리 후 종료 (재연결 안 함) |
-| `1001` | `server shutting down` | 서버 종료 또는 재시작 | 티켓 재발급 후 백오프 재연결 → `room.join` → `voice.join` |
+| `1001` | `server shutting down` | 서버 종료 또는 재시작 | 티켓 재발급 후 백오프 재연결 → `room.join` → `voice.join`. 출석 이력도 사라지므로 노쇼 판정 시각이 지났으면 이미 출석한 참가자도 `4010`으로 닫힐 수 있음 |
 | `1006` | (브라우저 생성) | 업그레이드 전 `401`(티켓 만료·무효), 네트워크 단절 | 티켓 재발급 후 백오프 재연결 (티켓 발급 `401`이면 토큰 갱신 후 재시도, 실패 시 로그인 이동) |
 | `1009` | `Message Too Big` | 메시지 크기가 32,768바이트 초과 | 메시지 길이를 줄여 전송 (예: 질문 200자 이내 제한) 후 재연결 |
 | `1013` | `Try Again Later` | core 조회 일시 장애 또는 응답 계약 위반 | 티켓 재발급 후 백오프 재시도 |
@@ -111,7 +111,7 @@ WebSocket이 끊기면 참가자 상태가 `RECONNECTING`으로 바뀌고, 5분 
 - `reason`: `UPPER_SNAKE_CASE` 상수입니다. 프론트엔드 에러 분기는 이 값으로 처리하세요.
 - `message`: 개발자용 영어 메시지입니다. 문구가 바뀔 수 있으므로 파싱하지 마세요.
 - `metadata`: 문자열 맵입니다. 모든 에러에 `cause`가 들어가며, `INVALID_MESSAGE`에는 잘못된 필드의 JSON Pointer `field`(없으면 `""`)가 함께 들어갑니다.
-- 메시지 최상위(`type`·`payload`) 형식 오류(잘못된 JSON·UTF-8, 중복 키, 객체가 아닌 `payload`)와 `room.joined` 전에 보낸 메시지는 도메인과 관계없이 항상 `room.error`로 응답합니다.
+- 메시지 최상위(`type`·`payload`) 형식 오류(잘못된 JSON·UTF-8, 중복 키, 객체가 아닌 `payload`)와 `room.joined` 전에 보낸 메시지는 도메인과 관계없이 항상 `room.error`로 응답합니다. 로비(`/ws/lobby`)의 형식 오류는 `lobby.error`로 응답합니다.
 
 | 에러 타입 | `reason` | 주요 `metadata.cause` | FE 권장 동작 |
 | --- | --- | --- | --- |
@@ -224,8 +224,8 @@ WebSocket이 끊기면 참가자 상태가 `RECONNECTING`으로 바뀌고, 5분 
 | `voice.muted` | 서버 → FE | `participantId`, `muted` | 같은 구독 그룹 참가자의 음소거 상태 알림 |
 | `voice.error` | 서버 → FE | `reason`, `message`, `metadata` | 음성 시그널링·연결 오류 (`INVALID_MESSAGE`, `CONNECTION_FAILED`) |
 
-- `voice.join` 전에 보낸 `voice.answer`, `voice.candidate`, `voice.setMuted`, `voice.leave`는 무시됩니다.
-- `offerId`는 1 이상의 정수여야 하며, 1 미만이면 `voice.error`(`invalid-field-value`)를 받습니다.
+- `voice.join` 전에 보낸 `voice.answer`, `voice.candidate`, `voice.restartIce`, `voice.setMuted`, `voice.leave`는 무시됩니다.
+- `offerId`는 1 이상의 정수여야 하며, 1 미만이거나 빠지면 `voice.error`(`invalid-field-value`)를 받습니다.
 - `voice.candidate`에서 `candidate`는 필수이므로 수집이 끝날 때도 `candidate: ""` 필드를 빼면 안 됩니다. `candidate`가 빈 문자열이 아닌데 `sdpMid`와 `sdpMLineIndex`가 둘 다 `null`이면 `voice.error`(`missing-field`)를 받습니다.
 - `FINISHED`·`CANCELED` 단계로 넘어가면 방의 모든 음성 연결이 즉시 닫히고, 이후 들어오는 `voice.*` 메시지는 무시됩니다.
 

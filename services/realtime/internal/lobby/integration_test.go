@@ -35,6 +35,7 @@ func dialWS(ctx context.Context, t *testing.T, url string) *websocket.Conn {
 	t.Helper()
 	ws, resp, err := websocket.Dial(ctx, url, nil)
 	if resp != nil && resp.Body != nil {
+		// The body is not read; Close only releases it.
 		_ = resp.Body.Close()
 	}
 	if err != nil {
@@ -73,7 +74,10 @@ func TestLobbySpaceSyncAndChannelIsolation(t *testing.T) {
 		},
 		PresenceInterval: time.Hour,
 	})
-	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
+	t.Cleanup(func() {
+		// Best-effort server shutdown during test cleanup.
+		_ = srv.Shutdown(context.Background())
+	})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http")
@@ -86,7 +90,10 @@ func TestLobbySpaceSyncAndChannelIsolation(t *testing.T) {
 	pids := make([]string, 0, 11)
 	for i := 1; i <= 11; i++ {
 		ws := dialWS(ctx, t, fmt.Sprintf("%s/ws/lobby?ticket=m%d", wsURL, i))
-		t.Cleanup(func() { _ = ws.CloseNow() })
+		t.Cleanup(func() {
+			// CloseNow fails only if the connection is already closed.
+			_ = ws.CloseNow()
+		})
 		joined := readUntilType(ctx, t, ws, "lobby.joined")
 		pids = append(pids, joined["payload"].(map[string]any)["participantId"].(string))
 		_ = readUntilType(ctx, t, ws, "lobby.presence")
@@ -139,7 +146,10 @@ func TestLobbySpaceSyncAndChannelIsolation(t *testing.T) {
 	}
 
 	ws12 := dialWS(ctx, t, wsURL+"/ws/lobby?ticket=m12")
-	defer func() { _ = ws12.CloseNow() }()
+	defer func() {
+		// CloseNow fails only if the connection is already closed.
+		_ = ws12.CloseNow()
+	}()
 	gotState := readUntilType(ctx, t, ws12, "space.state")
 	wantState := map[string]any{
 		"type":    "space.state",

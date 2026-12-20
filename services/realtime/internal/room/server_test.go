@@ -66,7 +66,7 @@ func readJSON[T any](ctx context.Context, c *websocket.Conn) (string, T, error) 
 
 func TestServerTicketAuthAndAcceptError(t *testing.T) {
 	// Zero Options tests default logger and ping/grace settings.
-	srv := NewServer(fakeVerifier{tokens: map[string]string{"ok": "m1"}}, &fakeStore{members: defaultMembers()}, Options{})
+	srv := NewServer(fakeVerifier{tokens: map[string]string{"ok": "m1"}}, &fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, Options{})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -129,7 +129,7 @@ func TestServerRejectsNonGETBeforeTicket(t *testing.T) {
 func TestServerJoinDisconnectReconnectAndShutdown(t *testing.T) {
 	srv := NewServer(
 		fakeVerifier{tokens: map[string]string{"t1": "m1", "t2": "m2"}},
-		&fakeStore{members: defaultMembers()},
+		&fakeStore{members: defaultMembers(), schedule: defaultSchedule()},
 		Options{
 			Logger:       slog.New(slog.DiscardHandler),
 			PingInterval: 50 * time.Millisecond,
@@ -246,7 +246,7 @@ func TestServerJoinDisconnectReconnectAndShutdown(t *testing.T) {
 func TestServerShutdownTimeoutForcesCloseNowAndRejectsNewConn(t *testing.T) {
 	srv := NewServer(
 		fakeVerifier{tokens: map[string]string{"t1": "m1"}},
-		&fakeStore{members: defaultMembers()},
+		&fakeStore{members: defaultMembers(), schedule: defaultSchedule()},
 		Options{
 			Logger:       slog.New(slog.DiscardHandler),
 			PingInterval: time.Hour,
@@ -292,7 +292,7 @@ func TestServerShutdownTimeoutForcesCloseNowAndRejectsNewConn(t *testing.T) {
 func TestServerPingTimeoutClosesUnresponsiveConnection(t *testing.T) {
 	srv := NewServer(
 		fakeVerifier{tokens: map[string]string{"t1": "m1", "t2": "m2"}},
-		&fakeStore{members: defaultMembers()},
+		&fakeStore{members: defaultMembers(), schedule: defaultSchedule()},
 		Options{
 			Logger:       slog.New(slog.DiscardHandler),
 			PingInterval: 20 * time.Millisecond,
@@ -335,7 +335,7 @@ func TestServerPingTimeoutClosesUnresponsiveConnection(t *testing.T) {
 }
 
 func TestWSConnSendOverflowClosesNow(t *testing.T) {
-	srv := NewServer(fakeVerifier{tokens: map[string]string{"t1": "m1"}}, &fakeStore{members: defaultMembers()}, Options{
+	srv := NewServer(fakeVerifier{tokens: map[string]string{"t1": "m1"}}, &fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, Options{
 		Logger:       slog.New(slog.DiscardHandler),
 		PingInterval: time.Hour,
 	})

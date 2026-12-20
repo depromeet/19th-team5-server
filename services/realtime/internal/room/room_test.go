@@ -87,6 +87,17 @@ func defaultMembers() []Member {
 	}
 }
 
+// defaultSchedule returns the timetable of an interview whose waiting room opens
+// now.
+func defaultSchedule() Schedule {
+	now := time.Now()
+	return Schedule{
+		WaitingRoomOpenTime: now,
+		StartTime:           now.Add(20 * time.Minute),
+		Duration:            30 * time.Minute,
+	}
+}
+
 func wireMessage(typ string, payload any) string {
 	return string(marshalServerMessage(typ, payload))
 }
@@ -95,79 +106,10 @@ func wantError(cause, field string) string {
 	return wireMessage(typeError, (&parseError{cause: cause, field: field}).payload())
 }
 
-func TestParseContractsAndErrors(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		cause string
-		field string
-	}{
-		{
-			name:  "invalid_utf8",
-			input: "{\"type\":\"room.join\",\"payload\":{\"interviewId\":\"\xff\"}}",
-			cause: causeInvalidJSON,
-		},
-		{
-			name:  "duplicate_field",
-			input: `{"type":"room.join","type":"room.leave"}`,
-			cause: causeDuplicateField,
-		},
-		{
-			name:  "payload_not_object",
-			input: `{"type":"room.join","payload":[]}`,
-			cause: causePayloadNotObject,
-			field: "/payload",
-		},
-		{
-			name:  "unknown_type",
-			input: `{"type":"room.unknown"}`,
-			cause: causeUnknownType,
-			field: "/type",
-		},
-		{
-			name:  "wrong_field_type",
-			input: `{"type":"room.join","payload":{"interviewId":123}}`,
-			cause: causeWrongFieldType,
-			field: "/payload/interviewId",
-		},
-		{
-			name:  "case_sensitive_field",
-			input: `{"type":"room.join","payload":{"InterviewId":"i1"}}`,
-			cause: causeMissingField,
-			field: "/payload/interviewId",
-		},
-		{
-			name:  "null_payload_on_join",
-			input: `{"type":"room.join","payload":null}`,
-			cause: causeMissingField,
-			field: "/payload/interviewId",
-		},
-		{
-			name:  "leave_before_join",
-			input: `{"type":"room.leave"}`,
-			cause: causeNotJoined,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
-			c := &fakeConn{}
-			s := h.newSession("m1", c)
-			s.handleMessage(t.Context(), []byte(tc.input))
-
-			want := []string{wantError(tc.cause, tc.field)}
-			if diff := cmp.Diff(want, c.messages()); diff != "" {
-				t.Errorf("handleMessage(%s) diff (-want +got):\n%s", tc.input, diff)
-			}
-		})
-	}
-}
-
 func TestRoomJoinIgnoresUnknownFieldsAndRejectsAlreadyJoined(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
-		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+		h := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 		c := &fakeConn{}
 		s := h.newSession("m1", c)
 
@@ -199,7 +141,7 @@ func TestRoomParticipantsProfileFields(t *testing.T) {
 			{MemberID: "m1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "1", CareerLevel: "OVER_3Y", IntervieweeCount: 1, InterviewerCount: 3},
 			{MemberID: "m2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "2"},
 		}
-		h := newHub(&fakeStore{members: members}, slog.New(slog.DiscardHandler))
+		h := newHub(&fakeStore{members: members, schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 		c1, c2 := &fakeConn{}, &fakeConn{}
 		h.newSession("m1", c1).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
 		h.newSession("m2", c2).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
@@ -283,7 +225,7 @@ func TestRoomJoinCloseCodes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx := t.Context()
-				store := &fakeStore{members: defaultMembers(), err: tc.storeErr}
+				store := &fakeStore{members: defaultMembers(), schedule: defaultSchedule(), err: tc.storeErr}
 				h := newHub(store, slog.New(slog.DiscardHandler))
 				c := &fakeConn{}
 				s := h.newSession(tc.memberID, c)
@@ -309,7 +251,7 @@ func TestRoomJoinCloseCodes(t *testing.T) {
 func TestRoomDisconnectReconnectAndGraceExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
-		store := &fakeStore{members: defaultMembers()}
+		store := &fakeStore{members: defaultMembers(), schedule: defaultSchedule()}
 		h := newHub(store, slog.New(slog.DiscardHandler))
 
 		c1, c2 := &fakeConn{}, &fakeConn{}
@@ -398,7 +340,7 @@ func TestRoomDisconnectReconnectAndGraceExpiry(t *testing.T) {
 func TestRoomReplaceExistingConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
-		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+		h := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 
 		c1 := &fakeConn{}
 		s1 := h.newSession("m1", c1)
@@ -433,7 +375,7 @@ func TestRoomReplaceExistingConnection(t *testing.T) {
 func TestRoomRejoinAfterLeaveIsListedLast(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
-		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+		h := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 		c1, c2 := &fakeConn{}, &fakeConn{}
 		s1 := h.newSession("m1", c1)
 		s1.handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
@@ -462,7 +404,7 @@ func TestRoomShutdownClosesVoice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		var vr *fakeVoiceRoom
-		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+		h := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 		h.newVoiceRoom = func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom {
 			vr = &fakeVoiceRoom{send: send}
 			return vr
@@ -481,7 +423,7 @@ func TestRoomShutdownClosesVoice(t *testing.T) {
 func TestRoomLoadingWaitsForConcurrentJoinAndDropsDisconnectedWaiter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		block := make(chan struct{})
-		store := &fakeStore{members: defaultMembers(), block: block}
+		store := &fakeStore{members: defaultMembers(), schedule: defaultSchedule(), block: block}
 		h := newHub(store, slog.New(slog.DiscardHandler))
 
 		// First client joins with a cancellable context and disconnects while loading.
@@ -585,7 +527,7 @@ func TestRoomVoiceRoutingAndNotifications(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		var vr *fakeVoiceRoom
-		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+		h := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 		h.newVoiceRoom = func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom {
 			vr = &fakeVoiceRoom{send: send}
 			return vr
@@ -665,7 +607,7 @@ func TestRoomVoiceRoutingAndNotifications(t *testing.T) {
 func TestRoomQueuedJoinAfterLeaveKeepsRoomAndLoadFailureClosesQueuedJoin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
-		h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+		h := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 
 		c1 := &fakeConn{}
 		s1 := h.newSession("m1", c1)
@@ -751,7 +693,7 @@ func (s *fakeSpaceRoom) snapshot() []string {
 func TestSpaceRoutingAndLifecycle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
-		store := &fakeStore{members: []Member{
+		store := &fakeStore{schedule: defaultSchedule(), members: []Member{
 			{MemberID: "m1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy"},
 			{MemberID: "m2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl"},
 			{MemberID: "m3", Nickname: "Carol", Role: RoleInterviewee, Avatar: "boy"},
@@ -904,15 +846,11 @@ func newInterviewHub(store ReservationStore, ir **fakeInterviewRoom) *hub {
 func TestInterviewRoutingAndLifecycle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
-		store := &fakeStore{members: []Member{
+		store := &fakeStore{schedule: defaultSchedule(), members: []Member{
 			{MemberID: "m1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "boy"},
 			{MemberID: "m2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl"},
 			{MemberID: "m3", Nickname: "Carol", Role: RoleInterviewee, Avatar: "boy"},
 		}}
-		store.schedule = Schedule{
-			StartTime: time.Now().Add(time.Minute),
-			Duration:  30 * time.Minute,
-		}
 		var ir *fakeInterviewRoom
 		h := newInterviewHub(store, &ir)
 		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
@@ -989,7 +927,7 @@ func TestInterviewClosedOnlyWhenRoomRemoved(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			var ir *fakeInterviewRoom
-			h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+			h := newInterviewHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, &ir)
 			h.demoInterviewIDs = []string{"i1"}
 			c1 := &fakeConn{}
 			s1 := h.newSession("m1", c1)
@@ -1061,7 +999,7 @@ func TestRoomVoiceGroupsAndCloseOnFinish(t *testing.T) {
 			ir *fakeInterviewRoom
 			vr *fakeVoiceRoom
 		)
-		h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+		h := newInterviewHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, &ir)
 		h.newVoiceRoom = func(send func(ctx context.Context, participantID string, msg []byte)) VoiceRoom {
 			vr = &fakeVoiceRoom{send: send}
 			return vr
@@ -1116,23 +1054,21 @@ func TestRoomVoiceGroupsAndCloseOnFinish(t *testing.T) {
 	})
 }
 
+type attendanceCall struct {
+	InterviewID string
+	MemberID    string
+	AttendTime  time.Time
+}
+
 type fakeAttendanceRecorder struct {
 	mu    sync.Mutex
-	calls []struct {
-		interviewID string
-		memberID    string
-		attendTime  time.Time
-	}
-	fn func(ctx context.Context, interviewID, memberID string, attendTime time.Time) error
+	calls []attendanceCall
+	fn    func(ctx context.Context, interviewID, memberID string, attendTime time.Time) error
 }
 
 func (f *fakeAttendanceRecorder) RecordAttendance(ctx context.Context, interviewID, memberID string, attendTime time.Time) error {
 	f.mu.Lock()
-	f.calls = append(f.calls, struct {
-		interviewID string
-		memberID    string
-		attendTime  time.Time
-	}{interviewID: interviewID, memberID: memberID, attendTime: attendTime})
+	f.calls = append(f.calls, attendanceCall{InterviewID: interviewID, MemberID: memberID, AttendTime: attendTime})
 	fn := f.fn
 	f.mu.Unlock()
 	if fn != nil {
@@ -1141,10 +1077,10 @@ func (f *fakeAttendanceRecorder) RecordAttendance(ctx context.Context, interview
 	return nil
 }
 
-func (f *fakeAttendanceRecorder) count() int {
+func (f *fakeAttendanceRecorder) snapshot() []attendanceCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.calls)
+	return slices.Clone(f.calls)
 }
 
 func TestRoomTimelineAndNoShowBlocking(t *testing.T) {
@@ -1258,8 +1194,8 @@ func TestRoomDemoExemptFromTimelineAndAttendance(t *testing.T) {
 		if closed, _, _ := c.closeState(); closed {
 			t.Error("demo room join closed unexpectedly")
 		}
-		if rec.count() != 0 {
-			t.Errorf("demo room RecordAttendance calls = %d, want 0", rec.count())
+		if got := rec.snapshot(); len(got) != 0 {
+			t.Errorf("demo room RecordAttendance calls = %v, want none", got)
 		}
 		h.shutdown(ctx)
 	})
@@ -1276,7 +1212,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 					return nil
 				},
 			}
-			h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+			h := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 			h.attendanceRecorder = rec
 			joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
 
@@ -1284,8 +1220,9 @@ func TestRoomRecordAttendance(t *testing.T) {
 			h.newSession("m1", c1).handleMessage(ctx, joinMsg)
 			h.newSession("m1", c2).handleMessage(ctx, joinMsg)
 			synctest.Wait()
-			if rec.count() != 1 {
-				t.Fatalf("concurrent tabs RecordAttendance calls = %d, want 1", rec.count())
+			wantCalls := []attendanceCall{{InterviewID: "i1", MemberID: "m1", AttendTime: time.Now()}}
+			if diff := cmp.Diff(wantCalls, rec.snapshot()); diff != "" {
+				t.Fatalf("concurrent tabs RecordAttendance calls diff (-want +got):\n%s", diff)
 			}
 			if len(c1.messages()) != 0 || len(c2.messages()) != 0 {
 				t.Fatal("room.joined sent before RecordAttendance returned")
@@ -1320,7 +1257,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 					rec := &fakeAttendanceRecorder{
 						fn: func(context.Context, string, string, time.Time) error { return tt.err },
 					}
-					h := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+					h := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 					h.attendanceRecorder = rec
 					c := &fakeConn{}
 					h.newSession("m1", c).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
@@ -1339,7 +1276,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 			ctx := t.Context()
 			release := make(chan struct{})
 			var ir *fakeInterviewRoom
-			h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+			h := newInterviewHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, &ir)
 			h.attendanceRecorder = &fakeAttendanceRecorder{
 				fn: func(context.Context, string, string, time.Time) error {
 					<-release
@@ -1372,7 +1309,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 					return nil
 				},
 			}
-			h1 := newHub(&fakeStore{members: defaultMembers()}, slog.New(slog.DiscardHandler))
+			h1 := newHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, slog.New(slog.DiscardHandler))
 			h1.attendanceRecorder = rec1
 			c1 := &fakeConn{}
 			s1 := h1.newSession("m1", c1)
@@ -1400,7 +1337,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 					return nil
 				},
 			}
-			h2 := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+			h2 := newInterviewHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, &ir)
 			h2.attendanceRecorder = rec2
 			c2 := &fakeConn{}
 			h2.newSession("m1", c2).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
@@ -1428,7 +1365,7 @@ func TestRoomRecordAttendance(t *testing.T) {
 					return nil
 				},
 			}
-			h3 := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir3)
+			h3 := newInterviewHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, &ir3)
 			h3.attendanceRecorder = rec3
 			c3 := &fakeConn{}
 			h3.newSession("m1", c3).handleMessage(ctx, []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`))
@@ -1485,7 +1422,7 @@ func TestRoomWaitingGraceAndSeatingDropout(t *testing.T) {
 			sr *fakeSpaceRoom
 		)
 		rep := &fakeDropoutReporter{}
-		store := &fakeStore{members: []Member{
+		store := &fakeStore{schedule: defaultSchedule(), members: []Member{
 			{MemberID: "m1", Nickname: "I1", Role: RoleInterviewer, Avatar: "1"},
 			{MemberID: "m2", Nickname: "I2", Role: RoleInterviewer, Avatar: "2"},
 			{MemberID: "m3", Nickname: "E1", Role: RoleInterviewee, Avatar: "1"},
@@ -1586,7 +1523,7 @@ func TestRoomLeaveAwayTimerRejoinAndExpiry(t *testing.T) {
 				return errors.New("core unavailable")
 			},
 		}
-		h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+		h := newInterviewHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, &ir)
 		h.dropoutReporter = rep
 		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
 
@@ -1665,7 +1602,7 @@ func TestRoomLifetimeAndTerminalDisconnect(t *testing.T) {
 			sr *fakeSpaceRoom
 		)
 		rep := &fakeDropoutReporter{}
-		store := &fakeStore{members: []Member{
+		store := &fakeStore{schedule: defaultSchedule(), members: []Member{
 			{MemberID: "m1", Nickname: "I1", Role: RoleInterviewer, Avatar: "1"},
 			{MemberID: "m2", Nickname: "I2", Role: RoleInterviewer, Avatar: "2"},
 			{MemberID: "m3", Nickname: "E1", Role: RoleInterviewee, Avatar: "1"},
@@ -1760,7 +1697,7 @@ func TestRoomShutdownCancelsDropoutReport(t *testing.T) {
 				return callCtx.Err()
 			},
 		}
-		h := newInterviewHub(&fakeStore{members: defaultMembers()}, &ir)
+		h := newInterviewHub(&fakeStore{members: defaultMembers(), schedule: defaultSchedule()}, &ir)
 		h.dropoutReporter = rep
 		joinMsg := []byte(`{"type":"room.join","payload":{"interviewId":"i1"}}`)
 

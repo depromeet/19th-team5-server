@@ -42,8 +42,9 @@ func (f *fakeSender) take() []sentMessage {
 func newTestRoom(startIn time.Duration) (*Room, *fakeSender) {
 	f := &fakeSender{}
 	r := NewRoom(f.send, Options{Schedule: Schedule{
-		StartTime: time.Now().Add(startIn),
-		Duration:  360 * time.Second,
+		WaitingRoomOpenTime: time.Now(),
+		StartTime:           time.Now().Add(startIn),
+		Duration:            360 * time.Second,
 	}, ExpectedInterviewees: 2})
 	return r, f
 }
@@ -308,8 +309,9 @@ func TestOnStageChange(t *testing.T) {
 		var got []string
 		r := NewRoom(f.send, Options{
 			Schedule: Schedule{
-				StartTime: time.Now().Add(time.Minute),
-				Duration:  360 * time.Second,
+				WaitingRoomOpenTime: time.Now(),
+				StartTime:           time.Now().Add(time.Minute),
+				Duration:            360 * time.Second,
 			},
 			ExpectedInterviewees: 1,
 			OnStageChange: func(_ context.Context, stage string) {

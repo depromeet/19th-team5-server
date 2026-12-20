@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http/httptest"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -29,7 +28,7 @@ func TestChatRoutingAndValidationErrors(t *testing.T) {
 		called++
 		return ChatMessage{}, nil
 	}}
-	h := newHub(nil, store, time.Second, nil)
+	h := newHub(nil, store, time.Second, slog.New(slog.DiscardHandler))
 	defer h.shutdown()
 
 	c := &testConn{}
@@ -117,23 +116,18 @@ func TestChatRoutingAndValidationErrors(t *testing.T) {
 		})
 	}
 	if called != 0 {
-		t.Errorf("CreateChatMessage calls = %d, want 0", called)
+		t.Errorf("handleMessage() of invalid chat messages: CreateChatMessage calls = %d, want 0", called)
 	}
 }
 
 func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 	createdAt := time.Date(2026, 12, 20, 12, 34, 56, 789_000_000, time.UTC)
-	var mu sync.Mutex
+	// Each save finishes before the next one starts.
 	var gotInputs []ChatMessageInput
-	done := make(chan struct{}, 2)
 	store := fakeChatStore{fn: func(_ context.Context, in ChatMessageInput) (ChatMessage, error) {
-		mu.Lock()
 		gotInputs = append(gotInputs, in)
-		n := len(gotInputs)
-		mu.Unlock()
-		defer func() { done <- struct{}{} }()
 		msg := ChatMessage{
-			MessageID:      fmt.Sprintf("%d", 100+n),
+			MessageID:      fmt.Sprintf("%d", 100+len(gotInputs)),
 			SenderNickname: "보낸이",
 			Text:           in.Text,
 			CreateTime:     createdAt,
@@ -147,7 +141,7 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 		}
 		return msg, nil
 	}}
-	h := newHub(nil, store, time.Second, nil)
+	h := newHub(nil, store, time.Second, slog.New(slog.DiscardHandler))
 	defer h.shutdown()
 	ctx := t.Context()
 
@@ -168,8 +162,7 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 
 	// Plain message (with unknown extra field ignored) from channel 1 member.
 	h.handleMessage(ctx, sessions[0], []byte(`{"type":"chat.send","payload":{"text":"안녕하세요!","extra":true}}`))
-	<-done
-	h.chatWg.Wait()
+	h.chatWG.Wait()
 
 	wantPlain := map[string]any{
 		"type": "chat.message",
@@ -183,17 +176,16 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 	for i, c := range conns {
 		msgs := c.popAll(t)
 		if len(msgs) != 1 {
-			t.Fatalf("member %d got %d messages, want 1", i+1, len(msgs))
+			t.Fatalf("handleMessage(chat.send): member %d got %d messages, want 1", i+1, len(msgs))
 		}
 		if diff := cmp.Diff(wantPlain, msgs[0]); diff != "" {
-			t.Errorf("member %d chat.message mismatch (-want +got):\n%s", i+1, diff)
+			t.Errorf("handleMessage(chat.send): member %d chat.message mismatch (-want +got):\n%s", i+1, diff)
 		}
 	}
 
 	// Reply message from channel 2 member reaches channel 1 and channel 2.
 	h.handleMessage(ctx, sessions[10], []byte(`{"type":"chat.send","payload":{"text":"답장입니다","replyTargetMessageId":"101"}}`))
-	<-done
-	h.chatWg.Wait()
+	h.chatWG.Wait()
 
 	wantReply := map[string]any{
 		"type": "chat.message",
@@ -210,10 +202,18 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 		},
 	}
 	if msgs := conns[0].popAll(t); len(msgs) != 1 || cmp.Diff(wantReply, msgs[0]) != "" {
-		t.Errorf("channel 1 member reply mismatch (-want +got):\n%s", cmp.Diff([]map[string]any{wantReply}, msgs))
+		t.Errorf("handleMessage(chat.send) reply: channel 1 member chat.message mismatch (-want +got):\n%s", cmp.Diff([]map[string]any{wantReply}, msgs))
 	}
 	if msgs := conns[10].popAll(t); len(msgs) != 1 || cmp.Diff(wantReply, msgs[0]) != "" {
-		t.Errorf("channel 2 member reply mismatch (-want +got):\n%s", cmp.Diff([]map[string]any{wantReply}, msgs))
+		t.Errorf("handleMessage(chat.send) reply: channel 2 member chat.message mismatch (-want +got):\n%s", cmp.Diff([]map[string]any{wantReply}, msgs))
+	}
+
+	wantInputs := []ChatMessageInput{
+		{MemberID: "1", Text: "안녕하세요!"},
+		{MemberID: "11", Text: "답장입니다", ReplyTargetMessageID: "101"},
+	}
+	if diff := cmp.Diff(wantInputs, gotInputs); diff != "" {
+		t.Errorf("handleMessage(chat.send) CreateChatMessage inputs mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -233,7 +233,7 @@ func TestChatRateLimitAndCarryOverOnReplace(t *testing.T) {
 				CreateTime:     time.Now(),
 			}, nil
 		}}
-		h := newHub(nil, store, time.Second, nil)
+		h := newHub(nil, store, time.Second, slog.New(slog.DiscardHandler))
 		defer h.shutdown()
 		ctx := t.Context()
 
@@ -243,23 +243,23 @@ func TestChatRateLimitAndCarryOverOnReplace(t *testing.T) {
 
 		// First message succeeds.
 		h.handleMessage(ctx, s1, []byte(`{"type":"chat.send","payload":{"text":"first"}}`))
-		h.chatWg.Wait()
+		h.chatWG.Wait()
 		if msgs := c1.popAll(t); len(msgs) != 1 || msgs[0]["type"] != "chat.message" {
-			t.Fatalf("first chat.send messages = %v, want 1 chat.message", msgs)
+			t.Fatalf("handleMessage(first chat.send) messages = %v, want 1 chat.message", msgs)
 		}
 
 		// Immediate second message is rate-limited without calling store.
 		h.handleMessage(ctx, s1, []byte(`{"type":"chat.send","payload":{"text":"second"}}`))
 		msgs := c1.popAll(t)
 		if len(msgs) != 1 || msgs[0]["type"] != "chat.error" {
-			t.Fatalf("second chat.send messages = %v, want 1 chat.error", msgs)
+			t.Fatalf("handleMessage(second chat.send) messages = %v, want 1 chat.error", msgs)
 		}
 		payload := msgs[0]["payload"].(map[string]any)
 		if payload["reason"] != "RESOURCE_EXHAUSTED" {
-			t.Errorf("rate-limited reason = %v, want RESOURCE_EXHAUSTED", payload["reason"])
+			t.Errorf("handleMessage(second chat.send) reason = %v, want RESOURCE_EXHAUSTED", payload["reason"])
 		}
 		if diff := cmp.Diff(map[string]any{"cause": "rate-limited"}, payload["metadata"]); diff != "" {
-			t.Errorf("rate-limited metadata mismatch (-want +got):\n%s", diff)
+			t.Errorf("handleMessage(second chat.send) metadata mismatch (-want +got):\n%s", diff)
 		}
 
 		// Replacing the session in place carries over the limiter so rapid reconnect cannot bypass it.
@@ -268,22 +268,22 @@ func TestChatRateLimitAndCarryOverOnReplace(t *testing.T) {
 		c2.popAll(t)
 		h.handleMessage(ctx, s2, []byte(`{"type":"chat.send","payload":{"text":"after-replace"}}`))
 		if msgs := c2.popAll(t); len(msgs) != 1 || msgs[0]["type"] != "chat.error" {
-			t.Fatalf("chat.send right after replace = %v, want 1 chat.error", msgs)
+			t.Fatalf("handleMessage(chat.send) right after replace: messages = %v, want 1 chat.error", msgs)
 		}
 
 		// After 1 second, sending succeeds again.
 		time.Sleep(time.Second)
 		h.handleMessage(ctx, s2, []byte(`{"type":"chat.send","payload":{"text":"third"}}`))
-		h.chatWg.Wait()
+		h.chatWG.Wait()
 		if msgs := c2.popAll(t); len(msgs) != 1 || msgs[0]["type"] != "chat.message" {
-			t.Fatalf("chat.send after 1s = %v, want 1 chat.message", msgs)
+			t.Fatalf("handleMessage(chat.send) after 1s: messages = %v, want 1 chat.message", msgs)
 		}
 
 		mu.Lock()
 		gotCalls := calls
 		mu.Unlock()
 		if gotCalls != 2 {
-			t.Errorf("CreateChatMessage calls = %d, want 2", gotCalls)
+			t.Errorf("handleMessage(chat.send) 4 times: CreateChatMessage calls = %d, want 2", gotCalls)
 		}
 	})
 }
@@ -320,7 +320,7 @@ func TestChatStoreErrorMapping(t *testing.T) {
 			store := fakeChatStore{fn: func(_ context.Context, _ ChatMessageInput) (ChatMessage, error) {
 				return ChatMessage{}, tc.storeErr
 			}}
-			h := newHub(nil, store, time.Second, nil)
+			h := newHub(nil, store, time.Second, slog.New(slog.DiscardHandler))
 			defer h.shutdown()
 
 			c := &testConn{}
@@ -328,7 +328,7 @@ func TestChatStoreErrorMapping(t *testing.T) {
 			c.popAll(t)
 
 			h.handleMessage(t.Context(), s, []byte(`{"type":"chat.send","payload":{"text":"hello"}}`))
-			h.chatWg.Wait()
+			h.chatWG.Wait()
 
 			msgs := c.popAll(t)
 			if len(msgs) != 1 || msgs[0]["type"] != "chat.error" {
@@ -353,7 +353,7 @@ func TestChatForbiddenClosesWith4003AndRemovesFromChannel(t *testing.T) {
 	h := newHub(func(send func(ctx context.Context, participantID string, msg []byte)) SpaceRoom {
 		createdSpace = &fakeSpaceRoom{send: send}
 		return createdSpace
-	}, store, time.Second, nil)
+	}, store, time.Second, slog.New(slog.DiscardHandler))
 	defer h.shutdown()
 	ctx := t.Context()
 
@@ -365,21 +365,21 @@ func TestChatForbiddenClosesWith4003AndRemovesFromChannel(t *testing.T) {
 	c2.popAll(t)
 
 	h.handleMessage(ctx, s1, []byte(`{"type":"chat.send","payload":{"text":"bye"}}`))
-	h.chatWg.Wait()
+	h.chatWG.Wait()
 
 	if !c1.closed || c1.closedCode != 4003 || c1.closeReason != "FORBIDDEN" {
-		t.Errorf("c1 close = (%v, %d, %q), want (true, 4003, FORBIDDEN)", c1.closed, c1.closedCode, c1.closeReason)
+		t.Errorf("handleMessage(chat.send) of a withdrawn member: conn close = (%v, %d, %q), want (true, 4003, FORBIDDEN)", c1.closed, c1.closedCode, c1.closeReason)
 	}
 	if len(createdSpace.left) != 1 || createdSpace.left[0] != "p1" {
-		t.Errorf("space.Leave calls = %v, want [p1]", createdSpace.left)
+		t.Errorf("handleMessage(chat.send) of a withdrawn member: space.Leave calls = %v, want [p1]", createdSpace.left)
 	}
 	msgs := c2.popAll(t)
 	if len(msgs) != 1 || msgs[0]["type"] != "lobby.participants" {
-		t.Fatalf("c2 messages = %v, want 1 lobby.participants", msgs)
+		t.Fatalf("handleMessage(chat.send) of a withdrawn member: peer messages = %v, want 1 lobby.participants", msgs)
 	}
 	parts := msgs[0]["payload"].(map[string]any)["participants"].([]any)
 	if len(parts) != 1 {
-		t.Errorf("remaining participants = %d, want 1", len(parts))
+		t.Errorf("handleMessage(chat.send) of a withdrawn member: remaining participants = %d, want 1", len(parts))
 	}
 }
 
@@ -399,7 +399,7 @@ func TestChatSenderDisconnectsMidFlight(t *testing.T) {
 				CreateTime:     time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC),
 			}, nil
 		}}
-		h := newHub(nil, store, time.Second, nil)
+		h := newHub(nil, store, time.Second, slog.New(slog.DiscardHandler))
 		defer h.shutdown()
 
 		senderCtx, senderCancel := context.WithCancel(t.Context())
@@ -419,14 +419,14 @@ func TestChatSenderDisconnectsMidFlight(t *testing.T) {
 		c2.popAll(t) // discard lobby.participants from leave
 
 		close(release)
-		h.chatWg.Wait()
+		h.chatWG.Wait()
 
 		if ctxErr != nil {
-			t.Errorf("CreateChatMessage ctx.Err() = %v, want nil after sender disconnect", ctxErr)
+			t.Errorf("handleMessage(chat.send): CreateChatMessage ctx.Err() = %v, want nil after sender disconnect", ctxErr)
 		}
 		msgs := c2.popAll(t)
 		if len(msgs) != 1 || msgs[0]["type"] != "chat.message" {
-			t.Errorf("remaining member messages = %v, want 1 chat.message", msgs)
+			t.Errorf("handleMessage(chat.send) after the sender left: peer messages = %v, want 1 chat.message", msgs)
 		}
 	})
 
@@ -438,7 +438,7 @@ func TestChatSenderDisconnectsMidFlight(t *testing.T) {
 			<-release
 			return ChatMessage{}, ErrInvalidChatText
 		}}
-		h := newHub(nil, store, time.Second, nil)
+		h := newHub(nil, store, time.Second, slog.New(slog.DiscardHandler))
 		defer h.shutdown()
 
 		c1 := &testConn{}
@@ -453,64 +453,10 @@ func TestChatSenderDisconnectsMidFlight(t *testing.T) {
 		h.handleMessage(t.Context(), s1, []byte(`{"type":"chat.send","payload":{"text":"stale"}}`))
 
 		close(release)
-		h.chatWg.Wait()
+		h.chatWG.Wait()
 
 		if msgs := c1.popAll(t); len(msgs) != 0 {
-			t.Errorf("left sender messages = %v, want none", msgs)
+			t.Errorf("handleMessage(chat.send) after the sender left: sender messages = %v, want none", msgs)
 		}
 	})
-}
-
-func TestServerShutdownCancelsInFlightChat(t *testing.T) {
-	started := make(chan struct{})
-	canceled := make(chan struct{})
-	store := fakeChatStore{fn: func(ctx context.Context, _ ChatMessageInput) (ChatMessage, error) {
-		close(started)
-		<-ctx.Done()
-		close(canceled)
-		return ChatMessage{}, ctx.Err()
-	}}
-	srv := NewServer(
-		&fakeVerifier{members: map[string]string{"t1": "1"}},
-		fakeMemberStore{fn: func(_ context.Context, id string) (Member, error) {
-			return Member{MemberID: id, Nickname: "u1", Avatar: "1"}, nil
-		}},
-		Options{ChatStore: store},
-	)
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
-
-	ctx := t.Context()
-	ws := dialLobby(ctx, t, strings.Replace(ts.URL, "http", "ws", 1)+"/ws/lobby?ticket=t1")
-	defer func() {
-		// Best-effort cleanup of test client connection.
-		_ = ws.CloseNow()
-	}()
-
-	// Drain initial 3 messages (joined, participants, presence).
-	for range 3 {
-		if _, _, err := ws.Read(ctx); err != nil {
-			t.Fatalf("ws.Read initial failed: %v", err)
-		}
-	}
-
-	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"type":"chat.send","payload":{"text":"slow"}}`)); err != nil {
-		t.Fatalf("ws.Write chat.send failed: %v", err)
-	}
-	<-started
-
-	shutdownDone := make(chan error, 1)
-	go func() {
-		shutdownDone <- srv.Shutdown(ctx)
-	}()
-
-	<-canceled
-	// Read the 1001 Going Away close frame so Shutdown finishes cleanly.
-	_, _, err := ws.Read(ctx)
-	if websocket.CloseStatus(err) != websocket.StatusGoingAway {
-		t.Errorf("close status = %v, want %v", websocket.CloseStatus(err), websocket.StatusGoingAway)
-	}
-	if err := <-shutdownDone; err != nil {
-		t.Errorf("Shutdown() = %v, want nil", err)
-	}
 }

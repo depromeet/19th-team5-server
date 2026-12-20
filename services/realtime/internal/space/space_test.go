@@ -3,7 +3,6 @@ package space
 import (
 	"context"
 	"encoding/json/v2"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,21 +16,16 @@ type sentMessage struct {
 }
 
 type fakeSender struct {
-	mu   sync.Mutex
 	sent []sentMessage
 }
 
 func (f *fakeSender) send(_ context.Context, participantID string, msg []byte) {
-	f.mu.Lock()
 	f.sent = append(f.sent, sentMessage{participantID: participantID, raw: string(msg)})
-	f.mu.Unlock()
 }
 
 func (f *fakeSender) take() []sentMessage {
-	f.mu.Lock()
 	out := f.sent
 	f.sent = nil
-	f.mu.Unlock()
 	return out
 }
 

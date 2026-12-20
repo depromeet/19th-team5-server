@@ -271,15 +271,7 @@ func (s *stack) openSoonBeforeNoShow(ctx context.Context, t *testing.T, roomID i
 func (s *stack) reserveNewMember(ctx context.Context, t *testing.T, roomID int64, role string) *member {
 	t.Helper()
 	m := &member{email: fmt.Sprintf("e2e-%d@example.com", time.Now().UnixNano())}
-	var tokens struct {
-		AccessToken string `json:"accessToken"`
-	}
-	doJSON(ctx, t, http.MethodPost, s.coreURL+"/api/v1/auth/signup", "",
-		map[string]any{
-			"email": m.email, "password": "e2e-test-1234", "verificationToken": verifiedEmailToken(ctx, t, s.coreURL, m.email),
-			"privacyConsent": map[string]any{"agreed": true, "version": currentPrivacyVersion(ctx, t, s.coreURL)},
-		}, &tokens)
-	m.token = tokens.AccessToken
+	m.token = signupMember(ctx, t, s.coreURL, m.email)
 	doJSON(ctx, t, http.MethodPost, s.coreURL+"/api/v1/members/me/onboarding", m.token,
 		map[string]any{"nickname": "이투이", "avatarId": 1}, nil)
 	if role == "INTERVIEWEE" {

@@ -34,7 +34,8 @@ func (s *Server) NewRoom(send func(ctx context.Context, participantID string, ms
 }
 
 // Room runs the signaling of one room. It handles client messages and timers
-// one at a time on the room goroutine.
+// one at a time on the room goroutine. Its methods are safe for simultaneous
+// use by multiple goroutines.
 type Room struct {
 	driver media.Driver
 	// send sends msg to a participant. It must not block, because the room
@@ -55,9 +56,9 @@ type Room struct {
 }
 
 // Receive handles a client message on the room goroutine. It takes ownership
-// of data, and the caller should not use data after this call. It is safe to
-// call from multiple goroutines. It returns before the message is handled, and
-// the message is handled even if ctx is cancelled.
+// of data, and the caller should not use data after this call. It returns
+// before the message is handled, and the message is handled even if ctx is
+// cancelled.
 func (r *Room) Receive(ctx context.Context, participantID string, data []byte) {
 	ctx = context.WithoutCancel(ctx)
 	r.post(func() { r.handle(ctx, participantID, data) })

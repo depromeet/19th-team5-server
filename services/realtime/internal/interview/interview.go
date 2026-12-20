@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-// Interview stages in the order they run.
+// Interview stages. An interview runs from WAITING to FINISHED in this order,
+// or ends early in CANCELED.
 const (
 	stageWaiting      = "WAITING"
 	stageSeating      = "SEATING"
@@ -364,7 +365,7 @@ func (r *Room) ReleaseNoShowCheck(ctx context.Context) {
 	})
 }
 
-// Close stops the stage timer. Call it when the interview room is removed or
+// Close stops the stage and no-show timers. Call it when the interview room is removed or
 // the server shuts down.
 func (r *Room) Close() {
 	r.post(r.stopTimer)
@@ -626,14 +627,12 @@ func (r *Room) enter(ctx context.Context, stage string) {
 			return
 		}
 		d = r.schedule.StartTime.Sub(now)
-		if !r.schedule.WaitingRoomOpenTime.IsZero() {
-			noShowTime := r.schedule.WaitingRoomOpenTime.Add(noShowDeadline)
-			if noShowTime.Before(r.schedule.StartTime) {
-				noShowGen := r.noShowTimerGen
-				r.noShowTimer = time.AfterFunc(max(noShowTime.Sub(now), 0), func() {
-					r.post(func() { r.checkNoShow(ctx, noShowGen) })
-				})
-			}
+		noShowTime := r.schedule.WaitingRoomOpenTime.Add(noShowDeadline)
+		if noShowTime.Before(r.schedule.StartTime) {
+			noShowGen := r.noShowTimerGen
+			r.noShowTimer = time.AfterFunc(max(noShowTime.Sub(now), 0), func() {
+				r.post(func() { r.checkNoShow(ctx, noShowGen) })
+			})
 		}
 	case stageSeating:
 		if r.manualStart {

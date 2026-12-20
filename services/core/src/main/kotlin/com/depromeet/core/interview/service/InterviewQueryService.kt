@@ -40,8 +40,8 @@ sealed interface InterviewLookup {
     /** 없는 방이거나 아직 공개 전인 방 */
     data object NotFound : InterviewLookup
 
-    /** 운영자가 취소한 방 */
-    data object Canceled : InterviewLookup
+    /** 취소된 방이거나 realtime이 종료를 보고한 방 */
+    data object Closed : InterviewLookup
 }
 
 @Service
@@ -51,12 +51,12 @@ class InterviewQueryService(
     private val participationService: ParticipationService,
     private val clock: Clock,
 ) {
-    /** 방과 참가자를 한 읽기 트랜잭션에서 읽는다. 시각 검사는 하지 않는다. 대기실 오픈 전과 종료 뒤는 realtime이 판단한다 */
+    /** 방과 참가자를 한 읽기 트랜잭션에서 읽는다. 시각 검사는 하지 않는다. 대기실 오픈 전과 종료 시각 뒤는 realtime이 판단한다 */
     @Transactional(readOnly = true)
     fun find(roomId: Long): InterviewLookup {
         val room = roomRepository.findById(roomId).orElse(null)
         if (room == null || !room.isOpenedAt(clock.instant())) return InterviewLookup.NotFound
-        if (room.canceledAt != null) return InterviewLookup.Canceled
+        if (room.canceledAt != null || room.finishedAt != null) return InterviewLookup.Closed
 
         val rows =
             reservationRepository.findParticipants(roomId).filter { p ->

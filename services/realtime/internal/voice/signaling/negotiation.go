@@ -125,9 +125,6 @@ func (n *negotiation) disconnect() {
 }
 
 func (n *negotiation) reconnect(ctx context.Context) {
-	if n.state == stateClosed {
-		return
-	}
 	n.connected = true
 	if n.state == stateAwaitingAnswer || n.state == stateRenegotiationPending {
 		n.dispatchOffer(ctx, n.pendingOffer)

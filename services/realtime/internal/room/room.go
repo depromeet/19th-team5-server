@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,9 +15,10 @@ import (
 )
 
 var (
-	// ErrNotOpen reports that the interview of a room was canceled.
+	// ErrNotOpen reports that the interview of a room was canceled or has
+	// finished.
 	ErrNotOpen = errors.New("room is not open")
-	// ErrNotFound reports that no interview has the requested ID.
+	// ErrNotFound reports that no interview or reservation matches the request.
 	ErrNotFound = errors.New("interview not found")
 )
 
@@ -68,7 +68,7 @@ type Reservation struct {
 }
 
 // ReservationStore returns the reservation of an interview room. It returns
-// [ErrNotOpen] if the interview was canceled, and
+// [ErrNotOpen] if the interview is already canceled or finished, and
 // [ErrNotFound] if no interview has the ID. Rooms load their reservations
 // concurrently, so implementations must be safe for simultaneous use by
 // multiple goroutines.
@@ -175,9 +175,9 @@ const (
 )
 
 const (
-	defaultGracePeriod        = 5 * time.Minute
-	defaultReservationTimeout = 5 * time.Second
-	noShowDeadline            = 10 * time.Minute
+	defaultGracePeriod = 5 * time.Minute
+	defaultCoreTimeout = 5 * time.Second
+	noShowDeadline     = 10 * time.Minute
 )
 
 const (
@@ -190,141 +190,11 @@ const (
 	closeRoomNotOpen   = 4012
 )
 
-const (
-	typeJoin         = "room.join"
-	typeLeave        = "room.leave"
-	typeJoined       = "room.joined"
-	typeParticipants = "room.participants"
-	typeError        = "room.error"
-)
-
-const errorReasonInvalidMessage = "INVALID_MESSAGE"
-
-const (
-	causeInvalidJSON      = "invalid-json"
-	causeDuplicateField   = "duplicate-field"
-	causePayloadNotObject = "payload-not-object"
-	causeUnknownType      = "unknown-type"
-	causeWrongFieldType   = "wrong-field-type"
-	causeMissingField     = "missing-field"
-	causeNotJoined        = "not-joined"
-	causeAlreadyJoined    = "already-joined"
-)
-
-var errorProblems = map[string]string{
-	causeInvalidJSON:      "the message is not valid JSON",
-	causeDuplicateField:   "the message has a duplicate field",
-	causePayloadNotObject: "the payload is not an object",
-	causeUnknownType:      "the message type is unknown",
-	causeWrongFieldType:   "a field has the wrong type",
-	causeMissingField:     "a required field is missing",
-	causeNotJoined:        "the connection has not joined a room yet",
-	causeAlreadyJoined:    "the connection has already joined a room",
-}
-
 // conn is a client WebSocket connection seen by a room. Its methods must not
 // block because the room goroutine calls them.
 type conn interface {
 	send(msg []byte)
 	close(code int, reason string)
-}
-
-type clientEnvelope struct {
-	Type    string         `json:"type"`
-	Payload jsontext.Value `json:"payload"`
-}
-
-type serverEnvelope struct {
-	Type    string `json:"type"`
-	Payload any    `json:"payload"`
-}
-
-type joinPayload struct {
-	InterviewID string `json:"interviewId"`
-}
-
-type joinedPayload struct {
-	ParticipantID string `json:"participantId"`
-}
-
-type participantPayload struct {
-	ParticipantID    string `json:"participantId"`
-	Nickname         string `json:"nickname"`
-	Role             Role   `json:"role"`
-	Avatar           string `json:"avatar"`
-	CareerLevel      string `json:"careerLevel,omitzero"`
-	IntervieweeCount int    `json:"intervieweeCount"`
-	InterviewerCount int    `json:"interviewerCount"`
-	State            State  `json:"state"`
-}
-
-type participantsPayload struct {
-	Participants []participantPayload `json:"participants"`
-}
-
-type errorPayload struct {
-	Reason   string            `json:"reason"`
-	Message  string            `json:"message"`
-	Metadata map[string]string `json:"metadata"`
-}
-
-// parseError describes a malformed or out-of-state client message.
-type parseError struct {
-	cause string
-	field string
-}
-
-func (e *parseError) payload() errorPayload {
-	return errorPayload{
-		Reason:   errorReasonInvalidMessage,
-		Message:  errorProblems[e.cause] + "; fix the message and send it again",
-		Metadata: map[string]string{"cause": e.cause, "field": e.field},
-	}
-}
-
-func parseEnvelope(data []byte) (string, jsontext.Value, *parseError) {
-	var env clientEnvelope
-	if err := json.Unmarshal(data, &env); err != nil {
-		return "", nil, unmarshalError(err, "")
-	}
-	payload := env.Payload
-	switch payload.Kind() {
-	case jsontext.KindInvalid, jsontext.KindNull:
-		payload = jsontext.Value("{}")
-	case jsontext.KindBeginObject:
-	default:
-		return "", nil, &parseError{cause: causePayloadNotObject, field: "/payload"}
-	}
-	return env.Type, payload, nil
-}
-
-func parseJoin(payload jsontext.Value) (string, *parseError) {
-	var p joinPayload
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return "", unmarshalError(err, "/payload")
-	}
-	if p.InterviewID == "" {
-		return "", &parseError{cause: causeMissingField, field: "/payload/interviewId"}
-	}
-	return p.InterviewID, nil
-}
-
-func unmarshalError(err error, pointer string) *parseError {
-	if semantic, ok := errors.AsType[*json.SemanticError](err); ok {
-		return &parseError{cause: causeWrongFieldType, field: pointer + string(semantic.JSONPointer)}
-	}
-	if errors.Is(err, jsontext.ErrDuplicateName) {
-		return &parseError{cause: causeDuplicateField}
-	}
-	return &parseError{cause: causeInvalidJSON}
-}
-
-func marshalServerMessage(typ string, payload any) []byte {
-	// Every string in the payloads is valid UTF-8: JSON pointers come from a
-	// client message already validated, and members come from core over
-	// protobuf, which validates UTF-8. So json.Marshal cannot fail.
-	data, _ := json.Marshal(serverEnvelope{Type: typ, Payload: payload}, json.Deterministic(true))
-	return data
 }
 
 type sessionState int
@@ -383,44 +253,42 @@ func (s *session) handleMessage(ctx context.Context, data []byte) {
 	}
 }
 
-func (s *session) handleVoice(ctx context.Context, data []byte) {
+// joinedRoom returns the room the session has joined. If it has not joined one,
+// joinedRoom sends room.error and returns nil.
+func (s *session) joinedRoom() *room {
 	s.mu.Lock()
-	if s.state != sessionJoined {
-		s.mu.Unlock()
+	joined, r := s.state == sessionJoined, s.room
+	s.mu.Unlock()
+	if !joined {
 		s.sendError(&parseError{cause: causeNotJoined})
+		return nil
+	}
+	return r
+}
+
+func (s *session) handleVoice(ctx context.Context, data []byte) {
+	r := s.joinedRoom()
+	if r == nil {
 		return
 	}
-	r := s.room
-	s.mu.Unlock()
-
 	voiceCtx := context.WithoutCancel(ctx)
 	r.post(func() { r.handleVoiceMessage(voiceCtx, s.memberID, s.conn, data) })
 }
 
 func (s *session) handleSpace(ctx context.Context, data []byte) {
-	s.mu.Lock()
-	if s.state != sessionJoined {
-		s.mu.Unlock()
-		s.sendError(&parseError{cause: causeNotJoined})
+	r := s.joinedRoom()
+	if r == nil {
 		return
 	}
-	r := s.room
-	s.mu.Unlock()
-
 	spaceCtx := context.WithoutCancel(ctx)
 	r.post(func() { r.handleSpaceMessage(spaceCtx, s.memberID, s.conn, data) })
 }
 
 func (s *session) handleInterview(ctx context.Context, data []byte) {
-	s.mu.Lock()
-	if s.state != sessionJoined {
-		s.mu.Unlock()
-		s.sendError(&parseError{cause: causeNotJoined})
+	r := s.joinedRoom()
+	if r == nil {
 		return
 	}
-	r := s.room
-	s.mu.Unlock()
-
 	interviewCtx := context.WithoutCancel(ctx)
 	r.post(func() { r.handleInterviewMessage(interviewCtx, s.memberID, s.conn, data) })
 }
@@ -448,15 +316,10 @@ func (s *session) handleJoin(ctx context.Context, payload jsontext.Value) {
 }
 
 func (s *session) handleLeave(ctx context.Context) {
-	s.mu.Lock()
-	if s.state != sessionJoined {
-		s.mu.Unlock()
-		s.sendError(&parseError{cause: causeNotJoined})
+	r := s.joinedRoom()
+	if r == nil {
 		return
 	}
-	r := s.room
-	s.mu.Unlock()
-
 	leaveCtx := context.WithoutCancel(ctx)
 	r.post(func() { r.handleLeave(leaveCtx, s.memberID, s.conn) })
 }
@@ -496,7 +359,7 @@ type hub struct {
 	newInterviewRoom   InterviewRoomFactory
 	logger             *slog.Logger
 	gracePeriod        time.Duration
-	reservationTimeout time.Duration
+	coreTimeout        time.Duration
 	shutdownOnce       sync.Once
 	shutdownCh         chan struct{}
 
@@ -508,12 +371,12 @@ type hub struct {
 
 func newHub(store ReservationStore, logger *slog.Logger) *hub {
 	return &hub{
-		store:              store,
-		logger:             logger,
-		gracePeriod:        defaultGracePeriod,
-		reservationTimeout: defaultReservationTimeout,
-		shutdownCh:         make(chan struct{}),
-		rooms:              make(map[string]*room),
+		store:       store,
+		logger:      logger,
+		gracePeriod: defaultGracePeriod,
+		coreTimeout: defaultCoreTimeout,
+		shutdownCh:  make(chan struct{}),
+		rooms:       make(map[string]*room),
 	}
 }
 
@@ -522,25 +385,20 @@ func (h *hub) isDemo(interviewID string) bool {
 }
 
 // callCore runs fn on its own goroutine with a context that expires after
-// reservationTimeout or when the hub shuts down. shutdown waits for fn to
+// coreTimeout or when the hub shuts down. shutdown waits for fn to
 // return.
 func (h *hub) callCore(ctx context.Context, fn func(callCtx context.Context)) {
 	h.coreWG.Go(func() {
-		callCtx, cancel := context.WithTimeout(ctx, h.reservationTimeout)
+		callCtx, cancel := context.WithTimeout(ctx, h.coreTimeout)
 		defer cancel()
-		done := make(chan struct{})
-		watcherDone := make(chan struct{})
 		go func() {
-			defer close(watcherDone)
 			select {
 			case <-h.shutdownCh:
 				cancel()
-			case <-done:
+			case <-callCtx.Done():
 			}
 		}()
 		fn(callCtx)
-		close(done)
-		<-watcherDone
 	})
 }
 
@@ -575,14 +433,14 @@ func (h *hub) join(ctx context.Context, interviewID string, s *session) *room {
 	h.mu.Unlock()
 
 	if created {
-		// fetchReservation exits within reservationTimeout.
+		// fetchReservation exits within coreTimeout.
 		go h.fetchReservation(joinCtx, r, interviewID)
 	}
 	return r
 }
 
 func (h *hub) fetchReservation(ctx context.Context, r *room, interviewID string) {
-	fetchCtx, cancel := context.WithTimeout(ctx, h.reservationTimeout)
+	fetchCtx, cancel := context.WithTimeout(ctx, h.coreTimeout)
 	defer cancel()
 	res, err := h.store.Reservation(fetchCtx, interviewID)
 	r.post(func() { r.handleReservationLoaded(ctx, res, err) })
@@ -793,9 +651,8 @@ func (r *room) startSeatingGraceTimers(ctx context.Context) {
 			p.graceTimer.Stop()
 			p.disconnectGen++
 			gen := p.disconnectGen
-			timerCtx := context.WithoutCancel(ctx)
 			p.graceTimer = time.AfterFunc(r.hub.gracePeriod, func() {
-				r.post(func() { r.handleGraceExpired(timerCtx, memberID, gen) })
+				r.post(func() { r.handleGraceExpired(ctx, memberID, gen) })
 			})
 			continue
 		}
@@ -806,9 +663,8 @@ func (r *room) startSeatingGraceTimers(ctx context.Context) {
 func (r *room) startAwayTimer(ctx context.Context, memberID string) {
 	r.stopAwayTimer(memberID)
 	gen := r.awayGen[memberID]
-	timerCtx := context.WithoutCancel(ctx)
 	r.awayTimers[memberID] = time.AfterFunc(r.hub.gracePeriod, func() {
-		r.post(func() { r.handleAwayExpired(timerCtx, memberID, gen) })
+		r.post(func() { r.handleAwayExpired(ctx, memberID, gen) })
 	})
 }
 
@@ -983,15 +839,15 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 		return
 	}
 	if !demo {
-		if !r.schedule.WaitingRoomOpenTime.IsZero() && now.Before(r.schedule.WaitingRoomOpenTime) {
+		if now.Before(r.schedule.WaitingRoomOpenTime) {
 			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
 			return
 		}
-		if !r.schedule.StartTime.IsZero() && r.schedule.Duration > 0 && !now.Before(r.schedule.StartTime.Add(r.schedule.Duration)) {
+		if !now.Before(r.schedule.StartTime.Add(r.schedule.Duration)) {
 			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
 			return
 		}
-		if r.droppedOut[s.memberID] || (!r.schedule.WaitingRoomOpenTime.IsZero() && !r.attended[s.memberID] && !now.Before(r.schedule.WaitingRoomOpenTime.Add(noShowDeadline))) {
+		if r.droppedOut[s.memberID] || (!r.attended[s.memberID] && !now.Before(r.schedule.WaitingRoomOpenTime.Add(noShowDeadline))) {
 			s.conn.close(closeNoShow, "NO_SHOW")
 			return
 		}
@@ -1140,9 +996,8 @@ func (r *room) handleDisconnect(ctx context.Context, memberID string, c conn) {
 	p.state = StateReconnecting
 	p.disconnectGen++
 	gen := p.disconnectGen
-	timerCtx := context.WithoutCancel(ctx)
 	p.graceTimer = time.AfterFunc(r.hub.gracePeriod, func() {
-		r.post(func() { r.handleGraceExpired(timerCtx, memberID, gen) })
+		r.post(func() { r.handleGraceExpired(ctx, memberID, gen) })
 	})
 	if r.voice != nil {
 		r.voice.Disconnect(ctx, p.pid)

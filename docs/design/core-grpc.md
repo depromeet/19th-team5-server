@@ -18,12 +18,12 @@ realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/Ge
 **비목표**
 
 - TLS와 mTLS. v1은 평문이고 서버를 나누기 전에 새 ADR로 바꾼다 (ADR-0009).
-- 대기실 오픈 전·면접 종료 판단. realtime이 시작 시각과 `duration`으로 한다 ([면접 진행 설계](interview.md)).
+- 대기실 오픈 전·예정 종료 시각 뒤 판단. realtime이 `waiting_room_open_time`과 `start_time`, `duration`으로 한다 ([면접 진행 설계](interview.md)).
 
 ## 서버별 역할
 
 - core (Kotlin): gRPC 서버(포트 9090), 토큰 인터셉터, 예약 조회와 `Interview` 변환.
-- realtime (Go): 호출자. 이미 구현되어 있다 (`services/realtime/cmd/realtime/main.go`).
+- realtime (Go): 호출자. 이미 구현되어 있다 (`services/realtime/cmd/realtime/core.go`).
 
 ## 흐름
 
@@ -46,10 +46,10 @@ sequenceDiagram
 1. 인터셉터가 `authorization` 메타데이터를 확인한다. 없거나 일치하는 토큰이 없으면 `UNAUTHENTICATED`.
 2. `name`이 `^interviews/[1-9][0-9]{0,18}$`가 아니면 `INVALID_ARGUMENT`. 형식은 맞지만 `Long`에 들어가지 않는 값(19자리 중 `9223372036854775807` 초과)은 방이 없는 것이므로 `NOT_FOUND`.
 3. 방을 읽는다. 없거나 아직 공개 전(`opens_at > now`)이면 `NOT_FOUND`. 공개 전 방은 회원에게도 없는 방이다 ([예약 설계](reservation.md)).
-4. 운영자가 취소한 방(`canceled_at`이 있음)이면 `FAILED_PRECONDITION`.
+4. 취소됐거나(`canceled_at`) realtime이 종료를 보고한(`finished_at`) 방이면 `FAILED_PRECONDITION`. 조기 종료한 방은 예정 종료 시각 전이라 realtime의 시각 검사로는 막히지 않는다.
 5. 참가자를 읽어 `Interview`로 만든다.
 
-시각 검사는 core가 하지 않는다. 대기실 오픈 전과 종료 뒤는 realtime이 `start_time`과 `duration`으로 판단하는 것이 계약이다.
+시각 검사는 core가 하지 않는다. 대기실 오픈 전과 예정 종료 시각 뒤는 realtime이 `waiting_room_open_time`, `start_time`, `duration`으로 판단하는 것이 계약이다.
 
 ### 응답 매핑
 
@@ -140,11 +140,11 @@ gRPC 서버는 Spring Security의 HTTP 필터 체인을 거치지 않는다. 사
 | 이름 | `31`, `interviews/`, `interviews/0`, `interviews/01`, `interviews/3/1`, 20자리 | `INVALID_ARGUMENT` |
 | 이름 | `interviews/9223372036854775808` (형식은 맞고 `Long` 초과) | `NOT_FOUND` |
 | 방 | 없는 ID / 공개 전 방 | `NOT_FOUND` |
-| 방 | 취소된 방 | `FAILED_PRECONDITION` |
+| 방 | 취소된 방, 조기 종료된 방 | `FAILED_PRECONDITION` |
 | 응답 | 면접자 2 + 면접관 2 예약된 방 | `start_time`·`duration`(30분)·역할·닉네임·아바타·예약 ID 순서 |
 | 응답 | 취소된 예약, 탈퇴한 회원 | 참가자에서 빠짐 |
 | 응답 | 같은 회원이 취소 후 다시 예약 | 한 번만 나옴 |
-| 응답 | 시작 전·진행 중·종료 뒤 방 | 모두 정상 응답(시각 검사는 realtime 몫) |
+| 응답 | 시작 전·진행 중·예정 종료 시각이 지난 방 | 모두 정상 응답(시각 검사는 realtime 몫) |
 | 유효성 | 응답이 계약의 유효성 규칙을 모두 지킴 | `avatar_id > 0`, `member_id` 비어 있지 않음, `role` 둘 중 하나 |
 | 부트 | 시드 데이터(`DevSeedRunner`)의 방으로 호출 | 참가자가 시드 계정과 일치 |
 

@@ -144,6 +144,13 @@ class InterviewGrpcApiTest {
     // ---------- 응답 ----------
 
     @Test
+    fun `조기 종료된 방은 예정 종료 시각 전이라도 FAILED_PRECONDITION이다`() {
+        val room = insertRoom()
+        jdbc.update("UPDATE interview_room SET finished_at = now() WHERE id = ?", room)
+        assertThat(codeOf { get("interviews/$room") }).isEqualTo(Status.Code.FAILED_PRECONDITION)
+    }
+
+    @Test
     fun `면접 시작 시각(예약 시각 + 20분)과 30분 길이와 참가자를 예약 순서로 준다`() {
         val startsAt = Instant.parse("2026-12-20T05:00:00Z")
         val room = insertRoom(startsAt = startsAt, opensAt = Instant.now().minus(Duration.ofDays(1)))

@@ -39,7 +39,15 @@ func (v mapVerifier) Verify(_ context.Context, ticket string) (string, error) {
 type staticStore []room.Member
 
 func (s staticStore) Reservation(_ context.Context, _ string) (room.Reservation, error) {
-	return room.Reservation{Members: s}, nil
+	now := time.Now()
+	return room.Reservation{
+		Members: s,
+		Schedule: room.Schedule{
+			WaitingRoomOpenTime: now,
+			StartTime:           now.Add(20 * time.Minute),
+			Duration:            30 * time.Minute,
+		},
+	}, nil
 }
 
 type wsParticipant struct {
