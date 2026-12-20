@@ -25,6 +25,9 @@ data class ReservationDetail(
     val reservation: Reservation,
     val room: InterviewRoom,
     val roomStatus: RoomStatus,
+    /** 역할별 남은 자리. 정원에서 취소되지 않은 예약을 뺀 값이고 0보다 작지 않다 */
+    val intervieweeSeatsLeft: Int,
+    val interviewerSeatsLeft: Int,
 )
 
 /**
@@ -92,7 +95,7 @@ class ReservationService(
                 }
 
                 val reservation = reservationRepository.save(Reservation(roomId, memberId, role, now))
-                ReservationDetail(reservation, room, roomStatus)
+                detailOf(reservation, room, roomStatus) { reservationRepository.countTaken(roomId, it.name) }
             },
         )
 
@@ -103,9 +106,14 @@ class ReservationService(
     ): List<ReservationDetail> {
         memberService.getActive(memberId)
         val now = clock.instant()
-        return reservationRepository
-            .findAllWithRoom(memberId, status?.let { listOf(it) } ?: ReservationStatus.entries)
-            .map { ReservationDetail(it.reservation, it.room, it.room.status(now)) }
+        val found = reservationRepository.findAllWithRoom(memberId, status?.let { listOf(it) } ?: ReservationStatus.entries)
+        if (found.isEmpty()) return emptyList()
+        val taken =
+            roomRepository
+                .seatCounts(found.map { checkNotNull(it.room.id) }.distinct())
+                .associate { (it.roomId to it.role) to it.taken }
+        return found
+            .map { f -> detailOf(f.reservation, f.room, f.room.status(now)) { taken[checkNotNull(f.room.id) to it.name] ?: 0L } }
             .sortedWith(compareBy({ it.room.startsAt }, { it.reservation.id }))
     }
 
@@ -117,7 +125,9 @@ class ReservationService(
         memberService.getActive(memberId)
         val now = clock.instant()
         val found = reservationRepository.findWithRoom(reservationId, memberId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
-        return ReservationDetail(found.reservation, found.room, found.room.status(now))
+        return detailOf(found.reservation, found.room, found.room.status(now)) {
+            reservationRepository.countTaken(checkNotNull(found.room.id), it.name)
+        }
     }
 
     /**
@@ -147,6 +157,16 @@ class ReservationService(
 
     /** `GET /members/me`의 `ticketBalance` */
     fun ticketBalance(memberId: Long): Int = reservationRepository.ticketBalance(memberId).toInt()
+
+    private fun detailOf(
+        reservation: Reservation,
+        room: InterviewRoom,
+        roomStatus: RoomStatus,
+        taken: (ReservationRole) -> Long,
+    ): ReservationDetail {
+        fun left(role: ReservationRole) = maxOf(0, room.seatsOf(role) - taken(role).toInt())
+        return ReservationDetail(reservation, room, roomStatus, left(ReservationRole.INTERVIEWEE), left(ReservationRole.INTERVIEWER))
+    }
 
     private companion object {
         const val REQUIRED_ONE_OF = "requiredOneOf"
