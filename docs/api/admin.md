@@ -2,7 +2,7 @@
 
 [← API 명세 목차](README.md)
 
-면접방 등록·취소와 개설 요청 검토입니다. 일반 회원 화면에서는 쓰지 않습니다. 설계는 [reservation.md](../design/reservation.md)를 봅니다.
+면접방 등록·취소, 개설 요청 검토, 로비 공지 관리입니다. 일반 회원 화면에서는 쓰지 않습니다. 설계는 [reservation.md](../design/reservation.md)를 봅니다.
 
 ## 운영자 API
 
@@ -98,3 +98,48 @@
 `RECEIVED`를 `IN_REVIEW`로 바꿉니다. 이미 `IN_REVIEW`나 `OPENED`면 바꾸지 않고 현재 상태를 돌려줍니다.
 
 **에러**: `INVALID_REQUEST`, `FORBIDDEN`, `NOT_FOUND`
+
+### POST /admin/notices — 공지 등록
+
+| 항목 | 내용 |
+| --- | --- |
+| 권한 | ADMIN |
+| 응답 | 201 `NoticeResponse` ([notice.md](notice.md#noticeresponse)) |
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `title` | string | O | 보이는 글자 1~50자, 한 줄. 공백만 있으면 400 |
+| `content` | string | O | 보이는 글자 1~2,000자, 줄바꿈 허용. 공백만 있으면 400 |
+| `pinned` | boolean | | 고정 여부. 없으면 `false` |
+
+```json
+{ "title": "11.21 (토) 02-04시 새벽 점검 안내", "content": "서비스 안정화를 위해 점검을 진행합니다.", "pinned": true }
+```
+
+고정은 여러 건 가능합니다. 새 공지를 고정해도 기존 고정은 풀리지 않습니다. 배너에는 고정된 공지 중 최신 1건이 나옵니다(`LOB-09`). 길이 제한은 정책에 없어 개발에서 정한 값입니다.
+
+**에러**: `INVALID_REQUEST`, `FORBIDDEN`
+
+### PATCH /admin/notices/{noticeId} — 공지 수정·고정·고정 해제
+
+| 항목 | 내용 |
+| --- | --- |
+| 권한 | ADMIN |
+| 응답 | 200 `NoticeResponse` |
+
+보낸 필드만 바뀝니다(`title`, `content`, `pinned`). 고정은 `{ "pinned": true }`, 해제는 `{ "pinned": false }`입니다. 값은 등록과 같은 규칙입니다. 작성일(`createdAt`)은 바뀌지 않아 목록 순서도 그대로입니다.
+
+`null`, 모르는 필드, 타입이 틀린 값, 바꿀 값이 하나도 없는 요청(`{}`)은 400 `INVALID_REQUEST`입니다.
+
+**에러**: `INVALID_REQUEST`, `FORBIDDEN`, `NOT_FOUND`
+
+### DELETE /admin/notices/{noticeId} — 공지 삭제
+
+| 항목 | 내용 |
+| --- | --- |
+| 권한 | ADMIN |
+| 응답 | 204 |
+
+행을 지우며 되돌릴 수 없습니다. 이미 지운 공지를 다시 지우면 404입니다.
+
+**에러**: `FORBIDDEN`, `NOT_FOUND`

@@ -20,7 +20,8 @@
 | [interview-prep.md](interview-prep.md) | 면접자 서류, 준비 질문, 내 질문 보관함 |
 | [feedback.md](feedback.md) | 평가표, 결과, 면접관 좋아요 |
 | [lobby.md](lobby.md) | 3D 로비 월드 채팅 최근 이력 조회 |
-| [admin.md](admin.md) | 운영자 API (면접방 등록·취소, 개설 요청 검토) |
+| [notice.md](notice.md) | 로비 공지 배너, 공지 목록 |
+| [admin.md](admin.md) | 운영자 API (면접방 등록·취소, 개설 요청 검토, 공지 관리) |
 
 ---
 
@@ -54,6 +55,7 @@ Authorization: Bearer eyJhbGciOi...
 - `POST /auth/signup`, `POST /auth/login`, `POST /auth/password-reset`
 - `POST /auth/reissue`, `POST /auth/logout` (리프레시 쿠키만 본다)
 - `GET /terms/privacy`
+- `GET /notices/banner` (비회원도 로비 배너를 본다)
 - `GET /.well-known/jwks.json` (realtime 서버용)
 
 #### 권한 표기
