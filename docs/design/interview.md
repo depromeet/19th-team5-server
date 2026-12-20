@@ -26,7 +26,7 @@
 
 ## 서버별 역할
 
-- core (Kotlin): 면접 시간표(대기실 오픈 시각, 시작 시각, 전체 길이)와 참가자 역할의 원본 데이터를 제공한다. 취소된 방이면 `GetInterview`를 `FAILED_PRECONDITION`으로 거절한다. 대기실 오픈 전·노쇼 판정 이후 미출석자·면접 종료 뒤 입장은 realtime이 `waiting_room_open_time`, `start_time`, `duration`으로 막는다. 착석 시간(60초)과 노쇼 판정 시간(대기실 오픈+10분)은 진행 규칙이라 실시간 서버가 정한다.
+- core (Kotlin): 면접 시간표(대기실 오픈 시각, 시작 시각, 전체 길이)와 참가자 역할의 원본 데이터를 제공한다. 취소됐거나 종료 보고를 받은 방이면 `GetInterview`를 `FAILED_PRECONDITION`으로 거절한다. 대기실 오픈 전·노쇼 판정 이후 미출석자·면접 종료 뒤 입장은 realtime이 `waiting_room_open_time`, `start_time`, `duration`으로 막는다. 착석 시간(60초)과 노쇼 판정 시간(대기실 오픈+10분)은 진행 규칙이라 실시간 서버가 정한다.
 - realtime (Go): 면접 진행 상태 머신과 서버 타이머(단계·노쇼 판정) 관리, 지금 질문 보관, 출제한 질문의 저장 요청(`CreateInterviewQuestion`), `interview.*` 메시지 파싱·권한·단계 검증, `interview.state` 단건 전송과 브로드캐스트, 방 취소(`CancelInterview`)와 종료(`FinishInterview`) 통지.
 
 ## 흐름
@@ -133,7 +133,7 @@ sequenceDiagram
 - `room.leave`, `WAITING` 5분 유예 만료, 시연방의 5분 유예 만료로 퇴장하면 연결된 멤버 목록에서 제거한다(출석 집합은 유지). `SEATING` 단계에서 착석 집합에 있던 참가자가 퇴장한 경우 착석 집합에서도 제거하고, 집합이 바뀌었으므로 방 전체에 `interview.state`를 브로드캐스트한다. `INTERVIEWING` 이후에는 착석 판정이 끝났으므로 착석 집합을 건드리지 않는다. 그래서 `INTERVIEWING`부터 `seatedParticipantIds`에는 나간 참가자가 남을 수 있고, 그 뒤에 처음 들어온 참가자는 들어가지 않는다.
 - 비시연방에서 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 출석 집합과 연결된 멤버 목록에서 영구 제거한다(`SEATING`일 때만 착석 집합에서도 제거). 남은 출석 참가자 중 면접관 수 또는 면접자 수가 0명이 되면 `CANCELED`(`cancelReason: "ROLE_EMPTY"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview(ROLE_EMPTY)`를 보고한다(`INT-11`, [ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)). 한쪽 역할이 1명 이상 남아 있으면 면접을 계속 진행한다.
 - 방에 남은 참가자가 없어 방이 실제로 제거되거나 서버가 종료되면 진행 중인 서버 타이머를 즉시 정지한다.
-- 방이 지워지면 어느 단계였든 진행 상태가 사라진다. 다시 들어오면 방을 새로 만들고, 시작 시각을 기준으로 `WAITING`이나 `SEATING`부터 다시 시작한다(시연방은 항상 `WAITING`). `FINISHED` 뒤에 방이 지워진 경우도 같다. core가 면접 종료를 알고 재입장을 막기 전까지는 이 경로를 막지 않는다.
+- 방이 지워지면 어느 단계였든 진행 상태가 사라진다. 다시 들어오면 방을 새로 만들고, 시작 시각을 기준으로 `WAITING`이나 `SEATING`부터 다시 시작한다(시연방은 항상 `WAITING`). 비시연방이 `FINISHED`·`CANCELED` 뒤에 지워졌으면 core가 종료·취소 보고를 받은 상태라 `GetInterview`를 거절하고, 재입장은 `4012`로 닫힌다. 보고가 core에 닿지 못했으면 시각 검사만 남아, 예정 종료 시각 전에 조기 종료한 방의 재입장이 `4012` 대신 `4010`으로 닫힐 수 있다.
 
 ### 면접방과의 경계
 
