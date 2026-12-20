@@ -413,6 +413,49 @@ offer는 항상 서버만 만들고, 클라이언트는 `voice.offer`를 받은 
 
 모든 `voice.offer`에는 참가자마다 1부터 1씩 늘어나는 `offerId`가 붙습니다. `voice.answer`에는 반드시 같은 `offerId`를 실어야 하며, 마지막 `offerId`와 다른 answer는 버려집니다. offer를 보낸 뒤 10초 안에 answer가 오지 않거나 적용에 실패하면 서버가 연결을 닫고 `voice.error`(`CONNECTION_FAILED`)를 보냅니다.
 
+**첫 연결 흐름**
+
+```mermaid
+sequenceDiagram
+    participant App as 프론트엔드 앱
+    participant PC as 브라우저 RTCPeerConnection
+    participant RT as realtime 서버
+
+    Note over App: 1. 마이크 권한 획득<br/>getUserMedia({ audio: true })
+    App->>PC: new RTCPeerConnection()
+    App->>RT: voice.join
+    RT-->>App: voice.offer { sdp, offerId: 1 }<br/>(서버 UDP·ICE-TCP 후보 포함)
+
+    App->>PC: setRemoteDescription({ type: "offer", sdp })
+    PC-->>App: ontrack (stream.id === 화자 participantId)
+    Note over App,PC: 2. 첫 offer에서만 로컬 오디오 트랙 부착
+    App->>PC: addTrack(audioTrack, localStream)
+    App->>PC: createAnswer() → setLocalDescription(answer)
+    App->>RT: voice.answer { sdp, offerId: 1 } (10초 이내)
+
+    PC-->>App: onicecandidate (후보 수집 / 끝: null)
+    App-->>RT: voice.candidate { candidate, ... }<br/>(수집 끝: candidate="")
+    Note over PC,RT: 3. ICE 경로 확인(UDP / ICE-TCP) · DTLS 키 교환 → SRTP 음성 송수신
+```
+
+**재협상 흐름 (참가자 입·퇴장 · `WAITING` → `SEATING` 구독 확장)**
+
+```mermaid
+sequenceDiagram
+    participant App as 프론트엔드 앱
+    participant PC as 브라우저 RTCPeerConnection
+    participant RT as realtime 서버
+
+    Note over RT: 참가자 입·퇴장 또는<br/>WAITING → SEATING 구독 그룹 확장
+    RT-->>App: voice.offer { sdp, offerId: N }
+    App->>PC: setRemoteDescription({ type: "offer", sdp })
+    Note over App,PC: addTrack()은 다시 호출하지 않음
+    PC-->>App: ontrack (추가된 화자의 stream.id === participantId)
+    App->>PC: createAnswer() → setLocalDescription(answer)
+    App->>RT: voice.answer { sdp, offerId: N }
+    Note over RT: answer 대기 중 새 변화가 생기면 적용 직후<br/>offerId: N+1로 모아 재협상 (참가자당 1건씩 직렬 진행)
+```
+
 ### STUN / TURN(`iceServers`)과 ICE-TCP 폴백
 
 v1 서버는 공인 IP를 가진 SFU로 동작하며 UDP와 ICE-TCP 두 경로를 엽니다. UDP가 막힌 네트워크에서는 ICE가 자동으로 ICE-TCP 경로로 붙습니다.
@@ -421,7 +464,7 @@ v1 서버는 공인 IP를 가진 SFU로 동작하며 UDP와 ICE-TCP 두 경로�
 - 추후 TURN over TLS(443)를 도입하면 첫 offer와 ICE 재시작 offer에 W3C `RTCIceServer` 배열(`urls`, `username`, `credential`)이 실립니다. `iceServers`가 생략된 재협상 offer에서는 이전 설정을 그대로 유지하세요.
 - 서버의 ICE 후보(UDP·ICE-TCP)는 `voice.offer`의 SDP에 이미 들어 있으므로 별도 `voice.candidate`는 내려오지 않습니다. 클라이언트는 `onicecandidate`로 수집되는 후보를 `voice.candidate`로 보내고, 수집이 끝나면(`event.candidate === null`) `candidate: ""`로 끝을 알립니다.
 
-### 네트워크가 끊겼을 때 (ICE 재시작)
+### 네트워크가 끊겼을 때 (ICE 재시작 · 재접속 · 연결 실패)
 
 Wi-Fi ↔ LTE 전환 등으로 미디어 경로를 잃었을 때는 기존 트랙을 유지한 채 경로만 새로 찾습니다.
 
@@ -429,12 +472,62 @@ Wi-Fi ↔ LTE 전환 등으로 미디어 경로를 잃었을 때는 기존 트�
 2. 브라우저가 `iceConnectionState === "failed"` 등 네트워크 단절을 먼저 감지하면 클라이언트가 `voice.restartIce`를 보냅니다(WebSocket도 함께 끊겼다면 재연결 후 `room.join` 뒤에 전송). 그러면 서버가 ICE 재시작 `voice.offer`를 내려줍니다.
 3. 클라이언트는 일반 재협상과 마찬가지로 받은 offer에 `voice.answer`로 응답하고 새 `voice.candidate`를 보냅니다.
 
+```mermaid
+sequenceDiagram
+    participant App as 프론트엔드 앱
+    participant PC as 브라우저 RTCPeerConnection
+    participant RT as realtime 서버
+
+    alt 미디어 경로 단절 (ICE 재시작)
+        alt 브라우저가 먼저 감지
+            PC-->>App: iceConnectionState === "failed"
+            App->>RT: voice.restartIce
+        else 서버가 30초 무응답 감지
+            Note over RT: 연결 상태 failed 감지
+        end
+        RT-->>App: voice.offer { sdp, offerId: N } (ICE 재시작)
+        App->>PC: setRemoteDescription → createAnswer → setLocalDescription
+        App->>RT: voice.answer { sdp, offerId: N }
+        App-->>RT: voice.candidate (새 경로 후보 수집)
+    else WebSocket만 끊김 (5분 유예 이내 재접속)
+        Note over App,RT: 기존 RTCPeerConnection 유지 (voice.join 재전송 금지)
+        App->>RT: 새 티켓으로 /ws 재연결 → room.join { interviewId }
+        RT-->>App: room/space/interview 스냅샷 + voice.muted 전체 동기화
+        opt 대기 중이던 offer가 있는 경우
+            RT-->>App: voice.offer { sdp, offerId: N+1 } (같은 SDP, 새 offerId)
+            App->>PC: setRemoteDescription → createAnswer → setLocalDescription
+            App->>RT: voice.answer { sdp, offerId: N+1 }
+        end
+    else 협상 실패 · answer 10초 타임아웃 · 서버 재시작
+        RT-->>App: voice.error { reason: "CONNECTION_FAILED" } (또는 WS Close 1001)
+        App->>PC: close() 후 new RTCPeerConnection() 재생성
+        App->>RT: voice.join (첫 연결 절차부터 다시 시작)
+    end
+```
+
 ### 구독 그룹 · 화자 식별 · 발화 감지 · 음소거
 
 - `WAITING` 단계에서는 면접관(`INTERVIEWER`)끼리만 서로 음성을 주고받고, 면접자(`INTERVIEWEE`)는 누구와도 연결되지 않습니다. `SEATING`에 들어가면 방 전체로 구독이 확장되며, `FINISHED`·`CANCELED`에 들어가면 방의 모든 음성 연결이 즉시 닫힙니다(WebSocket 연결은 유지).
 - 서버가 내려주는 원격 오디오 트랙의 미디어 스트림 ID(`event.streams[0].id`)가 그 화자의 `participantId`입니다. 이 값으로 아바타와 오디오를 연결하세요.
 - 발화 감지는 클라이언트에서 판정합니다. 서버가 패킷의 RFC 6464 오디오 레벨 헤더를 그대로 넘겨주므로, 각 화자 `RTCRtpReceiver.getSynchronizationSources()`의 `audioLevel`을 읽어 기준 음량 이상이 100ms 이어지면 발화 시작, 기준 미만(또는 DTX·음소거로 `timestamp`가 갱신되지 않는 시간)이 500ms 이어지면 발화 종료로 봅니다.
 - `voice.setMuted`는 재협상 없이 서버의 패킷 전달만 멈춥니다. 참가자는 음소거 해제 상태로 입장하며, 입장 직후 같은 구독 그룹에서 음소거 중인 기존 참가자의 `voice.muted`(`muted: true`)만 받습니다.
+
+```mermaid
+sequenceDiagram
+    participant A as 클라이언트 A (화자)
+    participant RT as realtime 서버
+    participant B as 클라이언트 B (같은 구독 그룹)
+
+    Note over A,B: 음소거 (재협상 없이 서버가 패킷 전달만 중단)
+    A->>RT: voice.setMuted { muted: true }
+    RT-->>B: voice.muted { participantId: "p1", muted: true }
+    Note over RT,B: A의 SRTP 패킷 전달 중단 (A에게는 voice.muted 미전송)
+
+    Note over A,B: 발화 감지 (RFC 6464 audioLevel 헤더 기반, 클라이언트 판정)
+    A-->>RT: SRTP 음성 패킷 (RFC 6464 audioLevel 포함)
+    RT-->>B: SRTP 음성 패킷 (audioLevel 그대로 전달)
+    Note over B: RTCRtpReceiver.getSynchronizationSources() 주기 폴링<br/>기준 음량 이상 100ms → 발화 시작 / 미만·무패킷 500ms → 발화 종료
+```
 
 ### 후속 도입 예정 (현재 미구현)
 
