@@ -1,6 +1,6 @@
 # 로비 API
 
-3D 로비 전체 통합 월드 채팅 이력 조회 API입니다. 실시간 로비 입장·아바타 동기화·월드 채팅 전송/수신은 [realtime-api.md](../realtime-api.md#6-3d-로비-wslobby)를 봅니다.
+3D 로비 전체 통합 월드 채팅 이력 조회 API입니다. 실시간 로비 입장·아바타 동기화·월드 채팅 전송/수신은 [realtime-api.md](../realtime-api.md#4-3d-로비-websocket-wslobby)를 봅니다.
 
 ---
 
