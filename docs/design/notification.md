@@ -68,14 +68,16 @@ core의 `notification` 모듈이 인앱 알림을 만들고, 목록·읽음 API�
 | 유형 | 만드는 구간 | 대상 예약 (`RESERVED`, `ATTENDED`) | 추가 조건 |
 | --- | --- | --- | --- |
 | `RESERVATION_LOCKED` | 시작 -60분 ~ -10분 | 전원 | `capacity_checked_at IS NOT NULL` |
-| `WAITING_ROOM_SOON` | 시작 -10분 ~ 시작 | 전원 || `capacity_checked_at IS NOT NULL` |
-| `DOCUMENTS_ARRIVED` | 시작 ~ +20분 | 면접관 || `capacity_checked_at IS NOT NULL` |
+| `WAITING_ROOM_SOON` | 시작 -10분 ~ 시작 | 전원 | `capacity_checked_at IS NOT NULL` |
+| `DOCUMENTS_ARRIVED` | 시작 ~ +20분 | 면접관 | `capacity_checked_at IS NOT NULL` |
 | `RESULT_ARRIVED` | 시작 ~ +3일 | 면접자 | 결과가 열렸다 |
 | `ROOM_CANCELED` | (위 「방 취소」) | | |
 
 - 시간 알림은 유형마다 `INSERT ... SELECT` 한 문장이고 유형별로 따로 커밋한다
 - 알림을 넣을 때 회원 행에 `FOR KEY SHARE`, 방 행에 `FOR SHARE`를 건다. 방 취소는 키가 아닌 `canceled_at`을 바꾸므로 `FOR KEY SHARE`로는 커밋 전인 취소를 기다리지 않는다
-- 결과 도착은 판정을 쓰기 트랜잭션 밖에서 하고, 넣을 때 예약 상태·취소·탈퇴를 다시 확인한다. 이때 예약 행에도 `FOR SHARE`를 건다. 이탈은 방을 바꾸지 않고 예약만 `NO_SHOW`로 바꾸므로, 예약을 잠그지 않으면 방 잠금을 기다린 뒤에도 옛 상태가 보인다. 잠금 순서(회원, 방, 예약)는 이탈 처리와 같다
+- 결과 도착은 판정을 쓰기 트랜잭션 밖에서 하고, 넣을 때 예약 상태·취소·탈퇴를 다시 확인한다. 결과 도착과 서류 도착은 예약 행에도 `FOR SHARE`를 건다(시작 뒤라 이탈 처리와 겹칠 수 있다). 이탈은 방을 바꾸지 않고 예약만 `NO_SHOW`로 바꾸므로, 예약을 잠그지 않으면 방 잠금을 기다린 뒤에도 옛 상태가 보인다. 잠금 순서(회원, 방, 예약)는 이탈 처리와 같다
+- 늦어지는 정도: 스케줄러 주기(1분)와 처리 시간만큼 늦다. 예약 잠금은 1분 주기인 인원 검사를 먼저 거쳐 최대 2분쯤 늦다
+- 알림 생성·삭제는 전용 스케줄러 스레드(`notificationTaskScheduler`)에서 돈다. 잠금을 기다려도 노쇼 확정과 인원 검사는 밀리지 않는다
 - 구간이 지나면 만들지 않는다. 서버가 멈췄다 켜져도 지난 「곧 열려요」는 보내지 않는다
 - 시간 알림 세 유형은 인원 검사가 끝난 방만 본다. 검사 전에 보내면 곧 취소될 방에 알림이 간다(서버가 멈췄다 켜져 검사가 밀린 경우)
 - 결과가 열렸는지는 `ResultService`의 판정(`EVL-03`)을 그대로 쓴다. 조건을 SQL로 다시 쓰지 않는다
