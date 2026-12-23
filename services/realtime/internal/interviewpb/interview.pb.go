@@ -444,7 +444,7 @@ type RecordAttendanceRequest struct {
 	// The attending member's ID, matching the WebSocket ticket `sub` claim.
 	// (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
 	MemberId string `protobuf:"bytes,2,opt,name=member_id,json=memberId,proto3" json:"member_id,omitempty"`
-	// When the member first entered the waiting room.
+	// When the member completed the microphone check in the waiting room.
 	AttendTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=attend_time,json=attendTime,proto3" json:"attend_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -43,7 +43,8 @@ func TestInterviewLifecycle(t *testing.T) {
 		s.openSoonBeforeNoShow(ctx, t, roomID)
 
 		client := s.join(ctx, t, roomID, interviewee)
-		s.join(ctx, t, roomID, interviewer)
+		client.completeMicCheck(ctx)
+		s.join(ctx, t, roomID, interviewer).completeMicCheck(ctx)
 		if err := s.waitValue(ctx, t, 10*time.Second, interviewee.status(roomID), "ATTENDED"); err != nil {
 			t.Fatal(err)
 		}
@@ -86,6 +87,7 @@ func TestInterviewLifecycle(t *testing.T) {
 		clients := make([]*stackClient, len(members))
 		for i, m := range members {
 			clients[i] = s.join(ctx, t, roomID, m)
+			clients[i].completeMicCheck(ctx)
 		}
 		for _, m := range members {
 			if err := s.waitValue(ctx, t, 10*time.Second, m.status(roomID), "ATTENDED"); err != nil {

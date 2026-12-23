@@ -49,7 +49,8 @@ type InterviewServiceClient interface {
 	//     and using them would add the `googleapis` dependency (ADR-0030).
 	//     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
 	GetInterview(ctx context.Context, in *GetInterviewRequest, opts ...grpc.CallOption) (*Interview, error)
-	// Records a participant's first attendance in the waiting room. Idempotent:
+	// Records a participant's attendance, which is a microphone check passed in
+	// the waiting room. Idempotent:
 	// succeeds if attendance was already recorded. Fails with
 	// `FAILED_PRECONDITION` if the interview is already canceled or finished,
 	// `NOT_FOUND` if the interview or reservation does not exist, and
@@ -161,7 +162,8 @@ type InterviewServiceServer interface {
 	//     and using them would add the `googleapis` dependency (ADR-0030).
 	//     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
 	GetInterview(context.Context, *GetInterviewRequest) (*Interview, error)
-	// Records a participant's first attendance in the waiting room. Idempotent:
+	// Records a participant's attendance, which is a microphone check passed in
+	// the waiting room. Idempotent:
 	// succeeds if attendance was already recorded. Fails with
 	// `FAILED_PRECONDITION` if the interview is already canceled or finished,
 	// `NOT_FOUND` if the interview or reservation does not exist, and

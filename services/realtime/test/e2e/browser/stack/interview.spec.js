@@ -181,7 +181,7 @@ test("시연방 면접 한 번: 이동, 대기실 분리, 시작, 질문, 재접
   await interviewee.send("room.leave");
 });
 
-test("시연방이 아닌 방: 대기실에 들어오면 core에 출석이 남는다", async ({ openParticipant }) => {
+test("시연방이 아닌 방: 마이크 체크를 마치면 core에 출석이 남는다", async ({ openParticipant }) => {
   test.skip(process.env.E2E_LIFECYCLE === undefined, "E2E_LIFECYCLE is not set");
   // A room of its own that can still be reserved. It needs psql on the local
   // compose stack, as protocol/lifecycle_test.go does.
@@ -196,8 +196,10 @@ test("시연방이 아닌 방: 대기실에 들어오면 core에 출석이 남�
   await interviewer.page.evaluate(([url, id]) => window.e2e.connect(url, id), [realtimeURL, roomId]);
   await interviewer.waitFor("room.joined");
   await interviewer.waitStage("WAITING");
+  await interviewer.send("room.completeMicCheck");
 
-  expect(psql(`SELECT status FROM reservation WHERE room_id = ${Number(roomId)}`)).toBe("ATTENDED");
+  // The server sends no reply, so wait for core to have the record.
+  await expect.poll(() => psql(`SELECT status FROM reservation WHERE room_id = ${Number(roomId)}`)).toBe("ATTENDED");
   // The fixture cannot cancel an attended reservation.
   interviewer.createdReservationId = null;
 });

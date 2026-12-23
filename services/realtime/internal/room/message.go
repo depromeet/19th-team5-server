@@ -7,11 +7,12 @@ import (
 )
 
 const (
-	typeJoin         = "room.join"
-	typeLeave        = "room.leave"
-	typeJoined       = "room.joined"
-	typeParticipants = "room.participants"
-	typeError        = "room.error"
+	typeJoin             = "room.join"
+	typeLeave            = "room.leave"
+	typeCompleteMicCheck = "room.completeMicCheck"
+	typeJoined           = "room.joined"
+	typeParticipants     = "room.participants"
+	typeError            = "room.error"
 )
 
 const errorReasonInvalidMessage = "INVALID_MESSAGE"

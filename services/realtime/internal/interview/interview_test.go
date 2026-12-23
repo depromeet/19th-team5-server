@@ -697,9 +697,13 @@ func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 		})
 		defer r.Close()
 
-		// 1:1 is below the minimum of 3 participants.
+		// Only who attended counts: 1:1 is below the minimum of 3 participants,
+		// although p3 is in the room.
 		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Attend("p1", roleInterviewer)
 		r.Join(ctx, "p2", "m2", roleInterviewee)
+		r.Attend("p2", roleInterviewee)
+		r.Join(ctx, "p3", "m3", roleInterviewer)
 		synctest.Wait()
 		f.take()
 
@@ -712,7 +716,7 @@ func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 			StageStartTime: at("00:10:00"),
 			CancelReason:   cancelReasonInsufficientParticipants,
 		})
-		if diff := cmp.Diff(to(canceled, "p1", "p2"), f.take(), sentCmp); diff != "" {
+		if diff := cmp.Diff(to(canceled, "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
 			t.Errorf("no-show deadline with 1:1: sent messages diff (-want +got):\n%s", diff)
 		}
 		if diff := cmp.Diff([]string{stageWaiting, stageCanceled}, stages); diff != "" {
@@ -767,7 +771,9 @@ func TestNoShowCheckWaitsForAttendance(t *testing.T) {
 		defer r.Close()
 
 		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Attend("p1", roleInterviewer)
 		r.Join(ctx, "p2", "m2", roleInterviewee)
+		r.Attend("p2", roleInterviewee)
 		r.HoldNoShowCheck()
 		r.HoldNoShowCheck()
 		time.Sleep(noShowDeadline)
@@ -783,6 +789,7 @@ func TestNoShowCheckWaitsForAttendance(t *testing.T) {
 		}
 
 		r.Join(ctx, "p3", "m3", roleInterviewer)
+		r.Attend("p3", roleInterviewer)
 		r.ReleaseNoShowCheck(ctx)
 		synctest.Wait()
 		if canceled {
@@ -813,8 +820,11 @@ func TestNoShowSufficientParticipantsAndAttendedSeating(t *testing.T) {
 		// 2 interviewers + 1 interviewee attend; one interviewer leaves during WAITING
 		// but still counts as attended (INT-01).
 		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Attend("p1", roleInterviewer)
 		r.Join(ctx, "p2", "m2", roleInterviewer)
+		r.Attend("p2", roleInterviewer)
 		r.Join(ctx, "p3", "m3", roleInterviewee)
+		r.Attend("p3", roleInterviewee)
 		r.Leave(ctx, "p2")
 		synctest.Wait()
 		f.take()
@@ -954,9 +964,13 @@ func TestDropout(t *testing.T) {
 
 		// 2 interviewers + 2 interviewees in SEATING.
 		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Attend("p1", roleInterviewer)
 		r.Join(ctx, "p2", "m2", roleInterviewer)
+		r.Attend("p2", roleInterviewer)
 		r.Join(ctx, "p3", "m3", roleInterviewee)
+		r.Attend("p3", roleInterviewee)
 		r.Join(ctx, "p4", "m4", roleInterviewee)
+		r.Attend("p4", roleInterviewee)
 		synctest.Wait()
 		f.take()
 

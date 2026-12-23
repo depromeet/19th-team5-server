@@ -50,8 +50,8 @@ stateDiagram-v2
 - 다이어그램은 `FINISHED`·`CANCELED`에서만 끝나는 것으로 그렸지만, 어느 단계에서든 방이 지워지거나 서버가 종료되면 진행 상태가 사라진다("끊김, 퇴장, 방 종료").
 - 서버가 현재 단계(`stage`)와 기준 시각의 단일 진실 원천이다. 클라이언트는 `serverTime`과 로컬 시각의 차이를 보정해 `stageEndTime`까지 남은 시간을 표시한다.
 - 첫 참가자가 입장할 때 시작 시각이 아직 지나지 않았으면 `WAITING`으로 시작하고 시작 시각까지 타이머를 건다. 비시연방이고 `waiting_room_open_time + 10분 < start_time`이면 대기실 오픈+10분에 노쇼 판정 타이머를 함께 건다(`RSV-05`, `INT-04`).
-- 노쇼 판정 시점에 대기실에 한 번이라도 출석한 인원(`INT-01`, 대기실 중 일시 퇴장자 포함)이 미달(면접관 0명, 면접자 0명, 또는 1:1)이면 `CANCELED`(`cancelReason: "INSUFFICIENT_PARTICIPANTS"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview`를 보고한다([ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)). 인원이 충족(1:2, 2:1, 2:2)되면 `SEATING`의 전원 착석 기준을 출석 면접자 수로 갱신한다(`INT-06`).
-  - 출석 기록(`RecordAttendance`)이 진행 중이면 판정을 미루고 마지막 결과가 온 뒤에 한다. 판정 직전에 들어온 참가자를 core와 같게 센다 ([ADR-0055](../adr/0055-reservation-core-confirms-no-show-by-time.md))
+- 노쇼 판정 시점에 마이크 체크를 마쳐 출석한 인원(`INT-01`, `Attend`로 받는다. 대기실 중 일시 퇴장자 포함)이 미달(면접관 0명, 면접자 0명, 또는 1:1)이면 `CANCELED`(`cancelReason: "INSUFFICIENT_PARTICIPANTS"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview`를 보고한다([ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)). 인원이 충족(1:2, 2:1, 2:2)되면 `SEATING`의 전원 착석 기준을 출석 면접자 수로 갱신한다(`INT-06`).
+  - 출석 기록(`RecordAttendance`)이 진행 중이면 판정을 미루고 마지막 결과가 온 뒤에 한다. 판정 직전에 마이크 체크를 마친 참가자를 core와 같게 센다 ([ADR-0055](../adr/0055-reservation-core-confirms-no-show-by-time.md))
 - `WAITING`, `SEATING`, `INTERVIEWING`은 각각 종료 시각(`stageEndTime`)에 도달하면 다음 단계로 자동 전이한다.
 - core는 면접 전체 길이(`duration`)를 시작 시각부터 세어 준다. `INTERVIEWING`은 착석이 언제 끝났든 시작 시각 + `duration`에 끝난다([ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)).
 - `SEATING`은 실제로 들어간 시각부터 60초를 센다. 그래서 첫 입장이 시작 시각보다 늦으면 `INTERVIEWING`이 그만큼 짧아진다.
@@ -130,7 +130,7 @@ sequenceDiagram
 ### 끊김, 퇴장, 방 종료
 
 - WebSocket이 끊겨 유예(`RECONNECTING`)에 들어가도 참가자의 면접 진행·착석 상태는 유지한다. 유예 중에 그 참가자에게 보낼 `interview.state`는 면접방이 버린다.
-- `room.leave`, `WAITING` 5분 유예 만료, 시연방의 5분 유예 만료로 퇴장하면 연결된 멤버 목록에서 제거한다(출석 집합은 유지). `SEATING` 단계에서 착석 집합에 있던 참가자가 퇴장한 경우 착석 집합에서도 제거하고, 집합이 바뀌었으므로 방 전체에 `interview.state`를 브로드캐스트한다. `INTERVIEWING` 이후에는 착석 판정이 끝났으므로 착석 집합을 건드리지 않는다. 그래서 `INTERVIEWING`부터 `seatedParticipantIds`에는 나간 참가자가 남을 수 있고, 그 뒤에 처음 들어온 참가자는 들어가지 않는다.
+- `room.leave`, `WAITING` 5분 유예 만료, 시연방의 5분 유예 만료, 노쇼 내보내기, 출석 기록 실패로 퇴장하면 연결된 멤버 목록에서 제거한다(출석 집합은 유지). `SEATING` 단계에서 착석 집합에 있던 참가자가 퇴장한 경우 착석 집합에서도 제거하고, 집합이 바뀌었으므로 방 전체에 `interview.state`를 브로드캐스트한다. `INTERVIEWING` 이후에는 착석 판정이 끝났으므로 착석 집합을 건드리지 않는다. 그래서 `INTERVIEWING`부터 `seatedParticipantIds`에는 나간 참가자가 남을 수 있고, 그 뒤에 처음 들어온 참가자는 들어가지 않는다.
 - 비시연방에서 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 출석 집합과 연결된 멤버 목록에서 영구 제거한다(`SEATING`일 때만 착석 집합에서도 제거). 남은 출석 참가자 중 면접관 수 또는 면접자 수가 0명이 되면 `CANCELED`(`cancelReason: "ROLE_EMPTY"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview(ROLE_EMPTY)`를 보고한다(`INT-11`, [ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)). 한쪽 역할이 1명 이상 남아 있으면 면접을 계속 진행한다.
 - 방에 남은 참가자가 없어 방이 실제로 제거되거나 서버가 종료되면 진행 중인 서버 타이머를 즉시 정지한다.
 - 방이 지워지면 어느 단계였든 진행 상태가 사라진다. 다시 들어오면 방을 새로 만들고, 시작 시각을 기준으로 `WAITING`이나 `SEATING`부터 다시 시작한다(시연방은 항상 `WAITING`). 비시연방이 `FINISHED`·`CANCELED` 뒤에 지워졌으면 core가 종료·취소 보고를 받은 상태라 `GetInterview`를 거절하고, 재입장은 `4012`로 닫힌다. 보고가 core에 닿지 못했으면 시각 검사만 남아, 예정 종료 시각 전에 조기 종료한 방의 재입장이 `4012` 대신 `4010`으로 닫힐 수 있다.
@@ -141,7 +141,7 @@ sequenceDiagram
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 출석 기록의 시작과 끝(노쇼 판정 보류·해제), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 출석(마이크 체크 기록 성공), 출석 기록의 시작과 끝(노쇼 판정 보류·해제), 노쇼 내보내기와 기록 실패의 퇴장, 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림(면접방이 음성 구독 그룹 전환과 `FINISHED`·`CANCELED` 음성 종료에 쓴다) |
 
 ## API

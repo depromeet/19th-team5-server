@@ -269,6 +269,15 @@ func (c *stackClient) connect(ctx context.Context, coreURL, realtimeURL, intervi
 	c.pid = joined.ParticipantID
 }
 
+// completeMicCheck reports a passed microphone check, which is what core
+// records as attendance.
+func (c *stackClient) completeMicCheck(ctx context.Context) {
+	c.t.Helper()
+	if err := c.write(ctx, "room.completeMicCheck", nil); err != nil {
+		c.t.Fatalf("%s: send room.completeMicCheck: %v", c.name, err)
+	}
+}
+
 // readLoop hands every message but voice.offer to msgs and answers offers
 // itself. It returns, closing msgs, when the connection closes or ctx ends.
 func (c *stackClient) readLoop(ctx context.Context, ws *websocket.Conn, msgs chan<- envelope) {
