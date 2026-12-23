@@ -329,6 +329,8 @@
             myParticipantId = p.participantId || "";
             updateStatus();
             renderParticipants();
+            // Sent again on every join: the server ignores it once recorded.
+            if (localStream) sendJSON({ type: "room.completeMicCheck" });
             break;
 
           case "room.participants": {
@@ -440,6 +442,8 @@
         if (!localStream) {
           localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
           appendLog("Microphone permission granted");
+          // This page takes a microphone it can open as a passed check.
+          sendJSON({ type: "room.completeMicCheck" });
         }
         closePC("voice.join");
         localMuted = false;

@@ -76,8 +76,7 @@ type ReservationStore interface {
 	Reservation(ctx context.Context, interviewID string) (Reservation, error)
 }
 
-// AttendanceRecorder records a participant's first attendance in an interview
-// room. It returns [ErrNotOpen] if the interview is already canceled or
+// AttendanceRecorder records a participant's attendance in an interview room. It returns [ErrNotOpen] if the interview is already canceled or
 // finished, and [ErrNotFound] if the interview or reservation does not exist.
 // Rooms record attendance concurrently, so implementations must be safe for
 // simultaneous use by multiple goroutines.
@@ -144,11 +143,14 @@ type InterviewRoom interface {
 	// Dropout permanently removes participantID after its grace period expires
 	// during SEATING or INTERVIEWING without blocking.
 	Dropout(ctx context.Context, participantID string)
-	// HoldNoShowCheck delays the no-show check while a participant's first
+	// Attend records that participantID, with role, attended the interview,
+	// without blocking. participantID may already have left.
+	Attend(participantID, role string)
+	// HoldNoShowCheck delays the no-show check while a participant's
 	// attendance is being recorded, without blocking.
 	HoldNoShowCheck()
-	// ReleaseNoShowCheck ends one hold without blocking. The caller joins the
-	// participant first if the attendance was recorded.
+	// ReleaseNoShowCheck ends one hold without blocking. The caller calls
+	// Attend first if the attendance was recorded.
 	ReleaseNoShowCheck(ctx context.Context)
 	// Close stops the interview stage timers without blocking when the
 	// interview room is removed.
@@ -236,6 +238,8 @@ func (s *session) handleMessage(ctx context.Context, data []byte) {
 		s.handleJoin(ctx, payload)
 	case typeLeave:
 		s.handleLeave(ctx)
+	case typeCompleteMicCheck:
+		s.handleMicCheck(ctx)
 	default:
 		if strings.HasPrefix(typ, "voice.") && s.hub.newVoiceRoom != nil {
 			s.handleVoice(ctx, data)
@@ -322,6 +326,15 @@ func (s *session) handleLeave(ctx context.Context) {
 	}
 	leaveCtx := context.WithoutCancel(ctx)
 	r.post(func() { r.handleLeave(leaveCtx, s.memberID, s.conn) })
+}
+
+func (s *session) handleMicCheck(ctx context.Context) {
+	r := s.joinedRoom()
+	if r == nil {
+		return
+	}
+	checkCtx := context.WithoutCancel(ctx)
+	r.post(func() { r.handleMicCheck(checkCtx, s.memberID, s.conn) })
 }
 
 func (s *session) markJoined(r *room) {
@@ -519,7 +532,8 @@ type room struct {
 	members       map[string]Member
 	attended      map[string]bool
 	droppedOut    map[string]bool
-	attending     map[string][]*session
+	attending     map[string]bool
+	noShowTimer   *time.Timer
 	awayTimers    map[string]*time.Timer
 	awayGen       map[string]int
 	memberToPID   map[string]string
@@ -552,7 +566,7 @@ func newRoom(h *hub, interviewID string) *room {
 		members:      make(map[string]Member),
 		attended:     make(map[string]bool),
 		droppedOut:   make(map[string]bool),
-		attending:    make(map[string][]*session),
+		attending:    make(map[string]bool),
 		awayTimers:   make(map[string]*time.Timer),
 		awayGen:      make(map[string]int),
 		memberToPID:  make(map[string]string),
@@ -747,8 +761,11 @@ func (r *room) run() {
 			if !r.loading && len(r.participants) == 0 && len(r.attending) == 0 && !r.keepAlive() {
 				// removeIfEmpty takes hub.mu, which comes before room.mu.
 				r.mu.Unlock()
-				if r.hub.removeIfEmpty(r) && r.interview != nil {
-					r.interview.Close()
+				if r.hub.removeIfEmpty(r) {
+					r.stopNoShowTimer()
+					if r.interview != nil {
+						r.interview.Close()
+					}
 				}
 				r.mu.Lock()
 			}
@@ -820,6 +837,13 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 	if r.hub.newInterviewRoom != nil {
 		r.interview = r.hub.newInterviewRoom(r.sendToParticipant, r.onStageChange, r.interviewID, res)
 	}
+	// After the deadline no one who has not attended can join, so there is no
+	// one to remove.
+	if d := time.Until(r.noShowTime()); d > 0 && !r.hub.isDemo(r.interviewID) {
+		r.noShowTimer = time.AfterFunc(d, func() {
+			r.post(func() { r.handleNoShowDeadline(ctx) })
+		})
+	}
 	for _, s := range pending {
 		r.applyJoin(ctx, s)
 	}
@@ -833,12 +857,11 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 	}
 
 	now := time.Now()
-	demo := r.hub.isDemo(r.interviewID)
 	if r.isTerminalStage() {
 		s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
 		return
 	}
-	if !demo {
+	if !r.hub.isDemo(r.interviewID) {
 		if now.Before(r.schedule.WaitingRoomOpenTime) {
 			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
 			return
@@ -847,20 +870,11 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
 			return
 		}
-		if r.droppedOut[s.memberID] || (!r.attended[s.memberID] && !now.Before(r.schedule.WaitingRoomOpenTime.Add(noShowDeadline))) {
+		// A member whose attendance is being recorded may have completed the
+		// microphone check in time, so it is not a no-show yet.
+		late := !r.attended[s.memberID] && !r.attending[s.memberID] && !now.Before(r.noShowTime())
+		if r.droppedOut[s.memberID] || late {
 			s.conn.close(closeNoShow, "NO_SHOW")
-			return
-		}
-		if r.hub.attendanceRecorder != nil && !r.attended[s.memberID] {
-			if sessions, ok := r.attending[s.memberID]; ok {
-				r.attending[s.memberID] = append(sessions, s)
-				return
-			}
-			r.attending[s.memberID] = []*session{s}
-			if r.interview != nil {
-				r.interview.HoldNoShowCheck()
-			}
-			r.hub.recordAttendance(ctx, r, s.memberID, now)
 			return
 		}
 	}
@@ -868,44 +882,106 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 	r.completeJoin(ctx, s, member)
 }
 
+func (r *room) noShowTime() time.Time {
+	return r.schedule.WaitingRoomOpenTime.Add(noShowDeadline)
+}
+
+// handleMicCheck records the attendance of a participant who completed the
+// microphone check in time. A demo room has no attendance.
+func (r *room) handleMicCheck(ctx context.Context, memberID string, c conn) {
+	p, ok := r.participants[memberID]
+	if !ok || p.conn != c {
+		return
+	}
+	if r.hub.isDemo(r.interviewID) || r.isTerminalStage() || r.attended[memberID] || r.attending[memberID] {
+		return
+	}
+	now := time.Now()
+	if !now.Before(r.noShowTime()) {
+		return
+	}
+	if r.hub.attendanceRecorder == nil {
+		r.attend(memberID)
+		return
+	}
+	r.attending[memberID] = true
+	if r.interview != nil {
+		r.interview.HoldNoShowCheck()
+	}
+	r.hub.recordAttendance(ctx, r, memberID, now)
+}
+
+func (r *room) attend(memberID string) {
+	r.attended[memberID] = true
+	if r.interview != nil {
+		r.interview.Attend(r.memberToPID[memberID], string(r.members[memberID].Role))
+	}
+}
+
 func (r *room) handleAttendanceRecorded(ctx context.Context, memberID string, err error) {
 	if r.closed {
 		return
 	}
-	sessions := r.attending[memberID]
 	delete(r.attending, memberID)
 	if r.interview != nil {
 		defer r.interview.ReleaseNoShowCheck(ctx)
 	}
 
-	if err != nil {
-		code, reason := coreErrorCloseCode(err)
-		r.logger.WarnContext(ctx, "record attendance failed", "memberId", memberID, "err", err)
-		for _, s := range sessions {
-			s.conn.close(code, reason)
-		}
+	if err == nil { // if NO error
+		r.attend(memberID)
 		return
 	}
+	r.logger.WarnContext(ctx, "record attendance failed", "memberId", memberID, "err", err)
+	p, ok := r.participants[memberID]
+	if !ok {
+		return
+	}
+	if p.conn != nil {
+		p.conn.close(coreErrorCloseCode(err))
+	}
+	r.remove(ctx, memberID, p)
+	r.broadcastParticipants()
+}
 
-	r.attended[memberID] = true
-	if r.isTerminalStage() {
-		for _, s := range sessions {
-			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
+// handleNoShowDeadline removes the participants who have not attended, except
+// those whose attendance is being recorded.
+func (r *room) handleNoShowDeadline(ctx context.Context) {
+	var removed bool
+	for memberID, p := range r.participants {
+		if r.attended[memberID] || r.attending[memberID] {
+			continue
 		}
-		return
+		if p.conn != nil {
+			p.conn.close(closeNoShow, "NO_SHOW")
+		}
+		r.remove(ctx, memberID, p)
+		removed = true
 	}
-	member := r.members[memberID]
-	if len(sessions) == 0 && r.interview != nil {
-		// Every connection closed while the attendance was being recorded. The
-		// interview still has to count the member and start its timers, or it
-		// never ends and keepAlive holds the room forever.
-		pid := r.assignPID(memberID)
-		r.interview.Join(ctx, pid, memberID, string(member.Role))
-		r.interview.Leave(ctx, pid)
-		return
+	if removed {
+		r.broadcastParticipants()
 	}
-	for _, s := range sessions {
-		r.completeJoin(ctx, s, member)
+}
+
+// remove takes p out of the room and its features.
+func (r *room) remove(ctx context.Context, memberID string, p *participant) {
+	if p.graceTimer != nil {
+		p.graceTimer.Stop()
+	}
+	delete(r.participants, memberID)
+	if r.voice != nil {
+		r.voice.Leave(ctx, p.pid)
+	}
+	if r.space != nil {
+		r.space.Leave(ctx, p.pid)
+	}
+	if r.interview != nil {
+		r.interview.Leave(ctx, p.pid)
+	}
+}
+
+func (r *room) stopNoShowTimer() {
+	if r.noShowTimer != nil {
+		r.noShowTimer.Stop()
 	}
 }
 
@@ -922,7 +998,6 @@ func (r *room) assignPID(memberID string) string {
 }
 
 func (r *room) completeJoin(ctx context.Context, s *session, member Member) {
-	r.attended[s.memberID] = true
 	r.stopAwayTimer(s.memberID)
 
 	pid := r.assignPID(s.memberID)
@@ -969,12 +1044,6 @@ func (r *room) completeJoin(ctx context.Context, s *session, member Member) {
 func (r *room) handleDisconnect(ctx context.Context, memberID string, c conn) {
 	if r.loading {
 		r.pendingJoins = slices.DeleteFunc(r.pendingJoins, func(s *session) bool {
-			return s.conn == c
-		})
-		return
-	}
-	if sessions, ok := r.attending[memberID]; ok {
-		r.attending[memberID] = slices.DeleteFunc(sessions, func(s *session) bool {
 			return s.conn == c
 		})
 		return
@@ -1049,16 +1118,7 @@ func (r *room) handleLeave(ctx context.Context, memberID string, c conn) {
 	if !ok || p.conn != c {
 		return
 	}
-	delete(r.participants, memberID)
-	if r.voice != nil {
-		r.voice.Leave(ctx, p.pid)
-	}
-	if r.space != nil {
-		r.space.Leave(ctx, p.pid)
-	}
-	if r.interview != nil {
-		r.interview.Leave(ctx, p.pid)
-	}
+	r.remove(ctx, memberID, p)
 	if r.isDropoutActive() {
 		r.startAwayTimer(ctx, memberID)
 	}
@@ -1102,6 +1162,7 @@ func (r *room) shutdown(ctx context.Context) {
 	r.pendingJoins = nil
 	clear(r.attending)
 	r.stopAllGraceTimers()
+	r.stopNoShowTimer()
 	clear(r.participants)
 	if r.voice != nil {
 		r.voice.Close(ctx)

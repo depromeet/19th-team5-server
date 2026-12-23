@@ -330,6 +330,12 @@ func (r *Room) Join(ctx context.Context, participantID, memberID, role string) {
 	r.post(func() { r.join(ctx, participantID, memberID, role) })
 }
 
+// Attend records that participantID, with role, attended the interview. The
+// no-show check counts only who attended. participantID may already have left.
+func (r *Room) Attend(participantID, role string) {
+	r.post(func() { r.attended[participantID] = role })
+}
+
 // Receive handles one serialized interview.* message from participantID.
 func (r *Room) Receive(ctx context.Context, participantID string, data []byte) {
 	r.post(func() { r.receive(ctx, participantID, data) })
@@ -349,7 +355,8 @@ func (r *Room) Dropout(ctx context.Context, participantID string) {
 }
 
 // HoldNoShowCheck delays the no-show check until every hold is released, so
-// that a participant who entered before the deadline is counted.
+// that a participant who completed the microphone check before the deadline is
+// counted.
 func (r *Room) HoldNoShowCheck() {
 	r.post(func() { r.noShowHolds++ })
 }
@@ -401,7 +408,6 @@ func (r *Room) run() {
 func (r *Room) join(ctx context.Context, participantID, memberID, role string) {
 	r.memberIDs[participantID] = memberID
 	r.roles[participantID] = role
-	r.attended[participantID] = role
 	var changed bool
 	switch {
 	case r.stage == "":
