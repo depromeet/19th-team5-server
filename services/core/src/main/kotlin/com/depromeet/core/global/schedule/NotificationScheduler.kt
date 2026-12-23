@@ -15,7 +15,11 @@ import org.springframework.stereotype.Component
 class NotificationScheduler(
     private val service: NotificationScheduleService,
 ) {
-    @Scheduled(fixedDelayString = "\${notification.interval:PT1M}", initialDelayString = "\${notification.initial-delay:PT10S}")
+    @Scheduled(
+        fixedDelayString = "\${notification.interval:PT1M}",
+        initialDelayString = "\${notification.initial-delay:PT10S}",
+        scheduler = SchedulingConfig.NOTIFICATION_SCHEDULER,
+    )
     fun run() {
         val created = service.createTimed() + service.createResults()
         if (created > 0) log.info("알림 {}건을 만들었다", created)

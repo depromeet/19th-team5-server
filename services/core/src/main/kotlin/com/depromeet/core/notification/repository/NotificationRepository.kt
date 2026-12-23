@@ -112,7 +112,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
             FROM reservation r JOIN member m ON m.id = r.member_id JOIN interview_room i ON i.id = r.room_id
             WHERE i.canceled_at IS NULL AND i.capacity_checked_at IS NOT NULL AND i.starts_at > :startsAfter AND i.starts_at <= :startsUntil
               AND r.status IN ('RESERVED', 'ATTENDED') AND m.status <> 'WITHDRAWN' AND r.role = 'INTERVIEWER'
-            FOR KEY SHARE OF m FOR SHARE OF i
+            FOR KEY SHARE OF m FOR SHARE OF i FOR SHARE OF r
             ON CONFLICT (member_id, type, room_id) DO NOTHING
             """,
         nativeQuery = true,

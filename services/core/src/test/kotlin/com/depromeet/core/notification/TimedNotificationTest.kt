@@ -198,6 +198,17 @@ class TimedNotificationTest {
         assertThat(roomsOf("DOCUMENTS_ARRIVED")).isEmpty()
     }
 
+    @Test
+    fun `이탈 처리가 커밋되는 중이면 노쇼가 된 면접관에게 서류 도착을 만들지 않는다`() {
+        val room = room(minutes(-1), base = Instant.now())
+        val interviewer = member()
+        reserve(room, interviewer, "INTERVIEWER", "ATTENDED")
+
+        createWhileUncommitted { lifecycleService.reportDropout(room, interviewer, Instant.now()) }
+
+        assertThat(roomsOf("DOCUMENTS_ARRIVED")).isEmpty()
+    }
+
     /** [cancel]을 바깥 트랜잭션에 합류시켜 커밋하지 않은 채로 두고 알림을 만든다 */
     private fun createWhileUncommitted(cancel: () -> Unit) {
         val executor = Executors.newSingleThreadExecutor()

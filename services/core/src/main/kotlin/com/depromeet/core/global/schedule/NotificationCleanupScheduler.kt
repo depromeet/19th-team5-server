@@ -15,6 +15,7 @@ class NotificationCleanupScheduler(
     @Scheduled(
         fixedDelayString = "\${notification-cleanup.interval:PT1H}",
         initialDelayString = "\${notification-cleanup.initial-delay:PT10M}",
+        scheduler = SchedulingConfig.NOTIFICATION_SCHEDULER,
     )
     fun run() {
         val deleted = service.deleteExpired()
