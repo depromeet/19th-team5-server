@@ -82,6 +82,10 @@ interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
         val startsAt: Instant
     }
 
+    /** 종료 시각만 DB에서 다시 읽는다. 엔티티가 아니라 값을 고르므로 먼저 읽어 둔 방이 캐시에 있어도 최신 값이다 */
+    @Query("select r.finishedAt from InterviewRoom r where r.id = :id")
+    fun findFinishedAt(id: Long): Instant?
+
     /** 취소할 방을 잠그고 읽는다. 예약이 들어오는 트랜잭션도 이 행을 잠가 취소와 순서를 맞춘다 (순서 2) */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from InterviewRoom r where r.id = :id")

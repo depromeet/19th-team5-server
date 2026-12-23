@@ -15,6 +15,7 @@ import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.repository.AskedQuestionRepository
 import com.depromeet.core.reservation.repository.EvaluationRepository
+import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.InterviewerLikeRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.repository.RoomInterviewer
@@ -44,6 +45,12 @@ data class ResultQuestion(
 /** 면접자가 받는 결과 봉투 */
 data class FeedbackResult(
     val room: InterviewRoom,
+    /** 실제 면접 종료 시각. 조기 종료를 반영하고, 종료 통지가 없으면 시작 50분 뒤다 */
+    val endedAt: Instant,
+    /** 실제 면접 길이(분) */
+    val durationMinutes: Int,
+    /** 결과가 열린 시각(피드백 도착) */
+    val resultOpenedAt: Instant,
     val interviewers: List<ResultInterviewer>,
     val questions: List<ResultQuestion>,
     val participation: ParticipationCounts,
@@ -57,10 +64,12 @@ data class FeedbackResult(
  * - 그 방의 유효한 면접관(취소·노쇼·탈퇴 제외) 전원이 평가표를 내면 즉시, 아니면 면접 당일 24시에 열린다 (정책 EVL-03).
  *   닫혀 있으면 409 `RESULT_NOT_READY`. 면접관 번호는 방의 면접관 예약 ID 순으로 고정한다
  * - 예약과 방은 한 쿼리로 읽는다. 따로 읽으면 그 사이 방 취소가 끼어들 수 있다
+ * - 종료 시각은 평가표를 읽은 뒤 다시 읽는다. 평가는 종료가 저장된 뒤에도 들어오므로, 처음 읽은 값을 쓰면 새 평가와 옛 종료 시각이 섞인다
  */
 @Service
 class ResultService(
     private val reservationRepository: ReservationRepository,
+    private val roomRepository: InterviewRoomRepository,
     private val evaluationRepository: EvaluationRepository,
     private val askedQuestionRepository: AskedQuestionRepository,
     private val likeRepository: InterviewerLikeRepository,
@@ -101,8 +110,12 @@ class ResultService(
                     askedQuestionRepository
                         .findAllByIntervieweeReservationIdOrderByAskedAtAscIdAsc(reservationId)
                         .map { ResultQuestion(checkNotNull(it.id), it.text, it.askedAt) }
+                val finishedAt = roomRepository.findFinishedAt(reservation.roomId)
                 FeedbackResult(
                     room = found.room,
+                    endedAt = EvaluationPolicy.finishedAt(found.room.startsAt, finishedAt),
+                    durationMinutes = EvaluationPolicy.interviewMinutes(found.room.startsAt, finishedAt).toInt(),
+                    resultOpenedAt = openedAt(found.room.startsAt, interviewers, byInterviewer.mapValues { it.value.createdAt }),
                     interviewers =
                         interviewers
                             .filter { it.status != ReservationStatus.CANCELED.name || it.reservationId in byInterviewer }
@@ -153,12 +166,28 @@ class ResultService(
         now: Instant,
         interviewers: List<RoomInterviewer>,
         evaluatedBy: Set<Long>,
-    ): Boolean {
-        val required =
-            interviewers.filter {
-                it.status != ReservationStatus.CANCELED.name && it.status != ReservationStatus.NO_SHOW.name && !it.withdrawn
-            }
-        val allSubmitted = required.isNotEmpty() && required.all { it.reservationId in evaluatedBy }
-        return EvaluationPolicy.isResultOpenAt(startsAt, now, allSubmitted)
-    }
+    ): Boolean = EvaluationPolicy.isResultOpenAt(startsAt, now, allSubmitted(interviewers, evaluatedBy))
+
+    /** 결과가 열린 시각. [isOpen]이 참일 때만 부른다. [submittedAt]은 면접관 예약 ID별 평가표 제출 시각이다 */
+    private fun openedAt(
+        startsAt: Instant,
+        interviewers: List<RoomInterviewer>,
+        submittedAt: Map<Long, Instant>,
+    ): Instant =
+        EvaluationPolicy.resultOpenedAt(
+            startsAt,
+            required(interviewers).mapNotNull { submittedAt[it.reservationId] },
+            allSubmitted(interviewers, submittedAt.keys),
+        )
+
+    /** 평가표를 기다리는 면접관: 취소·노쇼·탈퇴가 아닌 면접관 예약 */
+    private fun required(interviewers: List<RoomInterviewer>): List<RoomInterviewer> =
+        interviewers.filter {
+            it.status != ReservationStatus.CANCELED.name && it.status != ReservationStatus.NO_SHOW.name && !it.withdrawn
+        }
+
+    private fun allSubmitted(
+        interviewers: List<RoomInterviewer>,
+        evaluatedBy: Set<Long>,
+    ): Boolean = required(interviewers).let { required -> required.isNotEmpty() && required.all { it.reservationId in evaluatedBy } }
 }
