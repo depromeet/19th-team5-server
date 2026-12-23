@@ -13,6 +13,7 @@ import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.service.RoomRequestService
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
@@ -44,6 +45,7 @@ class AuthService(
     private val coverLetterService: CoverLetterService,
     private val portfolioService: PortfolioService,
     private val roomRequestService: RoomRequestService,
+    private val notificationService: NotificationService,
     private val privacyTerms: PrivacyTerms,
     private val jwtProperties: JwtProperties,
     private val clock: Clock,
@@ -142,6 +144,7 @@ class AuthService(
             coverLetterService.deleteAllOf(memberId)
             portfolioService.deleteAllOf(memberId)
             roomRequestService.deleteAllOf(memberId)
+            notificationService.deleteAllOf(memberId)
         }
     }
 

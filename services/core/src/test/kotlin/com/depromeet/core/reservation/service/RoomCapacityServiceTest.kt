@@ -3,6 +3,7 @@ package com.depromeet.core.reservation.service
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import org.assertj.core.api.Assertions.assertThat
@@ -43,6 +44,9 @@ class RoomCapacityServiceTest {
 
     @Autowired
     lateinit var reservationRepository: ReservationRepository
+
+    @Autowired
+    lateinit var notificationService: NotificationService
 
     @Autowired
     lateinit var transactionManager: PlatformTransactionManager
@@ -154,7 +158,14 @@ class RoomCapacityServiceTest {
     @Test
     fun `마감 정각부터 검사하고 마감 1초 전에는 검사하지 않는다`() {
         val now = Instant.parse("2026-12-10T10:00:00Z")
-        val fixed = RoomCapacityService(roomRepository, reservationRepository, Clock.fixed(now, ZoneOffset.UTC), transactionManager)
+        val fixed =
+            RoomCapacityService(
+                roomRepository,
+                reservationRepository,
+                notificationService,
+                Clock.fixed(now, ZoneOffset.UTC),
+                transactionManager,
+            )
         val atLock = insertRoom(now.plus(Duration.ofHours(1)))
         val secondBefore = insertRoom(now.plus(Duration.ofHours(1)).plusSeconds(1))
 
@@ -170,7 +181,13 @@ class RoomCapacityServiceTest {
         val third = lockedRoom()
         // 한 번에 한 방씩 읽고 맨 앞 방은 늘 실패한다
         val flaky =
-            object : RoomCapacityService(roomRepository, reservationRepository, Clock.systemUTC(), transactionManager) {
+            object : RoomCapacityService(
+                roomRepository,
+                reservationRepository,
+                notificationService,
+                Clock.systemUTC(),
+                transactionManager,
+            ) {
                 override val batchSize: Int get() = 1
 
                 override fun check(roomId: Long): CapacityCheckResult = if (roomId == failing) error("검사 실패") else super.check(roomId)

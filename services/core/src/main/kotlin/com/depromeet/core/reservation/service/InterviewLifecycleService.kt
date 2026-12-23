@@ -2,6 +2,8 @@ package com.depromeet.core.reservation.service
 
 import com.depromeet.core.member.domain.MemberStatus
 import com.depromeet.core.member.repository.MemberRepository
+import com.depromeet.core.notification.domain.RoomCancelReason
+import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.domain.NoShowPolicy
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
@@ -40,6 +42,7 @@ open class InterviewLifecycleService(
     private val roomRepository: InterviewRoomRepository,
     private val reservationRepository: ReservationRepository,
     private val memberRepository: MemberRepository,
+    private val notificationService: NotificationService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -125,7 +128,9 @@ open class InterviewLifecycleService(
         inTransaction {
             val room = roomRepository.findByIdForUpdate(roomId) ?: return@inTransaction LifecycleResult.NOT_FOUND
             room.cancel(cancelTime)
-            reservationRepository.cancelAttendedOfRoom(roomId, clock.instant())
+            val now = clock.instant()
+            reservationRepository.cancelAttendedOfRoom(roomId, now)
+            notificationService.notifyRoomCanceled(roomId, RoomCancelReason.UNDERSTAFFED, now)
             LifecycleResult.OK
         }
 
@@ -161,15 +166,19 @@ open class InterviewLifecycleService(
             if (room.attendanceCheckedAt != null) return@executeWithoutResult
             val now = clock.instant()
             room.markAttendanceChecked(now)
+            var canceledHere = false
             if (room.canceledAt == null) {
                 val interviewees = reservationRepository.countAttended(roomId, ReservationRole.INTERVIEWEE.name).toInt()
                 val interviewers = reservationRepository.countAttended(roomId, ReservationRole.INTERVIEWER.name).toInt()
                 if (!RoomCapacityPolicy.canRun(interviewees, interviewers)) {
                     room.cancel(now)
                     reservationRepository.cancelAttendedOfRoom(roomId, now)
+                    canceledHere = true
                 }
             }
             reservationRepository.markNoShows(roomId, now).forEach { warn(it, now) }
+            // 노쇼까지 확정한 뒤에 만든다. 노쇼 예약은 면접권을 돌려받지 않는다
+            if (canceledHere) notificationService.notifyRoomCanceled(roomId, RoomCancelReason.UNDERSTAFFED, now)
         }
     }
 
