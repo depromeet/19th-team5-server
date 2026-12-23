@@ -73,6 +73,19 @@ class DevSeedRunnerTest {
     }
 
     @Test
+    fun `시험 예약에 알림이 생긴 뒤에도 다시 돌릴 수 있다`() {
+        runner().seed()
+        jdbc.update(
+            "INSERT INTO notification (member_id, type, room_id, reservation_id, created_at) " +
+                "SELECT member_id, 'RESULT_ARRIVED', room_id, id, now() FROM reservation",
+        )
+
+        runner().seed()
+
+        assertThat(count("notification")).isZero()
+    }
+
+    @Test
     fun `면접권 잔액이 음수가 되지 않는다`() {
         runner().seed()
 
