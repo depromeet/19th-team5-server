@@ -2,6 +2,8 @@ package com.depromeet.core.notification
 
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.member.domain.MemberRole
+import com.depromeet.core.member.repository.MemberRepository
+import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.notification.web.NotificationResponse
 import com.depromeet.core.reservation.service.InterviewLifecycleService
@@ -34,6 +36,10 @@ class RoomCanceledNotificationTest {
     @Autowired lateinit var lifecycleService: InterviewLifecycleService
 
     @Autowired lateinit var notificationService: NotificationService
+
+    @Autowired lateinit var memberService: MemberService
+
+    @Autowired lateinit var memberRepository: MemberRepository
 
     @Autowired lateinit var transactionManager: PlatformTransactionManager
 
@@ -141,7 +147,7 @@ class RoomCanceledNotificationTest {
     }
 
     @Test
-    fun `취소 중에 탈퇴한 회원에게는 만들지 않는다`() {
+    fun `탈퇴 변경이 DB에 나간 뒤의 취소는 기다렸다가 탈퇴 회원을 뺀다`() {
         val room = room(startsIn = Duration.ofDays(1))
         val member = member().also { reserve(room, it, INTERVIEWEE) }
         val admin = member()
@@ -149,9 +155,9 @@ class RoomCanceledNotificationTest {
         try {
             val cancel =
                 TransactionTemplate(transactionManager).execute {
-                    // 탈퇴처럼 회원 행을 잠그고 바꾼 채로 취소를 시작한다
-                    jdbc.queryForObject("SELECT id FROM member WHERE id = ? FOR UPDATE", Long::class.java, member)
-                    jdbc.update("UPDATE member SET status = 'WITHDRAWN' WHERE id = ?", member)
+                    memberService.lockForWithdrawal(member).withdraw(Instant.now())
+                    // 이메일(unique)을 지우는 UPDATE가 나가면 행 잠금이 FOR UPDATE로 올라간다
+                    memberRepository.flush()
                     val future = executor.submit { roomService.cancel(admin, room) }
                     awaitLockWait()
                     future
@@ -161,8 +167,32 @@ class RoomCanceledNotificationTest {
             executor.shutdownNow()
         }
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification", Long::class.java)!!).isZero()
+        assertThat(notificationCount()).isZero()
     }
+
+    @Test
+    fun `탈퇴 변경이 DB에 나가기 전의 취소가 만든 알림은 탈퇴가 지운다`() {
+        val room = room(startsIn = Duration.ofDays(1))
+        val member = member().also { reserve(room, it, INTERVIEWEE) }
+        val admin = member()
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            TransactionTemplate(transactionManager).execute {
+                memberService.lockForWithdrawal(member).withdraw(Instant.now())
+                // 탈퇴 잠금만으로는 취소가 기다리지 않는다
+                executor.submit { roomService.cancel(admin, room) }.get(10, TimeUnit.SECONDS)
+                assertThat(notificationCount()).isOne()
+                // AuthService.withdraw처럼 마지막에 알림을 지운다
+                notificationService.deleteAllOf(member)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+
+        assertThat(notificationCount()).isZero()
+    }
+
+    private fun notificationCount(): Long = jdbc.queryForObject("SELECT count(*) FROM notification", Long::class.java)!!
 
     @Test
     fun `방 취소 알림은 사유가 있어야 한다`() {

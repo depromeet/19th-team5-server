@@ -32,7 +32,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
 
     /**
      * 본인이 취소한 예약과 탈퇴 회원을 뺀 그 방의 예약마다 방 취소 알림을 만든다. 만든 행 수를 준다.
-     * 탈퇴가 회원 행을 잠그고 있으면 기다렸다가 상태를 다시 본다
+     * 탈퇴가 이메일을 지운 뒤라면 `FOR KEY SHARE`가 기다렸다가 상태를 다시 본다. 그 전에 만든 행은 탈퇴의 알림 삭제가 지운다
      */
     @Modifying
     @Query(
