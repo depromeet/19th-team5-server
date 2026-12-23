@@ -28,7 +28,8 @@ service InterviewService {
   //     Ordinarily, this needs `google.api.method_signature` (AIP-131). --)
   rpc GetInterview(GetInterviewRequest) returns (Interview);
 
-  // Records a participant's first attendance in the waiting room. Idempotent:
+  // Records a participant's attendance, which is a microphone check passed in
+  // the waiting room. Idempotent:
   // succeeds if attendance was already recorded. Fails with
   // `FAILED_PRECONDITION` if the interview is already canceled or finished,
   // `NOT_FOUND` if the interview or reservation does not exist, and
@@ -148,7 +149,7 @@ message RecordAttendanceRequest {
   // The attending member's ID, matching the WebSocket ticket `sub` claim.
   // (-- aip.dev/not-precedent: No API defines a member resource name (AIP-122). --)
   string member_id = 2;
-  // When the member first entered the waiting room.
+  // When the member completed the microphone check in the waiting room.
   google.protobuf.Timestamp attend_time = 3;
 }
 

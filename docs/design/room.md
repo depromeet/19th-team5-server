@@ -1,6 +1,6 @@
 # 면접방 설계
 
-담당: happyhun | 최종 갱신: 2026-12-20
+담당: happyhun | 최종 갱신: 2026-12-23
 
 ## 개요
 
@@ -55,10 +55,11 @@ sequenceDiagram
 4. 예약자·방 상태·시각 검증을 아래 순서로 수행한다(시연방 `-demo_interview_ids`는 시각 차단과 `RecordAttendance` 호출 예외, [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)).
    - 목록에 없는 계정이거나 그런 면접이 없으면(`NOT_FOUND`, 형식이 틀린 ID의 `INVALID_ARGUMENT`) `4003 FORBIDDEN`으로 닫는다.
    - 취소·종료된 방(core의 `FAILED_PRECONDITION`, 메모리의 방이 이미 `FINISHED` 또는 `CANCELED`, 또는 `now >= start_time + duration`)이거나 대기실 오픈 전(`now < waiting_room_open_time`, `RSV-05`)이면 `4012 ROOM_NOT_OPEN`으로 닫는다. `RSV-05`("취소된 방은 취소 상태 최우선")에 따라 `4012`를 `4010`보다 먼저 검사한다.
-   - 노쇼 판정 시각(`waiting_room_open_time + 10분`, `INT-01`) 이후에 출석 이력이 없거나 `SEATING`·`INTERVIEWING` 중 5분 유예 만료로 중도 이탈이 확정된 참가자(`INT-11`)면 `4010 NO_SHOW`로 닫는다. 판정 전에 한 번이라도 입장해 출석한 참가자는 중도 이탈이 확정되지 않은 한 이후에도 재입장할 수 있다.
+   - 노쇼 판정 시각(`waiting_room_open_time + 10분`, `INT-01`) 이후에 출석 이력이 없거나 `SEATING`·`INTERVIEWING` 중 5분 유예 만료로 중도 이탈이 확정된 참가자(`INT-11`)면 `4010 NO_SHOW`로 닫는다. 판정 전에 마이크 체크를 마쳐 출석한 참가자는 중도 이탈이 확정되지 않은 한 이후에도 재입장할 수 있다. 출석 기록 중인 참가자도 입장시킨다.
    - core가 응답하지 않거나 응답이 계약의 유효성 규칙을 어기면 `1013 Try Again Later`로 닫는다. 상태 코드 대응은 [RFC-0001](../rfc/0001-room-interview-grpc.md) 3절과 [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)를 따른다.
-5. 비시연방 최초 입장 시 `room.joined` 전송 전에 core의 `RecordAttendance`를 비블로킹으로 호출해 fail-closed로 검증한다(`FAILED_PRECONDITION` → `4012`, `NOT_FOUND`·`INVALID_ARGUMENT` → `4003`, 그 외 → `1013`). 같은 계정이 동시에 여러 탭으로 입장해도 중복 호출하지 않으며, 호출 중 방이 `CANCELED`/`FINISHED`로 바뀌면 `4012`로 닫는다.
-6. 출석 기록이 확인되면 들어온 참가자에게 방 참가자 ID를 알리고(⑤), 참가자 목록이 바뀌었으므로 방의 모든 연결에 새 목록을 보낸다(⑥).
+5. `room.joined`는 출석 기록을 기다리지 않는다. 비시연방에서 `room.completeMicCheck`를 받으면 core의 `RecordAttendance`를 비블로킹으로 호출한다(`INT-02`, [ADR-0061](../adr/0061-room-record-attendance-on-mic-check.md)). 출석 기록기가 없는 개발 서버(`realtime-dev`)는 호출 없이 바로 출석으로 둔다. 실패하면 지금 연결을 닫고(`FAILED_PRECONDITION` → `4012`, `NOT_FOUND`·`INVALID_ARGUMENT` → `4003`, 그 외 → `1013`) 참가자를 방에서 뺀다. 이미 출석했거나 기록 중이면 무시하고, 판정 시각 이후의 메시지와 종료·취소된 방의 메시지도 무시한다. 클라이언트는 응답을 받지 않으므로 테스트를 통과한 상태면 `room.joined`를 받을 때마다 다시 보낸다.
+   - 판정 시각(`waiting_room_open_time + 10분`)에 출석하지 않은 참가자를 유예 중인 참가자까지 `4010 NO_SHOW`로 닫고 뺀다. 기록 중인 참가자는 남긴다(`INT-01`).
+6. 들어온 참가자에게 방 참가자 ID를 알리고(⑤), 참가자 목록이 바뀌었으므로 방의 모든 연결에 새 목록을 보낸다(⑥).
 
 `room.joined`를 받은 뒤에야 다른 기능의 메시지(`voice.join` 등)를 보낼 수 있다. 그 전에 보낸 메시지에는 `room.error`로 답한다.
 
@@ -86,6 +87,8 @@ stateDiagram-v2
     Reconnecting --> Connected : 5분 안에 room.join
     Connected --> [*] : room.leave
     Reconnecting --> [*] : 5분 지남
+    Connected --> [*] : 노쇼 판정·출석 기록 실패
+    Reconnecting --> [*] : 노쇼 판정·출석 기록 실패
 ```
 
 - 실시간 서버는 10초마다 WebSocket ping을 보내고, 다음 ping을 보낼 때까지 pong이 없으면 연결이 끊긴 것으로 본다. 브라우저는 ping에 자동으로 pong을 보낸다. 10초는 초기값이다.
@@ -112,8 +115,8 @@ stateDiagram-v2
 
 ### 방의 수명
 
-- 첫 `room.join`에서 방을 만들고, 목록에 남은 참가자와 출석 처리 중인 연결이 없으면 방을 지운다. 참가자 목록은 방을 만들 때 한 번 받아 방이 지워질 때까지 쓴다.
-- 예외로 비시연방에서 출석자가 1명 이상이면 `FINISHED`·`CANCELED`에 들어가기 전까지 전원이 일시 이탈하거나 유예 상태여도 방을 지우지 않는다([ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)). 종료·취소 후 참가자가 모두 나가면 즉시 지운다. 출석 기록을 기다리는 동안 연결이 모두 끊긴 참가자도 출석자이므로 면접 진행 방에 입장과 퇴장을 알린다. 그래야 면접 진행 타이머가 시작되어 방이 종료 상태에 이른다. 시연방은 기존대로 빈 방 즉시 삭제를 유지한다.
+- 첫 `room.join`에서 방을 만들고, 목록에 남은 참가자와 출석 기록 중인 참가자가 없으면 방을 지운다. 참가자 목록은 방을 만들 때 한 번 받아 방이 지워질 때까지 쓴다.
+- 예외로 비시연방에서 출석자가 1명 이상이면 `FINISHED`·`CANCELED`에 들어가기 전까지 전원이 일시 이탈하거나 유예 상태여도 방을 지우지 않는다([ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)). 종료·취소 후 참가자가 모두 나가면 즉시 지운다. 출석 기록 중에 나간 참가자도 기록에 성공하면 출석자다. 아무도 출석하지 않은 방은 판정 시각에 참가자가 모두 빠져 `CANCELED` 보고 없이 지워질 수 있고, core의 노쇼 확정이 방을 취소한다([ADR-0055](../adr/0055-reservation-core-confirms-no-show-by-time.md)). 시연방은 기존대로 빈 방 즉시 삭제를 유지한다.
 - 방이 지워진 뒤 다시 들어오면 core에 목록을 다시 묻는다. 대기실 오픈 전과 면접 종료 뒤 차단은 realtime이 `waiting_room_open_time`·`start_time + duration`으로 판단한다([면접 진행 설계](interview.md)).
 
 ### 방 안 기능과의 경계
@@ -122,11 +125,11 @@ stateDiagram-v2
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 실시간 서버 → 음성 서버 | 참가자 구독 그룹 설정(단계·역할 기준, `WAITING` 면접관 분리·`SEATING` 전원 확장), 퇴장(`room.leave`, 유예 만료), 끊김, 다시 붙음, 방 음성 종료(`FINISHED`·`CANCELED` 진입·서버 종료), 들어온 `voice.*` 메시지(종료·취소 뒤에는 무시) |
+| 실시간 서버 → 음성 서버 | 참가자 구독 그룹 설정(단계·역할 기준, `WAITING` 면접관 분리·`SEATING` 전원 확장), 퇴장(`room.leave`, 유예 만료, 노쇼 내보내기, 기록 실패), 끊김, 다시 붙음, 방 음성 종료(`FINISHED`·`CANCELED` 진입·서버 종료), 들어온 `voice.*` 메시지(종료·취소 뒤에는 무시) |
 | 음성 서버 → 실시간 서버 | 참가자 한 명에게 보낼 `voice.*` 메시지 |
-| 실시간 서버 → 공간 동기화 | 입장·재접속(`room.join`), 퇴장(`room.leave`, 유예 만료), 들어온 `space.*` 메시지 |
+| 실시간 서버 → 공간 동기화 | 입장·재접속(`room.join`), 퇴장(`room.leave`, 유예 만료, 노쇼 내보내기, 기록 실패), 들어온 `space.*` 메시지 |
 | 공간 동기화 → 실시간 서버 | 참가자 한 명에게 보낼 `space.*` 메시지 |
-| 실시간 서버 → 면접 진행 | 그 방의 면접방 ID와 예약(시간표와 참가자 목록. core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID로 시연방인지 가린다), 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 출석 기록의 시작과 끝(노쇼 판정 보류·해제), 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 실시간 서버 → 면접 진행 | 그 방의 면접방 ID와 예약(시간표와 참가자 목록. core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID로 시연방인지 가린다), 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 출석(마이크 체크 기록 성공), 출석 기록의 시작과 끝(노쇼 판정 보류·해제), 노쇼 내보내기와 기록 실패의 퇴장, 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 실시간 서버 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림 |
 
 음성 입장은 방 입장과 따로다. 브라우저는 `room.joined`를 받은 뒤 마이크 권한을 받고 `voice.join`을 보낸다.
@@ -143,6 +146,7 @@ stateDiagram-v2
 | --- | --- | --- | --- |
 | `room.join` | 클라이언트 → 서버 | `interviewId` | 면접방에 들어가거나, 끊긴 뒤 다시 붙는다 |
 | `room.leave` | 클라이언트 → 서버 | 없음 | 면접방에서 나간다 |
+| `room.completeMicCheck` | 클라이언트 → 서버 | 없음 | 마이크 체크를 통과했다. 비시연방에서 출석을 기록한다 |
 | `room.joined` | 서버 → 클라이언트 | `participantId` | 입장했고 내 참가자 ID가 무엇인지 |
 | `room.participants` | 서버 → 클라이언트 | `participants` | 지금 방에 있는 참가자 전체 |
 | `room.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 처리하지 못한 메시지. `reason`은 `INVALID_MESSAGE` |
@@ -177,7 +181,7 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 | `1013 Try Again Later` | core가 면접 조회나 출석 기록에 응답하지 않거나, 면접 조회 응답이 유효성 규칙을 어김 | 재연결 규칙대로 다시 연결 |
 | `4003 FORBIDDEN` | 참가자 목록에 없는 계정, 없는 면접, 출석 기록 때 예약이 없음 | 다시 연결하지 않음 |
 | `4009 REPLACED` | 같은 계정의 새 연결이 대신함 | 다시 연결하지 않고 `RTCPeerConnection`을 닫음 |
-| `4010 NO_SHOW` | 노쇼 판정 시각(`waiting_room_open_time + 10분`) 이후 미출석자의 입장(`INT-01`), 또는 `SEATING`·`INTERVIEWING` 중 5분 유예 만료로 중도 이탈이 확정된 참가자의 재입장(`INT-11`) | 다시 연결하지 않음 |
+| `4010 NO_SHOW` | 노쇼 판정 시각(`waiting_room_open_time + 10분`) 이후 미출석자의 입장, 판정 시각에 미출석인 접속자(`INT-01`), 또는 `SEATING`·`INTERVIEWING` 중 5분 유예 만료로 중도 이탈이 확정된 참가자의 재입장(`INT-11`) | 다시 연결하지 않음 |
 | `4012 ROOM_NOT_OPEN` | 대기실 오픈 전, 면접 종료·취소됨(`RSV-05`, `4010`보다 우선), core가 출석 기록을 `FAILED_PRECONDITION`으로 거절 | 다시 연결하지 않음 |
 
 `1013`은 RFC 6455가 아니라 IANA WebSocket Close Code Number Registry에 등록된 코드다. 그 밖의 이유로 끊기면(`1006` 등) 재연결 규칙대로 다시 연결한다.
@@ -185,7 +189,7 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 **gRPC** (realtime → core)
 
 - `GetInterview(name)`: 대기실 오픈 시각(`waiting_room_open_time`), 면접 시작 시각(`start_time`), 면접 전체 길이(`duration`), 참가자마다 회원 ID, 닉네임, 방 역할, 아바타 번호, 경력 구분, 면접자·면접관 참여 횟수를 돌려준다. 계약은 [`proto/`](../../proto/)에 두고, 결정은 [RFC-0001](../rfc/0001-room-interview-grpc.md)과 [ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)에 있다. 인증은 인증/인가 설계 "방 역할 받아오기 (gRPC)"를 따른다.
-- `RecordAttendance(name, member_id, attend_time)`: 비시연방 최초 입장 시 `room.joined` 전송 전에 호출해 출석을 기록한다(멱등, fail-closed).
+- `RecordAttendance(name, member_id, attend_time)`: 비시연방에서 마이크 체크 완료를 받으면 호출해 출석을 기록한다(멱등, fail-closed). `attend_time`은 완료를 받은 시각이다.
 - `ReportDropout(name, member_id, dropout_time)`: 비시연방의 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 비동기로 core에 보고한다.
 - `FinishInterview(name, finish_time)`: 비시연방이 정상 종료 또는 면접관 조기 종료로 `FINISHED`에 들어가면 실제 종료 시각을 비동기로 core에 보고한다.
 - `CancelInterview(name, reason, cancel_time)`: 노쇼 판정 인원 미달(`INSUFFICIENT_PARTICIPANTS`)이나 진행 중 한쪽 역할 0명(`ROLE_EMPTY`)으로 방이 취소되면 비동기로 core에 보고한다.
@@ -201,4 +205,5 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 - [ADR-0031: 실시간 서버는 JWKS 캐시를 직접 짜고, 면접 진행 방은 core 예약을 받은 뒤 만든다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)
 - [ADR-0051: 음성 시그널링은 도메인 중립 구독 그룹으로 대기실 음성을 분리하고, 면접 종료 시 음성 연결을 즉시 닫는다](../adr/0051-voice-group-subscription-and-close-on-finish.md)
 - [ADR-0052: 대기실 타임라인·노쇼 차단·출석 기록과 확장 gRPC 계약을 realtime에 도입한다](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)
+- [ADR-0061: 마이크 체크 완료를 받아 출석을 기록한다](../adr/0061-room-record-attendance-on-mic-check.md)
 - [ADR-0053: 5분 재접속 유예·중도 이탈 방 취소와 면접 종료 통지를 realtime에 도입한다](../adr/0053-room-five-minute-grace-dropout-and-finish.md)

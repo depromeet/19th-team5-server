@@ -237,6 +237,9 @@ sequenceDiagram
     FE->>RT: voice.answer / voice.candidate (상세: 5.1절)
     Note over FE,RT: ICE + DTLS 완료 → SRTP 오디오 송수신
 
+    Note over FE,RT: 마이크 테스트 통과
+    FE->>RT: room.completeMicCheck
+
     Note over FE,RT: 5. 진행 중 교환
     FE->>RT: space.move / voice.setMuted / interview.*
     RT-->>FE: space.moved / voice.muted / interview.state / voice.offer
@@ -256,9 +259,17 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `room.join` | C → S | - | `{ interviewId: string }` (필수) | 면접방 입장·재접속 (연결당 1회) |
 | `room.leave` | C → S | - | 없음 | 정상 퇴장 (서버가 `1000` 종료) |
+| `room.completeMicCheck` | C → S | - | 없음 | 마이크 테스트 통과 = 출석. 응답 없음 |
 | `room.joined` | S → C | 본인 단건 | `{ participantId: string }` | 입장 완료 및 본인 `participantId` |
 | `room.participants` | S → C | 방 전체 | `{ participants: RoomParticipant[] }` | 현재 방 참가자 전체 목록 (입장 순, 변경 시 전송) |
 | `room.error` | S → C | 본인 단건 | 공통 에러 ([2.1절](#21-메시지-봉투와-공통-에러-error)) | 봉투 오류 및 `room.*` 오류 |
+
+#### 마이크 테스트와 출석
+
+- 대기실 오픈 후 **10분 전까지** `room.completeMicCheck`를 보내야 출석입니다 ([`INT-01`, `INT-02`](policy.md)). 입장만 하면 10분에 `4010 NO_SHOW`로 닫힙니다.
+- 테스트를 통과한 상태면 **`room.joined`를 받을 때마다 다시 보냅니다.** 응답이 없고, 끊긴 동안의 실패는 알 수 없기 때문입니다. 중복 전송은 무시됩니다.
+- 기록에 실패하면 `4012`, `4003`, `1013`으로 닫힙니다. `1013`은 다시 연결해 재전송합니다. 노쇼 판정 시각이 지났으면 재입장이 `4010`으로 닫힙니다.
+- 시연방에서는 무시됩니다.
 
 #### `RoomParticipant`
 
@@ -522,7 +533,7 @@ sequenceDiagram
 
 - **유예 중**: WebSocket이 끊기면 `state`가 `"RECONNECTING"`으로 바뀌며 5분간 `participantId`, 음성 연결, 아바타 위치가 유지됩니다.
 - **중도 이탈 (`4010 NO_SHOW`)**: 일반 방(시연방 제외)의 `SEATING`/`INTERVIEWING` 중 5분 유예가 끝나면 중도 이탈이 확정되어 재입장이 차단됩니다. `room.leave`로 정상 퇴장해도 `room.participants`에서는 즉시 빠지지만 동일한 5분 이탈 타이머가 돕니다.
-- **미출석 노쇼 (`4010 NO_SHOW`)**: 대기실 오픈 후 10분까지 미출석인 예약자는 차단됩니다.
+- **미출석 노쇼 (`4010 NO_SHOW`)**: 대기실 오픈 후 10분까지 마이크 테스트를 마치지 않은 예약자는 접속 중이어도 닫히고, 이후 입장도 차단됩니다.
 - **종료 후**: `FINISHED`/`CANCELED`에서는 유예가 없어 끊기면 즉시 퇴장합니다.
 
 #### 도메인 간 연동 체크리스트
