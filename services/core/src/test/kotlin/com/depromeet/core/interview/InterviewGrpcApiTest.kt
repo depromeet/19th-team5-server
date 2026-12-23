@@ -146,7 +146,7 @@ class InterviewGrpcApiTest {
     @Test
     fun `면접 시작 시각(예약 시각 + 20분)과 30분 길이와 참가자를 예약 순서로 준다`() {
         val startsAt = Instant.parse("2026-12-20T05:00:00Z")
-        val room = insertRoom(startsAt = startsAt, opensAt = Instant.now().minus(Duration.ofDays(1)))
+        val room = insertRoom(startsAt = startsAt)
         val interviewer = insertMember("iv@example.com", "면접관", 2)
         val first = insertMember("a@example.com", "첫째", 1)
         val second = insertMember("b@example.com", "둘째", 2)
