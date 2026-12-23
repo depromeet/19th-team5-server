@@ -239,8 +239,7 @@ class ResultApiTest {
 
     @Test
     fun `면접관 전원이 내면 마지막 제출 시각이 resultOpenedAt이다`() {
-        endRoomToday()
-        val startsAt = roomStartsAt()
+        val startsAt = moveRoomToPastEvening()
         val first = startsAt.plus(Duration.ofMinutes(55))
         val last = startsAt.plus(Duration.ofMinutes(61))
         evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "첫 평가")
@@ -262,13 +261,15 @@ class ResultApiTest {
 
     @Test
     fun `노쇼한 면접관의 평가표는 열린 시각에 세지 않는다`() {
-        endRoomToday()
-        val startsAt = roomStartsAt()
+        val startsAt = moveRoomToPastEvening()
+        val counted = startsAt.plus(Duration.ofMinutes(55))
+        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "센 평가")
+        evaluate(interviewer2, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("TOO_FAST"), "세지 않는 평가")
+        setSubmittedAt(interviewer1, interviewee, counted)
+        setSubmittedAt(interviewer2, interviewee, startsAt.plus(Duration.ofMinutes(61)))
         jdbc.update("UPDATE reservation SET status = 'NO_SHOW' WHERE id = ?", interviewer2)
-        evaluate(interviewer1, interviewee, listOf("SPECIFIC_EXAMPLE"), listOf("LACKS_EVIDENCE"), "혼자 평가")
-        setSubmittedAt(interviewer1, interviewee, startsAt.plus(Duration.ofMinutes(58)))
 
-        assertThat(resultOpenedAt()).isEqualTo(startsAt.plus(Duration.ofMinutes(58)))
+        assertThat(resultOpenedAt()).isEqualTo(counted)
     }
 
     @Test
@@ -406,6 +407,18 @@ class ResultApiTest {
 
     private fun roomStartsAt(): Instant =
         jdbc.queryForObject("SELECT starts_at FROM interview_room WHERE id = ?", Timestamp::class.java, room)!!.toInstant()
+
+    /** 제출 시각을 직접 넣는 테스트용. 20:00 KST에 시작한 과거 방이라 시작 뒤 몇 시간까지는 공개 시각(24시)보다 앞선다 */
+    private fun moveRoomToPastEvening(): Instant {
+        val startsAt = Instant.parse("2026-12-10T11:00:00Z")
+        jdbc.update(
+            "UPDATE interview_room SET starts_at = ?, opens_at = ? WHERE id = ?",
+            Timestamp.from(startsAt),
+            Timestamp.from(startsAt.minus(Duration.ofDays(2))),
+            room,
+        )
+        return startsAt
+    }
 
     private fun setSubmittedAt(
         interviewerReservation: Long,

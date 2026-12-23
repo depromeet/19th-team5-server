@@ -8,6 +8,7 @@ import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.repository.AskedQuestionRepository
 import com.depromeet.core.reservation.repository.EvaluationRepository
+import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.InterviewerLikeRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.service.ParticipationService
@@ -26,6 +27,7 @@ import java.sql.Timestamp
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
@@ -44,6 +46,8 @@ class ResultBoundaryTest {
     @Autowired lateinit var likeRepository: InterviewerLikeRepository
 
     @Autowired lateinit var reservationRepository: ReservationRepository
+
+    @Autowired lateinit var roomRepository: InterviewRoomRepository
 
     @Autowired lateinit var memberService: MemberService
 
@@ -130,6 +134,30 @@ class ResultBoundaryTest {
         assertThatCode { resultAt(MIDNIGHT.plus(Duration.ofDays(30))) }.doesNotThrowAnyException()
     }
 
+    @Test
+    fun `방을 읽은 뒤에 저장된 조기 종료도 결과에 반영한다`() {
+        submit(interviewer1)
+        submit(interviewer2)
+        val finishedAt = START.plus(Duration.ofMinutes(32))
+        // 권한 검사는 방을 읽은 뒤, 평가를 읽기 전에 시각을 확인한다. 그 사이에 종료 통지가 저장되는 상황을 만든다
+        val finishDuringRead =
+            object : Clock() {
+                override fun getZone() = ZoneOffset.UTC
+
+                override fun withZone(zone: ZoneId) = this
+
+                override fun instant(): Instant {
+                    jdbc.update("UPDATE interview_room SET finished_at = ? WHERE id = ?", Timestamp.from(finishedAt), room)
+                    return ENDS
+                }
+            }
+
+        val result = serviceAt(ENDS, AuthorizationService(finishDuringRead)).result(intervieweeId, MEMBER, reservation)
+
+        assertThat(result.endedAt).isEqualTo(finishedAt)
+        assertThat(result.durationMinutes).isEqualTo(12)
+    }
+
     private fun submit(interviewer: Long) {
         jdbc.update(
             "INSERT INTO evaluation (interviewer_reservation_id, interviewee_reservation_id, created_at) VALUES (?, ?, now())",
@@ -140,16 +168,20 @@ class ResultBoundaryTest {
 
     private fun resultAt(now: Instant) = serviceAt(now).result(intervieweeId, MEMBER, reservation)
 
-    private fun serviceAt(now: Instant): ResultService {
+    private fun serviceAt(
+        now: Instant,
+        authorizationService: AuthorizationService = AuthorizationService(Clock.fixed(now, ZoneOffset.UTC)),
+    ): ResultService {
         val clock = Clock.fixed(now, ZoneOffset.UTC)
         return ResultService(
             reservationRepository,
+            roomRepository,
             evaluationRepository,
             askedQuestionRepository,
             likeRepository,
             memberService,
             ParticipationService(reservationRepository, clock),
-            AuthorizationService(clock),
+            authorizationService,
             clock,
             transactionManager,
         )
