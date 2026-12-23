@@ -146,6 +146,8 @@ class RoutePermissionTest {
                 "DELETE /api/v1/reservations/{reservationId}/likes/{interviewerId}" to "like:give",
                 "GET /api/v1/admin/room-requests" to "room-request:list",
                 "PATCH /api/v1/admin/room-requests/{requestId}" to "room-request:review",
+                "GET /api/v1/notifications" to "notification:read",
+                "PUT /api/v1/notifications/{notificationId}/read" to "notification:update",
                 "GET /api/v1/lobby/chat-messages" to "lobby-chat:read",
                 "GET /api/v1/notices/banner" to PUBLIC,
                 "GET /api/v1/notices" to "notice:list",

@@ -6,6 +6,7 @@ import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.domain.MemberStatus
 import com.depromeet.core.member.repository.MemberRepository
+import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.domain.EvaluationKeyword
 import com.depromeet.core.reservation.domain.EvaluationKeywordGroup
 import com.depromeet.core.reservation.domain.ReservationRole
@@ -49,6 +50,8 @@ class InterviewLifecycleServiceTest {
     @Autowired lateinit var roomRepository: InterviewRoomRepository
 
     @Autowired lateinit var reservationRepository: ReservationRepository
+
+    @Autowired lateinit var notificationService: NotificationService
 
     @Autowired lateinit var transactionManager: PlatformTransactionManager
 
@@ -167,6 +170,7 @@ class InterviewLifecycleServiceTest {
                 roomRepository,
                 reservationRepository,
                 memberRepository,
+                notificationService,
                 Clock.systemUTC(),
                 transactionManager,
             ) {

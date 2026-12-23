@@ -3,6 +3,8 @@ package com.depromeet.core.reservation.service
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.notification.domain.RoomCancelReason
+import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.InterviewRoomPolicy
 import com.depromeet.core.reservation.domain.ReservationRole
@@ -54,6 +56,7 @@ class InterviewRoomService(
     private val roomRequestRepository: RoomRequestRepository,
     private val reservationRepository: ReservationRepository,
     private val memberService: MemberService,
+    private val notificationService: NotificationService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -119,6 +122,7 @@ class InterviewRoomService(
             if (now >= room.startsAt) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
             room.cancel(now)
             reservationRepository.cancelAllOfRoom(roomId, now)
+            notificationService.notifyRoomCanceled(roomId, RoomCancelReason.OPERATOR, now)
         }
     }
 

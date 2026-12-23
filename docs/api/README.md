@@ -21,6 +21,7 @@
 | [feedback.md](feedback.md) | 평가표, 결과, 면접관 좋아요 |
 | [lobby.md](lobby.md) | 3D 로비 월드 채팅 최근 이력 조회 |
 | [notice.md](notice.md) | 로비 공지 배너, 공지 목록 |
+| [notification.md](notification.md) | 내 알림 목록, 읽음 처리 |
 | [admin.md](admin.md) | 운영자 API (면접방 등록·취소, 개설 요청 검토, 공지 관리) |
 
 ---
@@ -207,5 +208,7 @@ Authorization: Bearer eyJhbGciOi...
 | `MemberStatus` | `ACTIVE`, `RESTRICTED`, `WITHDRAWN` |
 | `EvaluationKeyword` | 좋았던 점(`GOOD`): `SPECIFIC_EXAMPLE` 구체적인 사례, `LOGICAL_ANSWER` 논리적인 답변, `CLEAR_DELIVERY` 명확한 전달, `CONFIDENT_ATTITUDE` 자신감 있는 태도, `JOB_UNDERSTANDING` 직무 이해도<br>아쉬운 점(`IMPROVEMENT`): `TOO_LONG` 답변이 길어요, `LACKS_EVIDENCE` 근거가 부족해요, `TOO_FAST` 말이 빨라요, `LATE_CONCLUSION` 결론이 늦어요, `NONE` 없어요 |
 | `EmailVerificationPurpose` | `SIGNUP`, `PASSWORD_RESET` |
+| `NotificationType` | `ROOM_CANCELED`(방 취소), `RESERVATION_LOCKED`(예약 잠금), `WAITING_ROOM_SOON`(대기실 안내), `DOCUMENTS_ARRIVED`(서류 도착), `RESULT_ARRIVED`(결과 도착). 지금은 `ROOM_CANCELED`만 생긴다 |
+| `RoomCancelReason` | `OPERATOR`(운영자 취소), `UNDERSTAFFED`(인원 미달) |
 
 > 키워드 코드 이름은 개발에서 붙인 값(개발 임시값)입니다. 화면 문구는 `label`이 아니라 코드 기준으로 매핑해 두는 것을 권장합니다.

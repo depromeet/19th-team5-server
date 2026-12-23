@@ -1,5 +1,7 @@
 package com.depromeet.core.reservation.service
 
+import com.depromeet.core.notification.domain.RoomCancelReason
+import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.RoomCapacityPolicy
 import com.depromeet.core.reservation.domain.RoomStatus
@@ -38,6 +40,7 @@ enum class CapacityCheckResult {
 class RoomCapacityService(
     private val roomRepository: InterviewRoomRepository,
     private val reservationRepository: ReservationRepository,
+    private val notificationService: NotificationService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -85,6 +88,7 @@ class RoomCapacityService(
                 } else {
                     room.cancel(now)
                     reservationRepository.cancelAllOfRoom(roomId, now)
+                    notificationService.notifyRoomCanceled(roomId, RoomCancelReason.UNDERSTAFFED, now)
                     CapacityCheckResult.CANCELED
                 }
             },
