@@ -50,7 +50,7 @@ flowchart LR
 | 서비스 | 이미지·빌드 | 역할 | 준비 확인 |
 | --- | --- | --- | --- |
 | `postgres` | `postgres:17-alpine` | `core` 데이터베이스 (`postgres-data` 볼륨 유지) | `pg_isready -U core -d core` |
-| `seaweedfs` | `chrislusf/seaweedfs:4.57` | 포트폴리오 PDF를 두는 로컬 S3. 서명 검증이 켜져 있다 (`seaweedfs-data` 볼륨 유지, [ADR-0045](../adr/0045-infra-use-seaweedfs-for-local-s3.md)) | `GET http://localhost:9333/cluster/status` (컨테이너 안) |
+| `seaweedfs` | `chrislusf/seaweedfs:4.57` | 포트폴리오 PDF를 두는 로컬 S3. 서명 검증이 켜져 있다 (`seaweedfs-data` 볼륨 유지, [ADR-0045](../adr/0045-infra-use-seaweedfs-for-local-s3.md)) | `GET http://127.0.0.1:9333/cluster/status` (컨테이너 안) |
 | `core` | `services/core/Dockerfile` (`eclipse-temurin:21-jdk` → `21-jre-alpine`, 비루트 `app`) | 핵심 REST API, JWKS, gRPC 서버(`:9090`, `GetInterview`). Docker 빌드 컨텍스트는 저장소 루트다(`proto/`를 읽는다) | `GET http://localhost:8080/actuator/health` |
 | `realtime` | `services/realtime/Dockerfile` (`golang:1.27` → `gcr.io/distroless/static-debian12:nonroot`) | 면접방 WebSocket, 공간·진행, Pion WebRTC SFU | `core` healthy 후 기동, 외부에서는 `GET /ws`의 HTTP `401` 응답으로 준비 확인 |
 | `admin` | `services/admin/Dockerfile` (`golang:1.27` → `gcr.io/distroless/static-debian12:nonroot`) | 관리자 페이지 | `core` healthy 후 기동, `GET /login`의 `200` 응답으로 확인 |

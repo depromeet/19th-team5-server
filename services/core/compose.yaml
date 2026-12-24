@@ -22,7 +22,7 @@ services:
       # presigned URL의 주소가 브라우저와 서버에서 같아야 하므로 호스트 포트를 고정한다. 루트 compose.yaml과 함께 띄우면 충돌한다
       - "127.0.0.1:8333:8333"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:9333/cluster/status"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9333/cluster/status"]
       interval: 5s
       timeout: 3s
       retries: 20
