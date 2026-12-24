@@ -31,13 +31,20 @@ class EmailCodeMailDispatcher(
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun send(event: EmailCodeIssued) {
         runCatching { mailer.send(event.email, event.purpose, event.code) }
-            .onFailure { log.error("인증 메일 발송에 실패했다: purpose={}, 원인={}", event.purpose, reasonOf(it)) }
+            .onFailure { log.error("인증 메일 발송에 실패했다: purpose={}, 원인={}", event.purpose, reasonOf(it, event.email)) }
     }
 
-    /** SMTP 서버의 응답에는 받는 주소가 들어 있을 수 있어, 주소를 가린 뒤 로그에 남긴다 */
-    private fun reasonOf(failure: Throwable): String =
+    /**
+     * SMTP 서버의 응답에는 받는 주소가 들어 있을 수 있어, 주소를 가린 뒤 로그에 남긴다.
+     * 주소에는 따옴표 같은 문자도 올 수 있어 정규식보다 먼저 받는 주소를 그대로 찾아 지운다.
+     */
+    private fun reasonOf(
+        failure: Throwable,
+        recipient: String,
+    ): String =
         generateSequence(failure) { it.cause }
             .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message}" }
+            .replace(recipient, "<이메일>", ignoreCase = true)
             .replace(EMAIL_ADDRESS, "<이메일>")
 
     private companion object {

@@ -73,4 +73,21 @@ class EmailDeliveryFailureApiTest {
         assertThat(statuses).containsOnly(204)
         assertThat(output.all).contains("인증 메일 발송에 실패했다").doesNotContain("@naver.com")
     }
+
+    @Test
+    fun `따옴표나 작은따옴표가 든 주소도 로그에 남기지 않는다`(output: CapturedOutput) {
+        config.release.countDown()
+        listOf("o'brien@naver.com", "\\\"quoted\\\"@naver.com").forEach { email ->
+            mockMvc
+                .post("/api/v1/auth/email-verifications") {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"email":"$email","purpose":"SIGNUP"}"""
+                }.andExpect { status { isNoContent() } }
+        }
+        Thread.sleep(1_000)
+
+        val failures = output.all.lines().filter { "인증 메일 발송에 실패했다" in it }
+        assertThat(failures).hasSizeGreaterThanOrEqualTo(2)
+        assertThat(failures.joinToString("\n")).doesNotContain("o'").doesNotContain("quoted")
+    }
 }
