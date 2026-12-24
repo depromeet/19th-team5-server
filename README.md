@@ -6,9 +6,10 @@
 
 ```
 .
-├── compose.yaml        # 로컬 통합 백엔드 스택 (postgres + core + realtime)
+├── compose.yaml        # 로컬 통합 백엔드 스택 (postgres + core + realtime + admin)
 ├── proto/              # 서비스 간 공용 gRPC 계약
 └── services/
+    ├── admin/          # 관리자 페이지 서버
     ├── core/           # 핵심 API 서버
     └── realtime/       # 실시간 서버
 ```
@@ -18,10 +19,11 @@
 - 클라이언트 → `core`: 핵심 API
 - 클라이언트 → `realtime`: 실시간 통신
 - `realtime` → `core`: gRPC (계약은 `proto/`에서 관리)
+- 운영자 브라우저 → `admin` → `core`: 관리자 페이지(HTML)와 관리자 REST API
 
 ## 로컬 통합 실행 (Docker Compose)
 
-JDK나 Go를 설치하지 않고 `postgres`, `core`, `realtime` 전체 백엔드 스택을 한 번에 띄울 수 있습니다.
+JDK나 Go를 설치하지 않고 `postgres`, `core`, `realtime`, `admin` 전체 백엔드 스택을 한 번에 띄울 수 있습니다.
 
 ```bash
 docker compose up -d --build --wait
@@ -30,6 +32,7 @@ docker compose up -d --build --wait
 기본 바인딩 주소(`127.0.0.1`):
 - `core`: `http://localhost:8080` (`GET /actuator/health`)
 - `realtime`: `ws://localhost:8081/ws`, WebRTC `50000/udp`, `50000/tcp`
+- `admin`: `http://localhost:8082` (로컬 접속 전용)
 - `postgres`: `127.0.0.1:5432` (로컬 접속 전용)
 
 ### 백엔드 전체 스택 E2E 테스트

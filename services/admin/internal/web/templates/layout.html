@@ -1,0 +1,55 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>{{.Title}} - MOING 관리자</title>
+<link rel="stylesheet" href="/static/admin.css">
+<script src="/static/admin.js" defer></script>
+</head>
+<body>
+{{if .Operator}}<div class="app">
+<aside class="side">
+  <div class="brand">MOING 관리자</div>
+  <nav>
+    {{template "menu" (menu .Menu "/rooms" "면접방 관리")}}
+    {{template "menu" (menu .Menu "/members" "회원 관리")}}
+    {{template "menu" (menu .Menu "/notices" "공지사항 관리")}}
+    {{template "menu" (menu .Menu "/chat" "월드 채팅 관리")}}
+    {{template "menu" (menu .Menu "/audit-logs" "감사 로그")}}
+  </nav>
+  <form class="who" method="post" action="/logout"><b>{{.Operator}}</b> <button class="link">로그아웃</button></form>
+</aside>
+<main class="main">
+{{with .Flash}}<div class="alert ok" role="status">{{.}}</div>{{end}}
+{{with .Alert}}<div class="alert err" role="alert">{{.}}</div>{{end}}
+{{template "content" .}}
+</main>
+</div>{{else}}{{template "content" .}}{{end}}
+</body>
+</html>
+{{end}}
+
+{{define "menu"}}<a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+
+{{define "status"}}<span class="st c-{{color .}}"><span>{{label .}}</span></span>{{end}}
+
+{{define "name"}}{{or .Nickname "온보딩 전"}}{{end}}
+
+{{define "member"}}{{if withdrawn .}}<span class="mut">{{.Nickname}}</span>{{else}}<a href="/members/{{.MemberID}}">{{template "name" .}}</a>{{end}} <span class="mut num">#{{.MemberID}}</span>{{end}}
+
+{{define "listError"}}<div class="empty" role="alert"><b>{{.}}</b></div>{{end}}
+
+{{define "pager"}}{{if or .First .Next}}<div class="pager">
+{{with .First}}<a class="btn sm" href="{{.}}">처음</a>{{end}}
+{{with .Next}}<a class="btn sm" href="{{.}}">다음</a>{{end}}
+</div>{{end}}{{end}}
+
+{{define "dialogError"}}{{if .Error}}<div class="alert err" role="alert">{{.Error}}</div>{{end}}{{end}}
+
+{{define "reason"}}<div class="fld">
+<label class="lab" for="{{.ID}}-reason">작업 사유 <span>필수 · <span class="num" data-count="{{.ID}}-reason"></span></span></label>
+<textarea id="{{.ID}}-reason" name="reason" rows="3" required data-max="200">{{.Reason}}</textarea>
+<span>회원에게 공개되지 않고 감사 로그에 남습니다. 이름이나 연락처는 적지 마세요.</span>
+</div>{{end}}
+
+{{define "close"}}<button type="button" class="btn" command="request-close" commandfor="{{.ID}}">닫기</button>{{end}}

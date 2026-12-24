@@ -14,11 +14,11 @@
 | --- | --- | --- |
 | TCP | 22 | SSH. 가능하면 접속할 IP만 허용 |
 | TCP | 80 | HTTPS 리다이렉트, Let's Encrypt HTTP-01 인증 |
-| TCP | 443 | REST(`/api`), WebSocket(`/ws`) |
+| TCP | 443 | REST(`/api`), WebSocket(`/ws`), 관리자 페이지(`admin.<도메인>`) |
 | UDP | 50000 | WebRTC 음성 |
 | TCP | 50000 | WebRTC 음성(UDP가 막힌 네트워크의 ICE-TCP) |
 
-8080, 8081, 5432, 9090은 열지 않는다.
+8080, 8081, 8082, 5432, 9090은 열지 않는다.
 
 ## 2. SSH 접속
 
@@ -215,7 +215,7 @@ core를 다시 만들면 `dev` 프로필의 서명 키가 새로 만들어져 �
 
 ```bash
 docker compose up -d --build --wait
-docker compose ps   # 세 서비스가 Up, core·postgres는 healthy
+docker compose ps   # 네 서비스가 Up, core·postgres는 healthy
 ```
 
 ## 6. Caddy
@@ -231,7 +231,13 @@ docker compose ps   # 세 서비스가 Up, core·postgres는 healthy
 		reverse_proxy 127.0.0.1:8080
 	}
 }
+
+admin.<도메인> {
+	reverse_proxy 127.0.0.1:8082
+}
 ```
+
+`nip.io`는 앞에 이름을 붙인 `admin.<서버IP>.nip.io`도 같은 IP로 알려 주므로 DNS에 따로 더할 것이 없다. 인증서는 Caddy가 이 호스트로 따로 받는다.
 
 ```bash
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -251,7 +257,10 @@ Caddy가 설정을 다시 읽으면 열린 WebSocket이 모두 끊긴다. 시연
 curl -s https://<도메인>/actuator/health                        # {"status":"UP",...}
 curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/ws     # 401 (티켓 없음)
 curl -s -o /dev/null -w '%{http_code}\n' https://<도메인>/swagger-ui/index.html   # 200 (API 문서, dev 프로필)
+curl -s -o /dev/null -w '%{http_code}\n' https://admin.<도메인>/login   # 200 (관리자 페이지)
 ```
+
+관리자 페이지는 브라우저로 `https://admin.<도메인>`을 열어 운영자 시험 계정(`admin1@moing.test`)으로 로그인되는지도 본다.
 
 전체 스택 E2E(인증, 시연방 면접, 음성)를 서버에 대고 돌린다. 음성이 붙은 경로(`udp <서버IP>:50000` 등)가 로그에 남는다.
 
@@ -346,7 +355,7 @@ scripts/deploy-dev.sh
 1. **최신 코드 받기**: 서버가 `develop`이고 작업 트리가 깨끗하면 `git pull --ff-only`로 받은 뒤, 받은 새 스크립트로 처음부터 다시 실행한다. 실행 중인 스크립트가 `git pull`로 바뀌는 것을 피하려는 것이다.
 2. **점검**: 브랜치가 `develop`인지, 작업 트리가 깨끗한지, 여유 메모리 1500MiB·디스크 5GiB 이상인지 본다. 하나라도 어긋나면 배포하지 않는다.
 3. **배포**: `docker compose up -d --build --wait`. 마지막으로 배포·검증에 성공한 커밋(`refs/deployed/dev`)과 같으면 건너뛴다. 받고 나서 배포를 취소했거나 실패했다면 다음 실행이 다시 배포한다. 기록이 없는 서버의 첫 실행은 어느 커밋이 떠 있는지 알 수 없으므로 새 커밋이 없어도 배포한다. `--force`는 이미지가 같아도 컨테이너를 다시 만든다(`--force-recreate`).
-4. **검증**: `/actuator/health`, Swagger, `/v3/api-docs` 200, `/ws` 401, 활성 프로필(`.env`의 `SPRING_PROFILES_ACTIVE`와 같은지), core·postgres healthy, realtime 실행 중, core 기동 로그, 최근 15분 DB 인증 실패 없음을 PASS/FAIL로 보여 준다. 모두 통과해야 현재 커밋을 배포된 것으로 기록한다.
+4. **검증**: `/actuator/health`, Swagger, `/v3/api-docs` 200, `/ws` 401, 관리자 서버 `/login` 200, 활성 프로필(`.env`의 `SPRING_PROFILES_ACTIVE`와 같은지), core·postgres healthy, realtime 실행 중, core 기동 로그, 최근 15분 DB 인증 실패 없음을 PASS/FAIL로 보여 준다. 모두 통과해야 현재 커밋을 배포된 것으로 기록한다.
 
 하지 않는 것: `.env` 수정, DB 비밀번호 변경, 자동 롤백, 로그인 E2E(시험 계정 비밀번호가 필요하다. 개발 컴퓨터에서 위 "7. 확인"으로 실행한다). 실패하면 이전 커밋을 알려 줄 뿐 되돌리지 않는다. `.env`나 DB 비밀번호가 걸린 변경은 코드만 되돌리면 안 되기 때문이다.
 
@@ -361,6 +370,7 @@ docker compose up -d --build --wait
 ```
 
 - core가 다시 뜨면 서명 키가 새로 생겨 로그인이 모두 풀리고, realtime도 함께 재시작해 진행 중인 방과 음성이 끊긴다. 시연이나 면접 중에는 배포하지 않는다.
+- 관리자 서버 컨테이너가 새로 만들어지면(이미지가 바뀌었거나 `--force`일 때) 운영자가 모두 로그아웃된다. 관리자 서버가 없던 서버에 처음 배포할 때는 배포한 뒤 위 "6. Caddy"의 `admin.<도메인>` 블록을 더하고 `reload`한다.
 - core가 다시 뜰 때 시험 계정의 예약이 지워진다([시험 데이터](docs/design/dev-seed.md)). 시험 계정으로 시연한다면 시연방을 다시 예약한다.
 - 알림 테이블(`V24`)이 생긴 DB에서 알림을 지우지 못하는 버전의 `DevSeedRunner`로 되돌리면, 시험 예약에 알림이 남아 있을 때 외래 키 위반으로 core가 뜨지 않는다. 되돌린 버전의 core를 올리기 전에 DB에서 `DELETE FROM notification;`을 실행한다.
 - 면접권 내역(`V25`)이 생긴 DB에서 그 전 버전으로 되돌리면 시험 예약에 내역이 남아 있어 외래 키 위반으로 core가 뜨지 않는다. 이전 커밋을 올리기 전에 core를 멈추고 테이블과 적용 기록을 함께 지운다. 다시 올리면 `V25`가 그때의 예약으로 잔액을 새로 만든다. `V26` 이상이 적용된 DB에서는 쓰지 않는다. 다시 올릴 때 Flyway 검증이 실패한다.

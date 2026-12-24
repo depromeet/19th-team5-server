@@ -1,0 +1,24 @@
+{{define "content"}}{{with .Data}}
+<div class="head"><h1>감사 로그</h1></div>
+<form class="filters">
+<div class="fld"><span>기간</span><div class="pair"><input type="date" name="from" aria-label="시작일" value="{{.From}}">~<input type="date" name="to" aria-label="종료일" value="{{.To}}"></div></div>
+<label class="fld">운영자 회원 ID<input name="admin" class="w-s" inputmode="numeric" pattern="[0-9]*" title="숫자만 입력하세요" value="{{.AdminID}}"></label>
+<label class="fld">대상 회원 ID<input name="target" class="w-s" inputmode="numeric" pattern="[0-9]*" title="숫자만 입력하세요" value="{{.MemberID}}"></label>
+<label class="fld">작업 종류<select name="type"><option value="">전체</option>
+{{range .Actions}}<option value="{{.}}"{{if eq . $.Data.Action}} selected{{end}}>{{label .}}</option>{{end}}</select></label>
+<button class="btn">검색</button>
+</form>
+{{if .Error}}{{template "listError" .Error}}
+{{else if .Logs}}<table>
+<thead><tr><th>시각</th><th>운영자</th><th>작업</th><th>대상</th><th>작업 사유</th><th>변경 내용</th></tr></thead>
+<tbody>{{range .Logs}}<tr>
+<td class="num">{{minute .CreatedAt}}</td><td class="nw">{{template "member" .Admin}}</td><td class="nw">{{label .Action}}</td>
+<td>{{with .ChatMessage}}<div><span class="num">{{second .SentAt}}</span> 메시지</div>{{end}}{{with .Notice}}<div>{{.Title}}</div>{{end}}{{with .Member}}<div>{{template "member" .}}</div>{{end}}{{with .Room}}<div><a href="/rooms/{{.ID}}">{{minute .StartsAt}} {{.Title}}</a></div>{{end}}</td>
+<td class="pre">{{if .Reason}}{{.Reason}}{{else if and .Member (withdrawn .Member)}}<span class="mut">없음 (탈퇴한 회원)</span>{{else}}-{{end}}</td>
+<td class="diff">{{if .HasLongChange}}<details><summary>변경 내용 보기</summary>{{template "changes" .Changes}}</details>{{else}}{{template "changes" .Changes}}{{end}}</td>
+</tr>{{end}}</tbody></table>
+{{template "pager" .Pager}}
+{{else}}<div class="empty"><b>조건에 맞는 기록이 없습니다</b>기간을 넓히거나 회원 ID를 확인하세요.<br><a class="btn" href="/audit-logs">검색 조건 지우기</a></div>{{end}}
+{{end}}{{end}}
+
+{{define "changes"}}{{range .}}<div class="pre"><span class="mut">{{label .Field}}</span> {{change .Field .Before}} → {{change .Field .After}}</div>{{end}}{{end}}
