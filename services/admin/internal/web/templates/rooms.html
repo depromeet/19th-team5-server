@@ -1,0 +1,27 @@
+{{define "content"}}{{with .Data}}
+<div class="head"><h1>면접방 관리</h1><div class="right"><span class="meta num">{{clock .Now}} 조회</span><a class="btn" href="/rooms?date={{.Date}}&amp;status={{.Status}}">새로고침</a></div></div>
+<form class="filters" data-autosubmit>
+<div class="fld"><label for="date">날짜</label><div class="pair">
+<a class="btn" href="/rooms?date={{.Prev}}&amp;status={{.Status}}" aria-label="하루 전">‹</a>
+<input type="date" id="date" name="date" value="{{.Date}}" required>
+<a class="btn" href="/rooms?date={{.Next}}&amp;status={{.Status}}" aria-label="하루 뒤">›</a>
+<a class="btn" href="/rooms?date={{.Today}}&amp;status={{.Status}}">오늘</a>
+</div></div>
+<label class="fld">상태<select name="status"><option value="">전체</option>
+{{range $s := statuses}}<option value="{{$s}}"{{if eq $s $.Data.Status}} selected{{end}}>{{label $s}}</option>{{end}}</select></label>
+</form>
+{{if .Error}}{{template "listError" .Error}}
+{{else if .Rooms}}<table>
+<thead><tr><th>시각</th><th>제목</th><th>상태</th><th>면접자</th><th>면접관</th><th>노쇼</th></tr></thead>
+<tbody>{{range .Rooms}}<tr>
+<td class="num">{{clock .StartsAt}}</td>
+<td><a href="/rooms/{{.ID}}">{{.Title}}</a></td>
+<td>{{template "status" .Status}}{{with .CancelReason}} ({{label .}}){{end}}{{if .OpensAt.After $.Data.Now}} <span class="tag">공개 전</span>{{end}}</td>
+{{with index .Seats "INTERVIEWEE"}}<td class="num">{{.Reserved}}/{{.Total}}</td>{{end}}
+{{with index .Seats "INTERVIEWER"}}<td class="num">{{.Reserved}}/{{.Total}}</td>{{end}}
+<td class="nw">{{or .NoShowCount "-"}}{{if eq .CompensationStatus "AVAILABLE"}} <span class="tag">전원 노쇼</span>{{else if eq .CompensationStatus "COMPENSATED"}} <span class="tag">전원 노쇼 · 보상함</span>{{end}}</td>
+</tr>{{end}}</tbody></table>
+{{else}}<div class="empty">{{if .Status}}<b>조건에 맞는 면접방이 없습니다</b>상태 조건을 지우면 이 날짜의 모든 방이 나옵니다.<br><a class="btn" href="/rooms?date={{.Date}}">검색 조건 지우기</a>
+{{else if .NotCreated}}<b>아직 만들어지지 않은 날짜입니다</b>면접방은 내일 것까지만 미리 만들어집니다.
+{{else}}<b>이 날짜에는 면접방이 없습니다</b>다른 날짜를 고르세요.{{end}}</div>{{end}}
+{{end}}{{end}}
