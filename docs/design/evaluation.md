@@ -137,7 +137,7 @@ CREATE TABLE evaluation_keyword (
 - **면접관별 평가(`interviewers`)**: 평가표를 낸 면접관만 `interviewerId`(면접관 예약 ID, 좋아요를 보낼 때 가리킨다), `liked`(내가 좋아요를 보냈는가, [좋아요 설계](like.md)), `nickname`, `avatarId`, `keywords`, `comment`로 준다. 키워드는 합산하지 않고 그 면접관이 고른 것만 좋았던 점 먼저, 같은 그룹은 목록 순서로 담는다. 횟수(`count`)는 없다. 한 줄 평이 없으면 `comment`는 null이다
 - **면접관 번호**: 그 방의 면접관 예약을 예약 ID 순으로 센 번호다(취소된 예약은 평가표가 없으면 세지 않는다). 제출 순서와 상관없이 고정이라 먼저 본 번호가 바뀌지 않는다. 탈퇴한 면접관은 `nickname`·`avatarId`가 null이고 평가는 남는다(ACC-13)
 - 평가표를 낸 면접관이 한 명도 없는데 공개 시각이 지났으면 200에 빈 `interviewers`다. 평가가 없었다는 것도 면접자가 알아야 하는 정보다
-- `ticketBalance`는 조회 시점 잔액([ADR-0037](../adr/0037-reservation-derive-ticket-balance-from-reservations.md))이다
+- `ticketBalance`는 조회 시점 잔액([ADR-0063](../adr/0063-reservation-record-ticket-transactions.md))이다
 - `questions`는 면접 중 realtime `CreateInterviewQuestion`으로 `asked_question`(V20)에 저장된 실시간 질문 목록이다(`EVL-03`, `INT-14`). `{ questionId, text, askedAt }` 모양으로 출제 시각(`asked_at`, `id`) 순으로 담는다. `questionId`는 WebSocket `interview.state.currentQuestion.questionId`와 같은 문자열이라 면접자 클라이언트가 로컬 답변 녹음을 매칭하는 데 쓴다. 탈퇴한 면접관이 출제한 질문도 유지한다(`ACC-13`). 출제된 질문이 없으면 빈 배열이다
 - `intervieweeCount`·`interviewerCount`는 내가 면접자·면접관으로 참여한 횟수다([참여 횟수](participation-count.md)). 활동 레벨은 폐지했다(`MEM-08`)
 
@@ -177,4 +177,4 @@ CREATE TABLE evaluation_keyword (
 ## 관련 결정
 
 - [평가 제출은 내 면접관 예약 행을 잠그고 확인한다](../adr/0040-evaluation-lock-interviewer-reservation.md)
-- [면접권 잔액은 예약 행에서 계산한다](../adr/0037-reservation-derive-ticket-balance-from-reservations.md)
+- [면접권 증감을 내역으로 저장하고 잔액은 합으로 계산한다](../adr/0063-reservation-record-ticket-transactions.md)
