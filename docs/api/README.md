@@ -21,7 +21,7 @@
 | [feedback.md](feedback.md) | 평가표, 결과, 면접관 좋아요 |
 | [lobby.md](lobby.md) | 3D 로비 월드 채팅 최근 이력 조회 |
 | [notice.md](notice.md) | 로비 공지 배너, 공지 목록 |
-| [notification.md](notification.md) | 내 알림 목록, 읽음 처리 |
+| [notification.md](notification.md) | 내 알림 목록, 읽음 처리, 새 알림 신호(SSE) |
 | [admin.md](admin.md) | 운영자 API (면접방 등록·취소, 개설 요청 검토, 공지 관리) |
 
 ---

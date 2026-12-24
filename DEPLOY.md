@@ -291,6 +291,14 @@ delete from member where email like 'e2e-%@example.com';
 commit;"
 ```
 
+**알림 스트림(SSE)**은 Vercel을 거쳐도 끊기지 않는지 확인한다. FE 도메인으로 로그인해 받은 액세스 토큰을 `TOKEN`에 두고 2분 이상 지켜본다. 토큰은 기록에 남기지 않는다.
+
+```bash
+curl -N -H "Authorization: Bearer $TOKEN" https://<FE 도메인>/api/v1/notifications/stream
+```
+
+브라우저는 압축을 요청하므로 `--compressed`를 붙여서도 한 번 확인한다. `:connected`가 바로 보이고 `:heartbeat`가 30초마다 오면 정상이다. 지켜보는 동안 그 계정이 예약한 방을 운영자가 취소해 `event:notification`이 오는지도 본다. 한꺼번에 몰려 오거나 중간에 끊기면 `https://<도메인>/api/v1/notifications/stream`으로 직접 확인해, 직접 연결이 정상이면 FE가 스트림만 Caddy 주소로 붙는 경로를 연다(CORS 설정이 필요하다).
+
 ## 8. FE 연동
 
 FE는 REST를 같은 출처 `/api`로 부르고 Vercel이 서버로 넘긴다. WebSocket은 서버에 직접 붙는다. 이유는 [인프라 설계](docs/design/infra.md) "공용 개발 서버".
