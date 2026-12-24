@@ -3,6 +3,8 @@ package com.depromeet.core.reservation.service
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.insertReserveTicket
+import com.depromeet.core.insertSignupTickets
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.domain.MemberStatus
 import com.depromeet.core.member.repository.MemberRepository
@@ -260,6 +262,8 @@ class InterviewLifecycleServiceTest {
         assertThat(service.reportDropout(room, member, now())).isEqualTo(LifecycleResult.OK)
 
         assertThat(statusOf(room, member)).isEqualTo("NO_SHOW")
+        assertThat(jdbc.queryForList("SELECT type FROM ticket_transaction WHERE member_id = ? ORDER BY id", String::class.java, member))
+            .containsExactly("SIGNUP", "RESERVE", "REFUND", "REFUND_REVERSAL")
         assertThat(reservationService.ticketBalance(member)).isEqualTo(1)
     }
 
@@ -359,12 +363,14 @@ class InterviewLifecycleServiceTest {
     }
 
     private fun member(): Long =
-        jdbc.queryForObject(
-            "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, created_at, updated_at) " +
-                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', '회원', 1, now(), now()) RETURNING id",
-            Long::class.java,
-            "m${++sequence}@example.com",
-        )!!
+        jdbc
+            .queryForObject(
+                "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, created_at, updated_at) " +
+                    "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', '회원', 1, now(), now()) RETURNING id",
+                Long::class.java,
+                "m${++sequence}@example.com",
+            )!!
+            .also(jdbc::insertSignupTickets)
 
     private fun reserve(
         room: Long,
@@ -372,16 +378,18 @@ class InterviewLifecycleServiceTest {
         role: String,
         status: String = "RESERVED",
     ): Long =
-        jdbc.queryForObject(
-            "INSERT INTO reservation (room_id, member_id, role, status, attended_at, created_at, updated_at) " +
-                "VALUES (?, ?, ?, ?, CASE WHEN ? = 'ATTENDED' THEN now() END, now(), now()) RETURNING id",
-            Long::class.java,
-            room,
-            member,
-            role,
-            status,
-            status,
-        )!!
+        jdbc
+            .queryForObject(
+                "INSERT INTO reservation (room_id, member_id, role, status, attended_at, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, CASE WHEN ? = 'ATTENDED' THEN now() END, now(), now()) RETURNING id",
+                Long::class.java,
+                room,
+                member,
+                role,
+                status,
+                status,
+            )!!
+            .also(jdbc::insertReserveTicket)
 
     private fun statusOf(
         room: Long,

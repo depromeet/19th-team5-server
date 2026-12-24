@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.insertReserveTicket
 import com.depromeet.core.reservation.domain.EvaluationPolicy
 import com.depromeet.core.signupBody
 import com.jayway.jsonpath.JsonPath
@@ -516,16 +517,18 @@ class ResultApiTest {
         role: String,
         status: String = "RESERVED",
     ): Long =
-        jdbc.queryForObject(
-            "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, created_at, updated_at) " +
-                "VALUES (?, ?, ?, ?, ?, now(), now()) RETURNING id",
-            Long::class.java,
-            roomId,
-            memberId,
-            role,
-            status,
-            if (status == "CANCELED") "MEMBER" else null,
-        )!!
+        jdbc
+            .queryForObject(
+                "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, ?, now(), now()) RETURNING id",
+                Long::class.java,
+                roomId,
+                memberId,
+                role,
+                status,
+                if (status == "CANCELED") "MEMBER" else null,
+            )!!
+            .also(jdbc::insertReserveTicket)
 
     private fun minutesAgo(minutes: Long): Instant = Instant.now().minus(Duration.ofMinutes(minutes))
 

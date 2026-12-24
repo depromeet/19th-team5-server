@@ -22,7 +22,7 @@ data class MemberResponse(
     val intervieweeCount: Int,
     /** 면접관으로 참여한 횟수 (MEM-08) */
     val interviewerCount: Int,
-    /** 지금 가진 면접권. 예약 행에서 계산한다 (ADR-0037) */
+    /** 지금 가진 면접권. 증감 내역의 합이다 (ADR-0063) */
     val ticketBalance: Int,
     @field:Schema(description = "면접자로 가장 많이 받은 키워드. 받은 횟수가 많은 순서로 최대 5개, 받은 게 없으면 빈 배열")
     val topKeywords: List<TopKeywordResponse>,

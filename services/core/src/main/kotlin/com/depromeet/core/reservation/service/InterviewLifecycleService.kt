@@ -100,6 +100,9 @@ open class InterviewLifecycleService(
             if (reservation.status != ReservationStatus.NO_SHOW) {
                 val now = clock.instant()
                 reservationRepository.markDroppedOut(checkNotNull(reservation.id), dropoutTime, now)
+                if (reservation.status == ReservationStatus.CANCELED && reservation.role == ReservationRole.INTERVIEWEE) {
+                    reservationRepository.addTicketTransaction(memberId, "REFUND_REVERSAL", -1, checkNotNull(reservation.id), now)
+                }
                 warn(memberId, now)
             }
             LifecycleResult.OK

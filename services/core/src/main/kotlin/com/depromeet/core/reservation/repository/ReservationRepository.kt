@@ -69,22 +69,31 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         memberId: Long,
     ): ReservationWithRoom?
 
-    /**
-     * 면접권 잔액 (ADR-0037). 가입한 모든 회원이 2장에서 시작하고, 취소되지 않은 면접자 예약마다 1장을 쓰고,
-     * 보상 시각이 있는 면접관 예약마다 1장을 받는다. `ATTENDED`·`NO_SHOW`도 쓴 것으로 센다.
-     */
+    /** 면접권 잔액. 내역의 합이다 (ADR-0063) */
     @Query(
         value =
             """
-            SELECT 2
-                 - count(*) FILTER (WHERE role = 'INTERVIEWEE' AND status <> 'CANCELED')
-                 + count(*) FILTER (WHERE rewarded_at IS NOT NULL)
-            FROM reservation
-            WHERE member_id = :memberId
+            SELECT COALESCE(sum(amount), 0) FROM ticket_transaction WHERE member_id = :memberId
             """,
         nativeQuery = true,
     )
     fun ticketBalance(memberId: Long): Long
+
+    /** 면접권 내역 한 줄. 환불과 보상은 예약을 바꾸는 쿼리가 함께 넣으므로 여기로 오지 않는다 */
+    @Modifying
+    @Query(
+        value =
+            "INSERT INTO ticket_transaction (member_id, type, amount, reservation_id, created_at) " +
+                "VALUES (:memberId, :type, :amount, :reservationId, :now)",
+        nativeQuery = true,
+    )
+    fun addTicketTransaction(
+        memberId: Long,
+        type: String,
+        amount: Int,
+        reservationId: Long?,
+        now: Instant,
+    ): Int
 
     /**
      * 시작 시각이 (from, to) 안에 있는 방에 이 회원의 취소되지 않은 예약이 있는지. 방이 쓰는 구간은 모두 50분(대기실 20분 + 면접 30분)이라
@@ -197,10 +206,21 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
 
     /**
      * 면접관 보상 지급. 아직 받지 않은 예약만 바뀐다. 1이면 지금 지급한 것이고 0이면 이미 받았다.
-     * 면접권은 `rewarded_at`이 있는 면접관 예약마다 1장으로 계산한다 (ADR-0037).
+     * 바뀐 예약에만 `REWARD` 내역을 같은 문장으로 넣는다 (ADR-0063).
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update Reservation v set v.rewardedAt = :now, v.updatedAt = :now where v.id = :id and v.rewardedAt is null")
+    @Query(
+        value =
+            """
+            WITH rewarded AS (
+                UPDATE reservation SET rewarded_at = :now, updated_at = :now WHERE id = :id AND rewarded_at IS NULL
+                RETURNING id, member_id
+            )
+            INSERT INTO ticket_transaction (member_id, type, amount, reservation_id, created_at)
+            SELECT member_id, 'REWARD', 1, id, :now FROM rewarded
+            """,
+        nativeQuery = true,
+    )
     fun grantReward(
         id: Long,
         now: Instant,
@@ -221,41 +241,49 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
 
     /**
      * 본인 취소. `RESERVED`인 예약만 바뀐다. 0행이면 그 사이 취소됐다(운영자 방 취소 포함).
-     * 회원 행도 방 행도 잠그지 않는다 (ADR-0036). 취소는 자리와 면접권을 늘리기만 한다.
+     * 바뀐 예약이 면접자면 `REFUND` 내역을 같은 문장으로 넣는다 (ADR-0063).
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(
-        """
-        update Reservation v
-        set v.status = com.depromeet.core.reservation.domain.ReservationStatus.CANCELED,
-            v.cancelReason = com.depromeet.core.reservation.domain.ReservationCancelReason.MEMBER,
-            v.updatedAt = :now
-        where v.id = :id and v.status = com.depromeet.core.reservation.domain.ReservationStatus.RESERVED
-        """,
+        value =
+            """
+            WITH canceled AS (
+                UPDATE reservation SET status = 'CANCELED', cancel_reason = 'MEMBER', updated_at = :now
+                WHERE id = :id AND status = 'RESERVED'
+                RETURNING id, member_id, role
+            )
+            INSERT INTO ticket_transaction (member_id, type, amount, reservation_id, created_at)
+            SELECT member_id, 'REFUND', 1, id, :now FROM canceled WHERE role = 'INTERVIEWEE'
+            """,
+        nativeQuery = true,
     )
     fun cancelByMember(
         id: Long,
         now: Instant,
-    ): Int
+    )
 
     /**
      * 방 취소. 그 방의 `RESERVED` 예약을 모두 취소한다. 면접자·면접관 모두이고 탈퇴한 회원의 예약도 같다.
-     * 운영자 방 취소 트랜잭션이 방 행을 잠근 채 부른다. 회원 행은 건드리지 않는다 (ADR-0037).
+     * 운영자 방 취소 트랜잭션이 방 행을 잠근 채 부른다. 면접자마다 `REFUND` 내역을 같은 문장으로 넣는다 (ADR-0063).
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(
-        """
-        update Reservation v
-        set v.status = com.depromeet.core.reservation.domain.ReservationStatus.CANCELED,
-            v.cancelReason = com.depromeet.core.reservation.domain.ReservationCancelReason.ROOM_CANCELED,
-            v.updatedAt = :now
-        where v.roomId = :roomId and v.status = com.depromeet.core.reservation.domain.ReservationStatus.RESERVED
-        """,
+        value =
+            """
+            WITH canceled AS (
+                UPDATE reservation SET status = 'CANCELED', cancel_reason = 'ROOM_CANCELED', updated_at = :now
+                WHERE room_id = :roomId AND status = 'RESERVED'
+                RETURNING id, member_id, role
+            )
+            INSERT INTO ticket_transaction (member_id, type, amount, reservation_id, created_at)
+            SELECT member_id, 'REFUND', 1, id, :now FROM canceled WHERE role = 'INTERVIEWEE'
+            """,
+        nativeQuery = true,
     )
     fun cancelAllOfRoom(
         roomId: Long,
         now: Instant,
-    ): Int
+    )
 
     /** 그 방의 취소되지 않은 예약자 회원 ID (ID 순). 노쇼 확정이 방 행보다 먼저 이 순서로 회원 행을 잠근다 */
     @Query(
@@ -349,21 +377,25 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         now: Instant,
     ): Int
 
-    /** 면접 중 방 취소. 출석한 예약만 취소한다(환불). 미출석자와 이탈자는 남는다 (TKT-02). 방 행을 잠근 채 부른다 */
+    /** 면접 중 방 취소. 출석한 예약만 취소하고 면접자마다 `REFUND` 내역을 같은 문장으로 넣는다. 미출석자와 이탈자는 남는다 (TKT-02). 방 행을 잠근 채 부른다 */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(
-        """
-        update Reservation v
-        set v.status = com.depromeet.core.reservation.domain.ReservationStatus.CANCELED,
-            v.cancelReason = com.depromeet.core.reservation.domain.ReservationCancelReason.ROOM_CANCELED,
-            v.updatedAt = :now
-        where v.roomId = :roomId and v.status = com.depromeet.core.reservation.domain.ReservationStatus.ATTENDED
-        """,
+        value =
+            """
+            WITH canceled AS (
+                UPDATE reservation SET status = 'CANCELED', cancel_reason = 'ROOM_CANCELED', updated_at = :now
+                WHERE room_id = :roomId AND status = 'ATTENDED'
+                RETURNING id, member_id, role
+            )
+            INSERT INTO ticket_transaction (member_id, type, amount, reservation_id, created_at)
+            SELECT member_id, 'REFUND', 1, id, :now FROM canceled WHERE role = 'INTERVIEWEE'
+            """,
+        nativeQuery = true,
     )
     fun cancelAttendedOfRoom(
         roomId: Long,
         now: Instant,
-    ): Int
+    )
 
     /**
      * 면접자·면접관 참여 횟수 (정책 MEM-08). [statuses] 상태이고 시작 시각이 [startedBefore] 이하인(끝난) 방의 예약을

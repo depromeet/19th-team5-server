@@ -95,6 +95,9 @@ class ReservationService(
                 }
 
                 val reservation = reservationRepository.save(Reservation(roomId, memberId, role, now))
+                if (role == ReservationRole.INTERVIEWEE) {
+                    reservationRepository.addTicketTransaction(memberId, "RESERVE", -1, checkNotNull(reservation.id), now)
+                }
                 detailOf(reservation, room, roomStatus) { reservationRepository.countTaken(roomId, it.name) }
             },
         )
@@ -133,7 +136,7 @@ class ReservationService(
     /**
      * 취소. 이미 취소된 예약은 아무것도 하지 않고 성공한다(운영자가 방을 먼저 취소한 경우 포함).
      * 시작 1시간 전 정각부터와 `RESERVED`가 아닌 예약은 409 `RESERVATION_LOCKED`다.
-     * 면접자 예약이면 `CANCELED`가 되는 것이 곧 면접권 1장의 환불이다. 면접권은 예약 행에서 계산한다 (ADR-0037).
+     * 면접자 예약이면 `CANCELED`가 되는 것과 함께 면접권 1장의 환불 내역이 남는다 (ADR-0063).
      */
     fun cancel(
         memberId: Long,
@@ -153,6 +156,11 @@ class ReservationService(
             // 0행이면 위 확인 뒤에 운영자가 방을 취소한 것이다. 이미 취소된 것이므로 성공이다
             reservationRepository.cancelByMember(checkNotNull(reservation.id), now)
         }
+    }
+
+    /** 가입 면접권 2장 (TKT-01). 회원을 저장한 트랜잭션에서 부른다 */
+    fun grantSignupTickets(memberId: Long) {
+        reservationRepository.addTicketTransaction(memberId, "SIGNUP", 2, null, clock.instant())
     }
 
     /** `GET /members/me`의 `ticketBalance` */

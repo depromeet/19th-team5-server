@@ -152,7 +152,8 @@ class ReservationPerformanceTest
                     if (mode != Mode.FULL_FIRST) checkSeats()
                     if (!(docs ?: hasDocs())) throw BusinessException(ErrorCode.PROFILE_INCOMPLETE)
                     if (!(ticket ?: hasTicket())) throw BusinessException(ErrorCode.NOT_ENOUGH_TICKETS)
-                    reservations.save(Reservation(roomId, memberId, role, now))
+                    val saved = reservations.save(Reservation(roomId, memberId, role, now))
+                    reservations.addTicketTransaction(memberId, "RESERVE", -1, saved.id, now)
                 }
             } catch (e: BusinessException) {
                 s.result = e.errorCode.name
@@ -203,7 +204,16 @@ class ReservationPerformanceTest
             if (c.rooms < n && !c.missing) {
                 jdbc.execute("$insert SELECT i,$n+i,'INTERVIEWEE','RESERVED',now(),now() FROM generate_series(1,${c.rooms}) i")
             }
+            jdbc.execute("INSERT INTO ticket_transaction(member_id,type,amount,created_at) SELECT id,'SIGNUP',2,now() FROM member")
+            reserveTickets()
         }
+
+        /** 아직 내역이 없는 예약에 넣는다. 이 실험의 예약은 모두 면접자다 */
+        private fun reserveTickets() =
+            jdbc.execute(
+                "INSERT INTO ticket_transaction(member_id,type,amount,reservation_id,created_at) " +
+                    "SELECT member_id,'RESERVE',-1,id,now() FROM reservation ON CONFLICT DO NOTHING",
+            )
 
         private fun stored() = jdbc.queryForList("SELECT room_id,member_id,status FROM reservation ORDER BY room_id,member_id")
 
@@ -227,6 +237,7 @@ class ReservationPerformanceTest
                             member,
                         )
                     }
+                    reserveTickets()
                 }
                 setup()
                 val expected =
@@ -256,6 +267,7 @@ class ReservationPerformanceTest
                 jdbc.execute(
                     "INSERT INTO reservation(room_id,member_id,role,status,created_at,updated_at) SELECT i,1,'INTERVIEWEE','RESERVED',now(),now() FROM generate_series(3,4) i",
                 )
+                reserveTickets()
                 val id = jdbc.queryForObject("SELECT id FROM reservation WHERE room_id=3", Long::class.java)!!
                 val s =
                     measure(1, 1, mode) {

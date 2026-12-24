@@ -1,6 +1,6 @@
 # 좋아요 설계
 
-담당: 노을 | 최종 갱신: 2026-12-19
+담당: 노을 | 최종 갱신: 2026-12-24
 
 ## 개요
 
@@ -65,7 +65,7 @@ JOIN member m ON m.id = t.member_id
 WHERE r.member_id = :memberId AND m.status <> 'WITHDRAWN';
 ```
 
-수를 저장하는 컬럼은 두지 않는다. 면접권을 예약 행에서 계산하는 것과 같은 이유다([ADR-0037](../adr/0037-reservation-derive-ticket-balance-from-reservations.md)). 저장하면 보내기·거두기·탈퇴마다 컬럼을 같이 고쳐야 하고 어긋나면 되돌릴 근거가 없다. 행이 많아져 느려지면 그때 캐시를 둔다.
+수를 저장하는 컬럼은 두지 않는다. 저장하면 보내기·거두기·탈퇴마다 컬럼을 같이 고쳐야 하고 어긋나면 되돌릴 근거가 없다. 행이 많아져 느려지면 그때 캐시를 둔다.
 
 ## 흐름
 
@@ -153,5 +153,4 @@ WHERE r.member_id = :memberId AND m.status <> 'WITHDRAWN';
 
 ## 관련 결정
 
-- [면접권 잔액을 예약에서 계산한다](../adr/0037-reservation-derive-ticket-balance-from-reservations.md) — 받은 수를 컬럼에 저장하지 않고 센다
 - [평가 제출은 내 면접관 예약 행을 잠그고 확인한다](../adr/0040-evaluation-lock-interviewer-reservation.md) — 좋아요는 지급이 없어 잠그지 않는다

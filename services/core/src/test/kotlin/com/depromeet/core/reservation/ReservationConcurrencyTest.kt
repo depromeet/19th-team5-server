@@ -4,6 +4,8 @@ import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.AuthService
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.insertReserveTicket
+import com.depromeet.core.insertSignupTickets
 import com.depromeet.core.member.repository.MemberRepository
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.domain.ReservationRole
@@ -39,7 +41,7 @@ import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /**
- * 예약의 잠금 순서(회원 행 → 방 행, ADR-0036)와 면접권 계산(ADR-0037)이 동시 요청에서도 맞는지 실제 DB로 확인한다.
+ * 예약의 잠금 순서(회원 행 → 방 행, ADR-0036)와 면접권 내역(ADR-0063)이 동시 요청에서도 맞는지 실제 DB로 확인한다.
  * 설계: docs/design/reservation.md 「예약과 면접권 · 테스트 · 동시성」. 교착(40P01), 정원 초과, 음수 잔액이 0건이어야 한다.
  * 스레드를 한꺼번에 풀어 요청을 겹친다. 겹침이 얼마나 일어났는지와 무관하게 끝 상태는 같아야 한다.
  */
@@ -270,7 +272,7 @@ class ReservationConcurrencyTest {
     }
 
     @Test
-    fun `취소 요청은 회원 행을 기다리지 않는다`() {
+    fun `취소 요청은 회원 행이 FOR NO KEY UPDATE로 잠겨 있어도 기다리지 않는다`() {
         val member = insertMember()
         val room = insertRoom()
         val id = service.create(member, room, ReservationRole.INTERVIEWEE).reservation.id!!
@@ -488,6 +490,7 @@ class ReservationConcurrencyTest {
                     "VALUES ('m$n@example.com', '{bcrypt}h', '$role', 'ACTIVE', '회원$n', 1, 'UNDER_1Y', now(), now()) RETURNING id",
                 Long::class.java,
             )!!
+        jdbc.insertSignupTickets(id)
         if (withExperience) {
             jdbc.update(
                 "INSERT INTO experience (member_id, title, role, description, start_month, created_at, updated_at) " +
@@ -516,13 +519,16 @@ class ReservationConcurrencyTest {
         memberId: Long,
         role: String,
         status: String = "RESERVED",
-    ) = jdbc.update(
-        "INSERT INTO reservation (room_id, member_id, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, now(), now())",
-        roomId,
-        memberId,
-        role,
-        status,
-    )
+    ) = jdbc
+        .queryForObject(
+            "INSERT INTO reservation (room_id, member_id, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, now(), now()) RETURNING id",
+            Long::class.java,
+            roomId,
+            memberId,
+            role,
+            status,
+        )!!
+        .also(jdbc::insertReserveTicket)
 
     private fun balance(memberId: Long): Int = service.ticketBalance(memberId)
 

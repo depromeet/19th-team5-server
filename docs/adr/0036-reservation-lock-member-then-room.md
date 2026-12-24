@@ -1,6 +1,6 @@
 # 예약은 회원 행과 방 행을 이 순서로 잠그고 확인한다
 
-초안 | 2026-12-01 | 관련 RFC: 없음 | 회원 취소의 잠금은 부분 대체됨 → [ADR-0049](0049-reservation-cancel-understaffed-rooms-with-scheduler.md)
+초안 | 2026-12-01 | 관련 RFC: 없음 | 회원 취소의 잠금은 부분 대체됨 → [ADR-0049](0049-reservation-cancel-understaffed-rooms-with-scheduler.md) | 운영자 방 취소와 교착이 없는 이유는 부분 대체됨 → [ADR-0063](0063-reservation-record-ticket-transactions.md)
 
 <!-- 한 번 쓰면 고치지 않는다. 결정이 바뀌면 새 ADR을 쓰고, 이 문서 상태를 "대체됨 → [새 ADR](...)"로만 바꾼다 -->
 

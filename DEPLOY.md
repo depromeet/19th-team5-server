@@ -284,6 +284,7 @@ E2E_EXPECT_UPLOAD_HOST=<버킷>.s3.<리전>.amazonaws.com E2E_APP_ORIGIN=https:/
 ```bash
 docker compose exec -T postgres psql -U core -d core -c "
 begin;
+delete from ticket_transaction where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from member_term_agreement where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from refresh_token where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from refresh_token_family where member_id in (select id from member where email like 'e2e-%@example.com');
@@ -362,6 +363,17 @@ docker compose up -d --build --wait
 - core가 다시 뜨면 서명 키가 새로 생겨 로그인이 모두 풀리고, realtime도 함께 재시작해 진행 중인 방과 음성이 끊긴다. 시연이나 면접 중에는 배포하지 않는다.
 - core가 다시 뜰 때 시험 계정의 예약이 지워진다([시험 데이터](docs/design/dev-seed.md)). 시험 계정으로 시연한다면 시연방을 다시 예약한다.
 - 알림 테이블(`V24`)이 생긴 DB에서 알림을 지우지 못하는 버전의 `DevSeedRunner`로 되돌리면, 시험 예약에 알림이 남아 있을 때 외래 키 위반으로 core가 뜨지 않는다. 되돌린 버전의 core를 올리기 전에 DB에서 `DELETE FROM notification;`을 실행한다.
+- 면접권 내역(`V25`)이 생긴 DB에서 그 전 버전으로 되돌리면 시험 예약에 내역이 남아 있어 외래 키 위반으로 core가 뜨지 않는다. 이전 커밋을 올리기 전에 core를 멈추고 테이블과 적용 기록을 함께 지운다. 다시 올리면 `V25`가 그때의 예약으로 잔액을 새로 만든다. `V26` 이상이 적용된 DB에서는 쓰지 않는다. 다시 올릴 때 Flyway 검증이 실패한다.
+
+  ```bash
+  docker compose stop core
+  docker compose exec -T postgres psql -U core -d core -v ON_ERROR_STOP=1 -c "
+  begin;
+  drop table ticket_transaction;
+  delete from flyway_schema_history where version = '25';
+  commit;"
+  ```
+
 - `.env`만 바꿨으면 `--build` 없이 `docker compose up -d --wait`로 바뀐 서비스만 다시 만든다.
 
 ## 재부팅한 뒤

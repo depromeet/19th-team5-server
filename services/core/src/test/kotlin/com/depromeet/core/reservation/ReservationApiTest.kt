@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.insertReserveTicket
 import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -417,11 +418,14 @@ class ReservationApiTest {
         // 서류 없음 + 면접권 0장 → PROFILE_INCOMPLETE
         val noDocsId = memberId("nodocs@example.com")
         for (days in listOf(3L, 4L)) {
-            jdbc.update(
-                "INSERT INTO reservation (room_id, member_id, role, status, created_at, updated_at) VALUES (?, ?, 'INTERVIEWEE', 'ATTENDED', now(), now())",
-                insertRoom(daysLater(days)),
-                noDocsId,
-            )
+            val id =
+                jdbc.queryForObject(
+                    "INSERT INTO reservation (room_id, member_id, role, status, created_at, updated_at) VALUES (?, ?, 'INTERVIEWEE', 'ATTENDED', now(), now()) RETURNING id",
+                    Long::class.java,
+                    insertRoom(daysLater(days)),
+                    noDocsId,
+                )!!
+            jdbc.insertReserveTicket(id)
         }
         assertThat(balance(noDocs)).isZero()
         create(noDocs, insertRoom(daysLater(6)), "INTERVIEWEE").andExpect { jsonPath("$.code") { value("PROFILE_INCOMPLETE") } }
@@ -524,6 +528,13 @@ class ReservationApiTest {
             jsonPath("$.status") { value("CANCELED") }
             jsonPath("$.cancelReason") { value("MEMBER") }
         }
+        val history =
+            jdbc.queryForList(
+                "SELECT type || ' ' || amount || ' ' || coalesce(reservation_id::text, '-') FROM ticket_transaction WHERE member_id = ? ORDER BY id",
+                String::class.java,
+                readyId,
+            )
+        assertThat(history).containsExactly("SIGNUP 2 -", "RESERVE -1 $id", "REFUND 1 $id")
     }
 
     @Test
