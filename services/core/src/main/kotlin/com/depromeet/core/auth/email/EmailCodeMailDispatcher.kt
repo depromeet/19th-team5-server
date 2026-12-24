@@ -31,11 +31,18 @@ class EmailCodeMailDispatcher(
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun send(event: EmailCodeIssued) {
         runCatching { mailer.send(event.email, event.purpose, event.code) }
-            .onFailure { log.error("인증 메일 발송에 실패했다: purpose={}", event.purpose, it) }
+            .onFailure { log.error("인증 메일 발송에 실패했다: purpose={}, 원인={}", event.purpose, reasonOf(it)) }
     }
+
+    /** SMTP 서버의 응답에는 받는 주소가 들어 있을 수 있어, 주소를 가린 뒤 로그에 남긴다 */
+    private fun reasonOf(failure: Throwable): String =
+        generateSequence(failure) { it.cause }
+            .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message}" }
+            .replace(EMAIL_ADDRESS, "<이메일>")
 
     private companion object {
         val log = LoggerFactory.getLogger(EmailCodeMailDispatcher::class.java)
+        val EMAIL_ADDRESS = Regex("[^\\s<>:;,\"'()]+@[^\\s<>:;,\"'()]+")
     }
 }
 

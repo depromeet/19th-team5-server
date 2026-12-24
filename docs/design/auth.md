@@ -308,7 +308,11 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | 429 | `EMAIL_CODE_COOLDOWN` | 재발송 쿨타임 60초 안 (`Retry-After`) |
 | 429 | `EMAIL_CODE_DAILY_LIMIT` | 일일 발송 5회 초과 |
 
-**개발 서버**: 메일 발송 수단이 정해지기 전에는 `AUTH_EMAIL_FIXED_CODE`(예: `111111`)를 켜서 코드를 항상 그 값으로 만들고 메일은 보내지 않는다. 쿨타임, 만료, 한도, 오입력 규칙은 그대로 적용된다. 이 값이 있으면서 프로필이 `local`, `dev`가 아니면 core가 기동을 거부한다. 개발 서버에서는 이메일만 알면 그 계정의 비밀번호를 재설정할 수 있으므로, 실사용자 데이터를 넣기 전에 끈다.
+**메일 발송**: SMTP 호스트가 설정돼 있으면 Amazon SES에 SMTP(587, STARTTLS)로 보내고, 없으면 보내지 않는다([ADR-0062](../adr/0062-auth-send-verification-email-with-ses-smtp.md)). 가입용과 재설정용의 일반 텍스트 메일이며, 예약된 시험용 도메인(`.test`, `example.com`)에는 보내지 않는다. 타임아웃은 연결 5초, 읽기·쓰기 10초다. 발송 실패와 대기열(100개) 초과는 주소를 가린 로그만 남기고 재시도하지 않으며, 응답은 204다. 반송과 스팸 신고는 SES 계정 수준 차단 목록이 처리한다.
+
+`local`이 아닌 프로필의 core는 SMTP 호스트와 고정 코드 중 정확히 하나가 있어야 켜진다. SMTP 호스트가 있으면 계정, 비밀번호, 보내는 주소도 있어야 한다.
+
+**개발 서버**: SMTP를 켜기 전에는 `AUTH_EMAIL_FIXED_CODE`(예: `111111`)를 켜서 코드를 항상 그 값으로 만들고 메일은 보내지 않는다. 쿨타임, 만료, 한도, 오입력 규칙은 그대로 적용된다. 이 값이 있으면서 프로필이 `local`, `dev`가 아니면 core가 기동을 거부한다. 개발 서버에서는 이메일만 알면 그 계정의 비밀번호를 재설정할 수 있으므로, 실사용자 데이터를 넣기 전에 끈다.
 
 ### 비밀번호와 요청 제한
 
@@ -412,3 +416,4 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 - [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
 - [ADR-0056: 이메일 인증 결과는 일회용 검증 토큰으로 넘기고 코드와 토큰은 해시로 저장한다](../adr/0056-auth-pass-email-verification-by-token.md)
 - [ADR-0057: 이메일 인증 발송은 계정 존재 여부와 관계없이 같은 응답을 준다](../adr/0057-auth-hide-account-existence-in-email-verification.md)
+- [ADR-0062: 인증코드 메일은 Amazon SES에 SMTP로 보낸다](../adr/0062-auth-send-verification-email-with-ses-smtp.md)

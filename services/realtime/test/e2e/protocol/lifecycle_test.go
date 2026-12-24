@@ -23,6 +23,7 @@ import (
 //
 //	E2E_LIFECYCLE=1 go test -tags=e2e -run TestInterviewLifecycle -timeout 30m ./test/e2e/protocol
 func TestInterviewLifecycle(t *testing.T) {
+	requireSignup(t)
 	if os.Getenv("E2E_LIFECYCLE") == "" {
 		t.Skip("E2E_LIFECYCLE is not set")
 	}

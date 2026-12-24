@@ -179,6 +179,29 @@ curl -s https://<도메인>/.well-known/jwks.json
 
 **교체**는 ADR-0010의 4단계를 따른다. 시크릿 값을 `put-secret-value`로 바꾼 뒤 core를 재시작하는 것을 단계마다 반복한다. 유출이 의심되면 목록을 새 키 하나로 바꾸고 `signing_kid`도 그 키로 바꾼 뒤 core와 realtime을 재시작한다. 읽기 전용 IAM 사용자의 키는 위 S3 키와 같은 방식(새 키 → 교체 → 옛 키 비활성화)으로 바꾼다.
 
+### 인증 메일 (Amazon SES)
+
+SMTP를 켜기 전에는 인증코드가 `111111`로 고정되고 메일은 가지 않는다. 이메일만 알면 그 계정의 비밀번호를 바꿀 수 있으므로 실사용자 데이터를 넣기 전에 켠다([ADR-0062](docs/adr/0062-auth-send-verification-email-with-ses-smtp.md)).
+
+**준비** (AWS 담당자가 한다)
+
+1. 도메인을 사고 SES에 도메인 identity로 등록한다. SES가 알려 주는 DKIM CNAME 3개와 DMARC TXT(`_dmarc.<메일 도메인>`, `v=DMARC1; p=none;`)를 DNS에 넣는다.
+2. [production access](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html)를 신청한다. 메일 종류는 거래(transactional)다. 승인 전에는 인증해 둔 주소로만 하루 200통까지 보낼 수 있다.
+3. 계정 수준 차단 목록이 반송과 신고에 켜져 있는지 확인한다.
+4. SES 콘솔에서 SMTP 자격 증명을 만든다. IAM 액세스 키와 다른 값이다. 채팅, 레포, Notion에 적지 않는다.
+
+**켜기:** 서버 `.env`에 아래를 넣고 [새 버전 배포](#새-버전-배포)처럼 core를 다시 만든다.
+
+```bash
+EMAIL_FIXED_CODE=            # 빈 값으로 정의한다. 지우면 111111이 기본값으로 쓰인다
+SMTP_HOST=email-smtp.<리전>.amazonaws.com
+SMTP_USERNAME=<SES SMTP 사용자 이름>
+SMTP_PASSWORD=<SES SMTP 비밀번호>
+EMAIL_FROM=no-reply@<메일 도메인>
+```
+
+고정 코드와 SMTP를 함께 두거나, SMTP 값이 일부만 있거나, 둘 다 없으면 core가 켜지지 않는다. 켠 뒤에는 Gmail과 네이버 주소로 가입과 비밀번호 재설정을 해 보고 스팸함도 확인한다. 발송 실패는 응답에 드러나지 않으므로 `docker compose logs core | grep '인증 메일'`로 본다.
+
 ### gRPC 토큰 바꾸기
 
 `REALTIME_CORE_TOKEN`은 realtime이 core를 부를 때 보내는 공유 토큰이다([ADR-0009](docs/adr/0009-auth-grpc-shared-token.md)). `compose.yaml`이 같은 변수를 core(`AUTH_GRPC_TOKENS`)와 realtime에 모두 넘기므로 `.env`의 한 줄만 바꾸면 둘이 함께 바뀐다. 한쪽만 바뀌면 모든 gRPC 호출이 `UNAUTHENTICATED`로 거절되므로 같은 `up`에서 둘을 함께 다시 만든다.
@@ -262,6 +285,8 @@ go test -tags=e2e -count=1 -v ./test/e2e/protocol
 cd test/e2e/browser && E2E_APP_ORIGIN=https://<FE 도메인> npm run test:stack
 ```
 
+서버가 인증 메일을 실제로 보내면(`SMTP_HOST`) 코드를 알 수 없으므로 `export E2E_SKIP_SIGNUP=1`을 더한다. 회원을 새로 가입시키는 인증, 면접 수명 주기, 로비 시나리오를 건너뛴다.
+
 **포트폴리오 업로드**(core의 Kotlin E2E)는 서버의 `.env`, 실제 S3의 서명, 버킷 CORS, IAM 키 권한을 한 번에 확인한다. 시험 PDF를 올리고 내려받은 뒤 지운다. `E2E_EXPECT_UPLOAD_HOST`는 업로드 URL이 실제 S3를 가리키는지, `E2E_APP_ORIGIN`은 버킷 CORS가 이 FE 도메인을 허용하는지 본다.
 
 ```bash
@@ -279,7 +304,7 @@ E2E_EXPECT_UPLOAD_HOST=<버킷>.s3.<리전>.amazonaws.com E2E_APP_ORIGIN=https:/
 - Lifecycle: `portfolio-uploads/` 아래 객체를 HEAD했을 때 `Expiration` 헤더에 규칙 ID가 있고, `portfolios/` 아래에는 없다
 - 서버용 IAM 키: 객체 올리기·읽기·삭제와 없는 키의 HEAD(404, 403이면 `ListBucket` 누락)는 되고, 버킷 생성·CORS 변경·IAM 조회는 `AccessDenied`
 
-인증 시나리오는 `e2e-*@example.com` 회원을 가입시킨다. 서버에서 지운다.
+가입 시나리오를 돌렸다면(`111111`을 쓰는 서버) `e2e-*@example.com` 회원이 남는다. 서버에서 지운다.
 
 ```bash
 docker compose exec -T postgres psql -U core -d core -c "
