@@ -43,6 +43,15 @@ class NotificationService(
         return NotificationList(items.count { it.notification.readAt == null }, items)
     }
 
+    /** 스트림을 열 수 있는 회원인지 확인한다. 연결이 열린 동안 트랜잭션을 잡지 않도록 따로 부른다 */
+    @Transactional(readOnly = true)
+    fun checkReadable(
+        memberId: Long,
+        roles: Set<MemberRole>,
+    ) {
+        authorize(Permission.NOTIFICATION_READ, memberId, roles)
+    }
+
     @Transactional
     fun markRead(
         memberId: Long,
