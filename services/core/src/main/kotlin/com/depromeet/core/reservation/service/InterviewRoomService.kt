@@ -1,13 +1,19 @@
 package com.depromeet.core.reservation.service
 
+import com.depromeet.core.audit.AuditAction
+import com.depromeet.core.audit.AuditChange
+import com.depromeet.core.audit.AuditEntry
+import com.depromeet.core.audit.AuditLogService
+import com.depromeet.core.audit.AuditReasonPolicy
+import com.depromeet.core.audit.adminActionConflict
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.service.MemberService
-import com.depromeet.core.notification.domain.RoomCancelReason
 import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.InterviewRoomPolicy
 import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.RoomCancelReason
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.domain.RoomType
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
@@ -48,7 +54,7 @@ data class RoomView(
  * - 방 상태는 요청 시각(주입한 [Clock])으로 계산한다. 저장하는 것은 취소 시각뿐이다
  * - 입력 규칙은 [InterviewRoomPolicy]. 틀리면 400 `INVALID_REQUEST`
  * - 액세스 토큰은 탈퇴 뒤에도 만료까지 유효하므로(ADR-0005) 부르는 회원이 탈퇴했는지 먼저 본다 (401)
- * - 역할(ADMIN) 확인은 라우트 권한이 한다. 여기서는 하지 않는다
+ * - 등록과 취소를 부른 운영자가 유효한지는 컨트롤러가 본다
  */
 @Service
 class InterviewRoomService(
@@ -57,6 +63,7 @@ class InterviewRoomService(
     private val reservationRepository: ReservationRepository,
     private val memberService: MemberService,
     private val notificationService: NotificationService,
+    private val auditLogService: AuditLogService,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -66,7 +73,6 @@ class InterviewRoomService(
         adminId: Long,
         request: NewRoom,
     ): RoomView {
-        memberService.getActive(adminId)
         val now = clock.instant()
         val startsAt = InterviewRoomPolicy.toStoredPrecision(request.startsAt)
         val opensAt = InterviewRoomPolicy.toStoredPrecision(request.opensAt ?: InterviewRoomPolicy.defaultOpensAt(startsAt))
@@ -101,28 +107,57 @@ class InterviewRoomService(
                         ),
                     )
                 roomRequest?.open(checkNotNull(room.id), now)
+                auditLogService.record(
+                    AuditEntry(
+                        adminId,
+                        AuditAction.ROOM_CREATE,
+                        AuditChange.changed(
+                            AuditChange("title", null, room.title),
+                            AuditChange("roomType", null, room.roomType),
+                            AuditChange("startsAt", null, room.startsAt),
+                            AuditChange("opensAt", null, room.opensAt),
+                            AuditChange("intervieweeSeats", null, room.intervieweeSeats),
+                            AuditChange("interviewerSeats", null, room.interviewerSeats),
+                            AuditChange("roomRequestId", null, request.roomRequestId),
+                        ),
+                        roomId = room.id,
+                    ),
+                    now,
+                )
                 view(room, emptyMap(), now)
             },
         )
     }
 
     /**
-     * 방 행을 잠그고 취소한다. 이미 취소된 방은 아무것도 하지 않는다. 시작한 방은 409.
-     * 같은 트랜잭션에서 그 방의 `RESERVED` 예약을 모두 `ROOM_CANCELED`로 바꾼다. 면접자의 면접권은 예약 행에서 계산되므로 따로 환불하지 않는다.
+     * 방 행을 잠그고 취소한다. 이미 취소된 방과 시작한 방은 409.
+     * 같은 트랜잭션에서 그 방의 `RESERVED` 예약을 모두 `ROOM_CANCELED`로 바꾼다. 면접자는 환불 내역도 함께 남는다.
      */
     fun cancel(
         adminId: Long,
         roomId: Long,
+        reason: String,
     ) {
-        memberService.getActive(adminId)
+        AuditReasonPolicy.requireValid(reason)
         transaction.executeWithoutResult {
             val room = repository.findByIdForUpdate(roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
             val now = clock.instant()
-            if (room.canceledAt != null) return@executeWithoutResult
+            if (room.canceledAt != null) throw adminActionConflict("이미 취소된 방입니다.")
             if (now >= room.startsAt) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
-            room.cancel(now)
+            val before = room.statusForAdmin(now)
+            room.cancel(RoomCancelReason.OPERATOR, now)
             reservationRepository.cancelAllOfRoom(roomId, now)
-            notificationService.notifyRoomCanceled(roomId, RoomCancelReason.OPERATOR, now)
+            notificationService.notifyRoomCanceled(roomId, now)
+            auditLogService.record(
+                AuditEntry(
+                    adminId,
+                    AuditAction.ROOM_CANCEL,
+                    listOf(AuditChange("status", before, RoomStatus.CANCELED)),
+                    reason = reason,
+                    roomId = roomId,
+                ),
+                now,
+            )
         }
     }
 

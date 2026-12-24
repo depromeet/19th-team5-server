@@ -19,6 +19,7 @@ interface LobbyChatMessageRecord {
     val replyTargetSenderStatus: String?
     val replyTargetSenderNickname: String?
     val replyTargetText: String?
+    val replyTargetDeletedAt: Instant?
 }
 
 /** 답장 원본 조회 결과 */
@@ -70,7 +71,8 @@ interface LobbyChatMessageRepository : JpaRepository<LobbyChatMessage, Long> {
                    rt.id AS replyTargetMessageId,
                    rtm.status AS replyTargetSenderStatus,
                    rtm.nickname AS replyTargetSenderNickname,
-                   rt.text AS replyTargetText
+                   rt.text AS replyTargetText,
+                   rt.deleted_at AS replyTargetDeletedAt
             FROM lobby_chat_message m
             JOIN member sm ON sm.id = m.sender_member_id
             LEFT JOIN lobby_chat_message rt ON rt.id = m.reply_target_message_id
@@ -81,7 +83,7 @@ interface LobbyChatMessageRepository : JpaRepository<LobbyChatMessage, Long> {
     )
     fun findByRequestIdWithDetails(requestId: UUID): LobbyChatMessageRecord?
 
-    /** 30일 보관 기간 안의 답장 원본 메시지를 발신자 정보와 함께 읽는다 */
+    /** 30일 보관 기간 안의 삭제되지 않은 답장 원본 메시지를 발신자 정보와 함께 읽는다 */
     @Query(
         value =
             """
@@ -93,6 +95,7 @@ interface LobbyChatMessageRepository : JpaRepository<LobbyChatMessage, Long> {
             JOIN member sm ON sm.id = m.sender_member_id
             WHERE m.id = :id
               AND m.created_at >= :cutoff
+              AND m.deleted_at IS NULL
             """,
         nativeQuery = true,
     )
@@ -102,7 +105,7 @@ interface LobbyChatMessageRepository : JpaRepository<LobbyChatMessage, Long> {
     ): ReplyTargetRecord?
 
     /**
-     * 30일 보관 기간 안의 최근 메시지를 최신순으로 [limit]건 읽는다.
+     * 30일 보관 기간 안의 최근 메시지를 최신순으로 [limit]건 읽는다. 운영자가 지운 메시지는 뺀다.
      * 답장 원본에도 동일한 30일 조건을 걸어 삭제 배치 실행 전에도 만료된 원본 본문을 노출하지 않는다 (LOB-06).
      */
     @Query(
@@ -117,12 +120,13 @@ interface LobbyChatMessageRepository : JpaRepository<LobbyChatMessage, Long> {
                    rt.id AS replyTargetMessageId,
                    rtm.status AS replyTargetSenderStatus,
                    rtm.nickname AS replyTargetSenderNickname,
-                   rt.text AS replyTargetText
+                   rt.text AS replyTargetText,
+                   rt.deleted_at AS replyTargetDeletedAt
             FROM lobby_chat_message m
             JOIN member sm ON sm.id = m.sender_member_id
             LEFT JOIN lobby_chat_message rt ON rt.id = m.reply_target_message_id AND rt.created_at >= :cutoff
             LEFT JOIN member rtm ON rtm.id = rt.sender_member_id
-            WHERE m.created_at >= :cutoff
+            WHERE m.created_at >= :cutoff AND m.deleted_at IS NULL
             ORDER BY m.created_at DESC, m.id DESC
             LIMIT :limit
             """,

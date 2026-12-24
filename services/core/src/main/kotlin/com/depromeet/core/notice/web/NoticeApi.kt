@@ -1,5 +1,6 @@
 package com.depromeet.core.notice.web
 
+import com.depromeet.core.audit.ReasonRequest
 import com.depromeet.core.global.error.ErrorCode.FORBIDDEN
 import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
 import com.depromeet.core.global.error.ErrorCode.NOT_FOUND
@@ -77,9 +78,10 @@ interface AdminNoticeApi {
 
     @Operation(summary = "공지 삭제", description = "되돌릴 수 없다. 없는 공지는 404")
     @ApiResponse(responseCode = "204", description = "삭제 성공")
-    @ApiErrorCodes(FORBIDDEN, NOT_FOUND)
+    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN, NOT_FOUND)
     fun delete(
         jwt: Jwt,
         noticeId: Long,
+        request: ReasonRequest,
     ): ResponseEntity<Void>
 }

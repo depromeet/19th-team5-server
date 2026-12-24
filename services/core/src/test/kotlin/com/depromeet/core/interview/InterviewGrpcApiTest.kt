@@ -137,7 +137,7 @@ class InterviewGrpcApiTest {
     @Test
     fun `취소된 방은 FAILED_PRECONDITION이다`() {
         val room = insertRoom()
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", room)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", room)
         assertThat(codeOf { get("interviews/$room") }).isEqualTo(Status.Code.FAILED_PRECONDITION)
     }
 
@@ -332,7 +332,7 @@ class InterviewGrpcApiTest {
         val member = insertMember("a@example.com", "첫째", 1)
 
         assertThat(codeOf { record("interviews/$room", "$member") }).isEqualTo(Status.Code.NOT_FOUND)
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", room)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", room)
         assertThat(codeOf { record("interviews/$room", "$member") }).isEqualTo(Status.Code.FAILED_PRECONDITION)
     }
 
@@ -460,7 +460,7 @@ class InterviewGrpcApiTest {
             .isEqualTo(Status.Code.FAILED_PRECONDITION)
 
         // 취소된 방 → FAILED_PRECONDITION
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", otherRoom)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", otherRoom)
         assertThat(codeOf { createQuestion("interviews/$otherRoom", "$interviewer", "$interviewee", "질문") })
             .isEqualTo(Status.Code.FAILED_PRECONDITION)
     }

@@ -101,7 +101,7 @@ class ResultNotificationTest {
         reserve(room, member(), "INTERVIEWER")
         val canceled = room(Duration.ofDays(1))
         reserve(canceled, member(), "INTERVIEWEE")
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", canceled)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", canceled)
 
         assertThat(create()).isZero()
     }
@@ -120,7 +120,7 @@ class ResultNotificationTest {
     fun `판정 뒤 방이 취소됐거나 회원이 탈퇴했으면 넣지 않는다`() {
         val canceled = room(Duration.ofDays(1))
         val inCanceled = reserve(canceled, member(), "INTERVIEWEE")
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", canceled)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", canceled)
         val withdrawn = reserve(room(Duration.ofDays(1)), member("WITHDRAWN"), "INTERVIEWEE")
 
         val inserted =

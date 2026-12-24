@@ -235,7 +235,7 @@ class RoomCapacityServiceTest {
         val checked = lockedRoom()
         service.check(checked)
         val operatorCanceled = lockedRoom()
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", operatorCanceled)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", operatorCanceled)
         val canceledAtBefore = canceledAt(checked)
 
         assertThat(service.check(checked)).isEqualTo(CapacityCheckResult.SKIPPED)

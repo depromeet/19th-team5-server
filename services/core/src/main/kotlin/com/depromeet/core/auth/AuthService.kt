@@ -1,5 +1,6 @@
 package com.depromeet.core.auth
 
+import com.depromeet.core.audit.AuditLogService
 import com.depromeet.core.auth.email.EmailVerificationPurpose
 import com.depromeet.core.auth.email.EmailVerificationService
 import com.depromeet.core.auth.jwt.AccessTokenIssuer
@@ -48,6 +49,7 @@ class AuthService(
     private val reservationService: ReservationService,
     private val roomRequestService: RoomRequestService,
     private val notificationService: NotificationService,
+    private val auditLogService: AuditLogService,
     private val privacyTerms: PrivacyTerms,
     private val jwtProperties: JwtProperties,
     private val clock: Clock,
@@ -147,6 +149,7 @@ class AuthService(
             portfolioService.deleteAllOf(memberId)
             roomRequestService.deleteAllOf(memberId)
             notificationService.deleteAllOf(memberId)
+            auditLogService.clearReasonsOf(memberId)
         }
     }
 

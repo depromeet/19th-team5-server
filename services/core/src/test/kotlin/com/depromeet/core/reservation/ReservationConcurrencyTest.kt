@@ -154,7 +154,7 @@ class ReservationConcurrencyTest {
                 race(
                     listOf(
                         { service.cancel(member, id) },
-                        { roomService.cancel(adminId, room) },
+                        { roomService.cancel(adminId, room, "점검") },
                     ),
                 )
 
@@ -175,7 +175,7 @@ class ReservationConcurrencyTest {
                 race(
                     listOf(
                         { service.create(member, room, ReservationRole.INTERVIEWEE) },
-                        { roomService.cancel(adminId, room) },
+                        { roomService.cancel(adminId, room, "점검") },
                     ),
                 )
 
@@ -196,7 +196,7 @@ class ReservationConcurrencyTest {
                 race(
                     listOf(
                         { service.create(member, room, ReservationRole.INTERVIEWEE) },
-                        { roomService.cancel(adminId, room) },
+                        { roomService.cancel(adminId, room, "점검") },
                     ),
                 )
 
@@ -262,7 +262,7 @@ class ReservationConcurrencyTest {
                 conn.autoCommit = false
                 conn.createStatement().use { it.execute("SELECT id FROM member WHERE id = $member FOR NO KEY UPDATE") }
                 // 방 취소가 회원 행을 FOR UPDATE나 UPDATE로 건드렸다면 여기서 rollback 전까지 끝나지 않는다
-                pool.submit(Callable { roomService.cancel(adminId, room) }).get(5, TimeUnit.SECONDS)
+                pool.submit(Callable { roomService.cancel(adminId, room, "점검") }).get(5, TimeUnit.SECONDS)
                 conn.rollback()
             }
         } finally {
@@ -326,7 +326,9 @@ class ReservationConcurrencyTest {
                 awaitLockWaiter()
                 assertThat(future.isDone).describedAs("예약이 방 행 잠금에서 기다려야 한다").isFalse()
                 // 방을 취소해 커밋한다. 기다리던 예약은 취소된 방을 읽고 409여야 한다
-                conn.createStatement().use { it.executeUpdate("UPDATE interview_room SET canceled_at = now() WHERE id = $room") }
+                conn.createStatement().use {
+                    it.executeUpdate("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = $room")
+                }
                 conn.commit()
                 assertThat(codeOf(future.get(10, TimeUnit.SECONDS))).isEqualTo(ErrorCode.RESERVATION_LOCKED)
             }

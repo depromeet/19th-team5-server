@@ -12,9 +12,15 @@ import java.time.Instant
 
 enum class RoomType { PERSONALITY }
 
+/** 방이 취소된 이유. 운영자 화면과 방 취소 알림이 보여 준다 */
+enum class RoomCancelReason {
+    OPERATOR,
+    UNDERSTAFFED,
+}
+
 /**
  * 면접방. 운영자가 등록한다 (docs/design/reservation.md).
- * 상태는 저장하지 않고 [status]로 계산한다. 저장하는 상태는 운영자 취소([canceledAt]) 하나다.
+ * 상태는 저장하지 않고 [status]로 계산한다. 저장하는 상태는 취소([canceledAt]) 하나다.
  * 입력 규칙은 [InterviewRoomPolicy]가 확인한 뒤에 만든다.
  */
 @Entity
@@ -58,9 +64,15 @@ class InterviewRoom(
     var interviewerSeats: Short = interviewerSeats.toShort()
         protected set
 
-    /** null이 아니면 운영자가 취소한 방. 행은 지우지 않는다 */
+    /** null이 아니면 취소된 방. 행은 지우지 않는다 */
     @Column
     var canceledAt: Instant? = null
+        protected set
+
+    /** 취소된 방에만 있다 */
+    @Enumerated(EnumType.STRING)
+    @Column
+    var cancelReason: RoomCancelReason? = null
         protected set
 
     /** 예약 마감 뒤 인원을 검사한 시각. null이면 아직 검사하지 않았다 (INT-04) */
@@ -87,6 +99,12 @@ class InterviewRoom(
         protected set
 
     fun status(now: Instant): RoomStatus = RoomStatus.of(startsAt, canceledAt, now)
+
+    /** 운영자에게 보여 주는 상태. 일찍 끝난 방은 실제 종료 시각부터 `FINISHED`다 */
+    fun statusForAdmin(now: Instant): RoomStatus {
+        val finished = finishedAt?.let { it <= now } == true
+        return if (canceledAt == null && finished) RoomStatus.FINISHED else status(now)
+    }
 
     /** 공개 전이면 회원에게 없는 방이다 */
     fun isOpenedAt(now: Instant): Boolean = opensAt <= now
@@ -117,10 +135,14 @@ class InterviewRoom(
         updatedAt = now
     }
 
-    /** 이미 취소된 방은 처음 취소한 시각을 그대로 둔다 */
-    fun cancel(now: Instant) {
+    /** 이미 취소된 방은 처음 취소한 시각과 이유를 그대로 둔다 */
+    fun cancel(
+        reason: RoomCancelReason,
+        now: Instant,
+    ) {
         if (canceledAt != null) return
         canceledAt = now
+        cancelReason = reason
         updatedAt = now
     }
 }

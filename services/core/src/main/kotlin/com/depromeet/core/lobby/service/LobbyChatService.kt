@@ -39,7 +39,7 @@ sealed interface CreateChatMessageResult {
     /** 탈퇴·미존재·온보딩 미완료 회원 */
     data object SenderNotAllowed : CreateChatMessageResult
 
-    /** 답장 원본 미존재 또는 30일 보관 만료 */
+    /** 답장 원본 미존재, 운영자 삭제 또는 30일 보관 만료 */
     data object ReplyTargetNotFound : CreateChatMessageResult
 
     /** 다른 회원이 이미 사용한 request_id 재사용 */
@@ -160,7 +160,7 @@ class LobbyChatService(
                             record.replyTargetSenderStatus,
                             record.replyTargetSenderNickname,
                         ),
-                    text = checkNotNull(record.replyTargetText),
+                    text = if (record.replyTargetDeletedAt == null) checkNotNull(record.replyTargetText) else LobbyChatPolicy.DELETED_TEXT,
                 )
             }
         return SavedChatMessage(

@@ -66,7 +66,7 @@ class DevSeedRunner(
         tickets(now)
     }
 
-    /** 시험 데이터만 지운다. 평가·질문·알림·면접권 내역·예약·요청·서류를 참조 순서대로 지우고, 방은 제목으로 찾는다 */
+    /** 시험 데이터만 지운다. 평가·질문·알림·면접권 내역·예약·요청·감사 로그·서류를 참조 순서대로 지우고, 방은 제목으로 찾는다 */
     private fun clear() {
         val seedMembers = "SELECT id FROM member WHERE email LIKE '%@$EMAIL_DOMAIN'"
         val seedRooms = "SELECT id FROM interview_room WHERE title LIKE '$ROOM_PREFIX%'"
@@ -82,6 +82,7 @@ class DevSeedRunner(
         jdbc.update("DELETE FROM notification WHERE reservation_id IN ($seedReservations) OR room_id IN ($seedRooms)")
         jdbc.update("DELETE FROM ticket_transaction WHERE member_id IN ($seedMembers) OR reservation_id IN ($seedReservations)")
         jdbc.update("DELETE FROM reservation WHERE id IN ($seedReservations)")
+        jdbc.update("DELETE FROM audit_log WHERE room_id IN ($seedRooms)")
         jdbc.update("DELETE FROM interview_room WHERE id IN ($seedRooms)")
         jdbc.update("DELETE FROM experience WHERE member_id IN ($seedMembers)")
         jdbc.update("DELETE FROM cover_letter WHERE member_id IN ($seedMembers)")
@@ -226,7 +227,7 @@ class DevSeedRunner(
         reservation(twoDays, user2, "INTERVIEWER", "RESERVED", null, now)
         reservation(full, user2, "INTERVIEWEE", "RESERVED", null, now)
         reservation(canceled, user1, "INTERVIEWEE", "CANCELED", null, now, cancelReason = "ROOM_CANCELED")
-        jdbc.update("UPDATE interview_room SET canceled_at = ? WHERE id = ?", ts(now), canceled)
+        jdbc.update("UPDATE interview_room SET canceled_at = ?, cancel_reason = 'OPERATOR' WHERE id = ?", ts(now), canceled)
 
         // 개설 요청: 접수, 검토 중, 방 개설 완료 (운영자 목록)
         roomRequest(

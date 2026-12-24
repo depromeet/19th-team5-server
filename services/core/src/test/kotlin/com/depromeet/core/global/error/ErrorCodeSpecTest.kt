@@ -50,6 +50,8 @@ class ErrorCodeSpecTest {
             "MEMBER_RESTRICTED" to 403,
             "ROOM_REQUEST_LIMIT_EXCEEDED" to 409,
             "ROOM_REQUEST_ALREADY_OPENED" to 409,
+            // 운영자 (docs/design/admin.md)
+            "ADMIN_ACTION_CONFLICT" to 409,
             // 포트폴리오 (노션 멤버 API 명세 「포트폴리오」, docs/design/resume.md 「포트폴리오」)
             "INVALID_FILE_TYPE" to 400,
             "PORTFOLIO_TOO_LARGE" to 413,

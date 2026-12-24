@@ -175,7 +175,7 @@ class NoticeApiTest {
                 bearer(member)
                 json("""{"title":"바뀜"}""")
             },
-            mockMvc.delete("$ADMIN/$id") { bearer(member) },
+            delete(id, member),
         ).forEach {
             it.andExpect {
                 status { isForbidden() }
@@ -202,7 +202,7 @@ class NoticeApiTest {
                 bearer(admin)
                 json(PATCH_TITLE)
             },
-            mockMvc.delete("$ADMIN/$id") { bearer(admin) },
+            delete(id, admin),
         ).forEach {
             it.andExpect {
                 status { isUnauthorized() }
@@ -362,7 +362,7 @@ class NoticeApiTest {
             status { isNotFound() }
             jsonPath("$.code") { value("NOT_FOUND") }
         }
-        mockMvc.delete("$ADMIN/999") { bearer(admin) }.andExpect {
+        delete("999", admin).andExpect {
             status { isNotFound() }
             jsonPath("$.code") { value("NOT_FOUND") }
         }
@@ -375,18 +375,18 @@ class NoticeApiTest {
         insert("남는 공지", at = "2026-12-01T00:00:00Z")
         val pinned = insert("지울 고정 공지", pinned = true, at = "2026-12-02T00:00:00Z")
 
-        mockMvc.delete("$ADMIN/$pinned") { bearer(admin) }.andExpect { status { isNoContent() } }
+        delete(pinned, admin).andExpect { status { isNoContent() } }
 
         assertThat(count()).isEqualTo(1)
         mockMvc.get(BANNER).andExpect { jsonPath("$.notice.title") { value("남는 공지") } }
-        mockMvc.delete("$ADMIN/$pinned") { bearer(admin) }.andExpect { status { isNotFound() } }
+        delete(pinned, admin).andExpect { status { isNotFound() } }
     }
 
     @Test
     fun `공지를 모두 지우면 배너는 다시 null이다`() {
         val id = insert("유일한 공지", at = "2026-12-01T00:00:00Z")
 
-        mockMvc.delete("$ADMIN/$id") { bearer(admin) }.andExpect { status { isNoContent() } }
+        delete(id, admin).andExpect { status { isNoContent() } }
 
         mockMvc.get(BANNER).andExpect { jsonPath("$.notice") { value(nullValue()) } }
     }
@@ -432,6 +432,15 @@ class NoticeApiTest {
     private fun count(): Int = jdbc.queryForObject("SELECT count(*) FROM notice", Int::class.java)!!
 
     private fun titleOf(id: Long): String = jdbc.queryForObject("SELECT title FROM notice WHERE id = ?", String::class.java, id)!!
+
+    private fun delete(
+        id: Any,
+        token: String,
+    ): ResultActionsDsl =
+        mockMvc.post("$ADMIN/$id/delete") {
+            bearer(token)
+            json("""{"reason":"잘못 등록"}""")
+        }
 
     private fun signup(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/signup") { json(mockMvc.signupBody(email)) })
 

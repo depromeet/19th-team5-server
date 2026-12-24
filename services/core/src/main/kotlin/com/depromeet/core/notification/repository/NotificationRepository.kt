@@ -44,8 +44,8 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
     @Query(
         value =
             """
-            INSERT INTO notification (member_id, type, room_id, reservation_id, cancel_reason, created_at)
-            SELECT r.member_id, 'ROOM_CANCELED', r.room_id, r.id, :reason, :now
+            INSERT INTO notification (member_id, type, room_id, reservation_id, created_at)
+            SELECT r.member_id, 'ROOM_CANCELED', r.room_id, r.id, :now
             FROM reservation r JOIN member m ON m.id = r.member_id
             WHERE r.room_id = :roomId AND r.cancel_reason IS DISTINCT FROM 'MEMBER' AND m.status <> 'WITHDRAWN'
             FOR KEY SHARE OF m
@@ -56,7 +56,6 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
     )
     fun insertRoomCanceled(
         roomId: Long,
-        reason: String,
         now: Instant,
     ): List<Long>
 

@@ -1,5 +1,6 @@
 package com.depromeet.core.reservation.repository
 
+import com.depromeet.core.member.domain.Member
 import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.IntervieweeProfile
 import com.depromeet.core.reservation.domain.Reservation
@@ -8,6 +9,7 @@ import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.domain.RoomParticipant
 import com.depromeet.core.reservation.domain.RoomReservationFact
 import jakarta.persistence.LockModeType
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
@@ -31,6 +33,12 @@ interface MemberInterviewCount {
 data class ReservationWithRoom(
     val reservation: Reservation,
     val room: InterviewRoom,
+)
+
+/** 한 쿼리로 읽은 예약과 그 회원 */
+data class ReservationWithMember(
+    val reservation: Reservation,
+    val member: Member,
 )
 
 interface ReservationRepository : JpaRepository<Reservation, Long> {
@@ -68,6 +76,35 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         id: Long,
         memberId: Long,
     ): ReservationWithRoom?
+
+    /** 운영자가 보는 방 참가자. 취소된 예약도 주고 탈퇴한 회원은 뺀다 (예약 ID 순) */
+    @Query(
+        """
+        select new com.depromeet.core.reservation.repository.ReservationWithMember(v, m)
+        from Reservation v, Member m
+        where v.roomId in :roomIds and m.id = v.memberId
+          and m.status <> com.depromeet.core.member.domain.MemberStatus.WITHDRAWN
+        order by v.id
+        """,
+    )
+    fun findAllWithMember(roomIds: Collection<Long>): List<ReservationWithMember>
+
+    /** 운영자가 보는 회원의 예약 이력. 시작 시각 최신순이고 `(시작 시각, 예약 ID)`가 커서보다 작은 것만 준다 */
+    @Query(
+        """
+        select new com.depromeet.core.reservation.repository.ReservationWithRoom(v, r)
+        from Reservation v, InterviewRoom r
+        where r.id = v.roomId and v.memberId = :memberId
+          and (r.startsAt < :beforeStartsAt or (r.startsAt = :beforeStartsAt and v.id < :beforeId))
+        order by r.startsAt desc, v.id desc
+        """,
+    )
+    fun findHistory(
+        memberId: Long,
+        beforeStartsAt: Instant,
+        beforeId: Long,
+        pageable: Pageable,
+    ): List<ReservationWithRoom>
 
     /** 면접권 잔액. 내역의 합이다 (ADR-0063) */
     @Query(

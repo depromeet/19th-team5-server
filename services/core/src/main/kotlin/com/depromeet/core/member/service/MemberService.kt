@@ -234,6 +234,16 @@ class MemberService(
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
     }
 
+    /** 운영자가 조회하는 회원. 없거나 탈퇴한 회원은 404다 */
+    fun getForAdmin(id: Long): Member =
+        memberRepository.findById(id).orElse(null)?.takeIf { it.status != MemberStatus.WITHDRAWN }
+            ?: throw BusinessException(ErrorCode.NOT_FOUND)
+
+    /** 운영자 작업의 대상 회원을 `FOR NO KEY UPDATE`로 잠그고 읽는다. 없거나 탈퇴한 회원은 404다. 호출하는 쪽의 트랜잭션 안에서 부른다 */
+    fun lockForAdminAction(id: Long): Member =
+        memberRepository.findByIdForReservation(id)?.takeIf { it.status != MemberStatus.WITHDRAWN }
+            ?: throw BusinessException(ErrorCode.NOT_FOUND)
+
     /**
      * 개수를 세고 쓰는 서류 쓰기(포트폴리오 시작)가 맨 앞에 부른다. 회원 행을 FOR UPDATE로 잠그고 탈퇴했는지 본다.
      * FOR SHARE로는 동시에 시작한 두 요청이 같은 개수를 읽고 상한을 넘기므로, 같은 회원의 시작끼리 줄을 세운다 (ADR-0044).

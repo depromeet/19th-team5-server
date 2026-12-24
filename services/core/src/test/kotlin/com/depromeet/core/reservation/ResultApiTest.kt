@@ -359,7 +359,7 @@ class ResultApiTest {
 
     @Test
     fun `방이 취소돼 예약도 취소됐으면 404다`() {
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", room)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", room)
         jdbc.update("UPDATE reservation SET status = 'CANCELED', cancel_reason = 'ROOM_CANCELED' WHERE id = ?", interviewee)
 
         mockMvc.get(result(interviewee)) { bearer(intervieweeToken) }.andExpect { status { isNotFound() } }

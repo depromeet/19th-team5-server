@@ -10,6 +10,7 @@ import com.depromeet.core.reservation.domain.Reservation
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.domain.RoomStatus
+import com.depromeet.core.reservation.domain.TicketTransactionType
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.resume.service.CoverLetterService
@@ -96,7 +97,13 @@ class ReservationService(
 
                 val reservation = reservationRepository.save(Reservation(roomId, memberId, role, now))
                 if (role == ReservationRole.INTERVIEWEE) {
-                    reservationRepository.addTicketTransaction(memberId, "RESERVE", -1, checkNotNull(reservation.id), now)
+                    reservationRepository.addTicketTransaction(
+                        memberId,
+                        TicketTransactionType.RESERVE.name,
+                        -1,
+                        checkNotNull(reservation.id),
+                        now,
+                    )
                 }
                 detailOf(reservation, room, roomStatus) { reservationRepository.countTaken(roomId, it.name) }
             },
@@ -160,7 +167,7 @@ class ReservationService(
 
     /** 가입 면접권 2장 (TKT-01). 회원을 저장한 트랜잭션에서 부른다 */
     fun grantSignupTickets(memberId: Long) {
-        reservationRepository.addTicketTransaction(memberId, "SIGNUP", 2, null, clock.instant())
+        reservationRepository.addTicketTransaction(memberId, TicketTransactionType.SIGNUP.name, 2, null, clock.instant())
     }
 
     /** `GET /members/me`의 `ticketBalance` */

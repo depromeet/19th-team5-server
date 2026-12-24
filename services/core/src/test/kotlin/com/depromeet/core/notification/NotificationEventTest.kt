@@ -1,7 +1,6 @@
 package com.depromeet.core.notification
 
 import com.depromeet.core.TestcontainersConfiguration
-import com.depromeet.core.notification.domain.RoomCancelReason
 import com.depromeet.core.notification.service.NotificationCreated
 import com.depromeet.core.notification.service.NotificationScheduleService
 import com.depromeet.core.notification.service.NotificationService
@@ -58,7 +57,7 @@ class NotificationEventTest {
         val members = listOf(member(), member())
         members.forEach { reserve(room, it) }
 
-        transaction { notificationService.notifyRoomCanceled(room, RoomCancelReason.OPERATOR, Instant.now()) }
+        transaction { notificationService.notifyRoomCanceled(room, Instant.now()) }
 
         assertThat(recorder.events.flatMap { it.memberIds }).containsExactlyInAnyOrderElementsOf(members)
     }
@@ -69,7 +68,7 @@ class NotificationEventTest {
         reserve(room, member())
 
         TransactionTemplate(transactionManager).executeWithoutResult {
-            notificationService.notifyRoomCanceled(room, RoomCancelReason.OPERATOR, Instant.now())
+            notificationService.notifyRoomCanceled(room, Instant.now())
             it.setRollbackOnly()
         }
 
