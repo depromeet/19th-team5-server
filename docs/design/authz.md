@@ -143,7 +143,7 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | `chat:report` | `MEMBER` | 신고 저장·전달 경로 미정 | 미정 (core 저장 경로 설계 필요) |
 | `notice:list` | 로그인한 회원 | 공지 목록 조회. 온보딩 전·이용 제한 회원 포함. 공지 배너(`GET /api/v1/notices/banner`)는 `PUBLIC`이라 권한 키가 없다 (`LOB-09`) | core |
 | `notice:write` | `ADMIN` | 공지 등록·수정·삭제·고정 | core (`/api/v1/admin/**`) |
-| `notification:read` | 본인 | 알림 목록 조회 | core |
+| `notification:read` | 본인 | 알림 목록 조회, 새 알림 신호 연결 | core |
 | `notification:update` | 본인 | 알림 읽음 처리 | core |
 
 ## 흐름
@@ -227,6 +227,7 @@ GET /api/v1/members/2/resume/files/1
 | `GET /api/v1/admin/room-requests` | `room-request:list` |
 | `PATCH /api/v1/admin/room-requests/{requestId}` | `room-request:review` |
 | `GET /api/v1/notifications` | `notification:read` |
+| `GET /api/v1/notifications/stream` | `notification:read` |
 | `PUT /api/v1/notifications/{notificationId}/read` | `notification:update` |
 | `GET /api/v1/lobby/chat-messages` | `lobby-chat:read` |
 | `GET /api/v1/notices/banner` | `PUBLIC` |

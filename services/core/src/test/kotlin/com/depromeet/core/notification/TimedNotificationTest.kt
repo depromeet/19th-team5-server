@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
@@ -37,6 +38,8 @@ class TimedNotificationTest {
     @Autowired lateinit var scheduleService: NotificationScheduleService
 
     @Autowired lateinit var resultService: ResultService
+
+    @Autowired lateinit var events: ApplicationEventPublisher
 
     @Autowired lateinit var roomService: InterviewRoomService
 
@@ -274,10 +277,11 @@ class TimedNotificationTest {
         )!!
     }
 
-    private fun service() = NotificationScheduleService(repository, resultService, Clock.fixed(now, ZoneOffset.UTC), transactionManager)
+    private fun service() =
+        NotificationScheduleService(repository, resultService, Clock.fixed(now, ZoneOffset.UTC), events, transactionManager)
 
     private fun create(): Int =
-        NotificationScheduleService(repository, resultService, Clock.fixed(now, ZoneOffset.UTC), transactionManager).createTimed()
+        NotificationScheduleService(repository, resultService, Clock.fixed(now, ZoneOffset.UTC), events, transactionManager).createTimed()
 
     private fun minutes(value: Long): Duration = Duration.ofMinutes(value)
 

@@ -6,6 +6,7 @@ import com.depromeet.core.notification.repository.ResultCandidate
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.service.ResultService
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -19,6 +20,7 @@ class NotificationScheduleService(
     private val repository: NotificationRepository,
     private val resultService: ResultService,
     private val clock: Clock,
+    private val events: ApplicationEventPublisher,
     transactionManager: PlatformTransactionManager,
 ) {
     private val transaction = TransactionTemplate(transactionManager)
@@ -57,9 +59,19 @@ class NotificationScheduleService(
     ): Int =
         runCatching {
             val opened = candidates.filter { resultService.isResultOpen(it.reservationId, roomId, it.startsAt, now) }
-            checkNotNull(transaction.execute { opened.sumOf { repository.insertResultArrived(it.reservationId, now) } })
+            createAndPublish { opened.flatMap { repository.insertResultArrived(it.reservationId, now) } }
         }.onFailure { log.error("방 {}의 결과 도착 알림을 만들지 못했다", roomId, it) }
             .getOrDefault(0)
+
+    /** 한 트랜잭션에서 만들고 신호를 발행한다. 만든 수를 준다 */
+    private fun createAndPublish(action: () -> List<Long>): Int =
+        checkNotNull(
+            transaction.execute {
+                val memberIds = action()
+                events.publishCreated(memberIds)
+                memberIds.size
+            },
+        )
 
     /** 보관 기간이 지난 알림을 지운다 (NTF-01) */
     fun deleteExpired(): Int =
@@ -69,9 +81,9 @@ class NotificationScheduleService(
 
     private fun insert(
         type: NotificationType,
-        action: () -> Int,
+        action: () -> List<Long>,
     ): Int =
-        runCatching { checkNotNull(transaction.execute { action() }) }
+        runCatching { createAndPublish(action) }
             .onFailure { log.error("{} 알림을 만들지 못했다", type, it) }
             .getOrDefault(0)
 

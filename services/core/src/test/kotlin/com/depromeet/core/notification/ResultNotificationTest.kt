@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
@@ -29,6 +30,8 @@ class ResultNotificationTest {
     @Autowired lateinit var repository: NotificationRepository
 
     @Autowired lateinit var resultService: ResultService
+
+    @Autowired lateinit var events: ApplicationEventPublisher
 
     @Autowired lateinit var lifecycleService: InterviewLifecycleService
 
@@ -110,7 +113,7 @@ class ResultNotificationTest {
 
         val inserted = TransactionTemplate(transactionManager).execute { repository.insertResultArrived(interviewee, now) }
 
-        assertThat(inserted).isZero()
+        assertThat(inserted).isEmpty()
     }
 
     @Test
@@ -125,7 +128,7 @@ class ResultNotificationTest {
                 repository.insertResultArrived(inCanceled, now) + repository.insertResultArrived(withdrawn, now)
             }
 
-        assertThat(inserted).isZero()
+        assertThat(inserted).isEmpty()
     }
 
     @Test
@@ -139,13 +142,13 @@ class ResultNotificationTest {
                 TransactionTemplate(transactionManager).execute {
                     lifecycleService.reportDropout(room, member, now)
                     val future =
-                        executor.submit<Int> {
+                        executor.submit<List<Long>> {
                             TransactionTemplate(transactionManager).execute { repository.insertResultArrived(interviewee, now) }
                         }
                     awaitLockWait()
                     future
                 }!!
-            assertThat(inserted.get(10, TimeUnit.SECONDS)).isZero()
+            assertThat(inserted.get(10, TimeUnit.SECONDS)).isEmpty()
         } finally {
             executor.shutdownNow()
         }
@@ -193,7 +196,7 @@ class ResultNotificationTest {
     }
 
     private fun create(at: Instant = now): Int =
-        NotificationScheduleService(repository, resultService, Clock.fixed(at, ZoneOffset.UTC), transactionManager).createResults()
+        NotificationScheduleService(repository, resultService, Clock.fixed(at, ZoneOffset.UTC), events, transactionManager).createResults()
 
     private fun recipients(): List<Long?> =
         jdbc.queryForList("SELECT member_id FROM notification WHERE type = 'RESULT_ARRIVED'", Long::class.java)

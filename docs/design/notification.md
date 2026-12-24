@@ -4,7 +4,7 @@
 
 ## 개요
 
-core의 `notification` 모듈이 인앱 알림을 만들고, 목록·읽음 API와 실시간 전달을 맡는다. 정책은 `NTF-01`, `NTF-02`다. 이슈 [#193](https://github.com/depromeet/19th-team5-server/issues/193). **구현된 것은 테이블, 목록·읽음 API, 방 취소 알림, 탈퇴 삭제(PR 1), 스케줄러 알림과 30일 삭제(PR 2)다.** SSE(PR 3)는 구현 전이다.
+core의 `notification` 모듈이 인앱 알림을 만들고, 목록·읽음 API와 실시간 전달을 맡는다. 정책은 `NTF-01`, `NTF-02`다. 이슈 [#193](https://github.com/depromeet/19th-team5-server/issues/193). **구현된 것은 테이블, 목록·읽음 API, 방 취소 알림, 탈퇴 삭제(PR 1), 스케줄러 알림과 30일 삭제(PR 2), 실시간 전달 SSE(PR 3)다.**
 
 ## 목표와 비목표
 
@@ -88,16 +88,18 @@ core의 `notification` 모듈이 인앱 알림을 만들고, 목록·읽음 API�
 ### 실시간 전달 (SSE)
 
 1. 브라우저 → core: `GET /api/v1/notifications/stream` (`Authorization` 헤더)
-2. 알림 `INSERT ... RETURNING member_id` → 트랜잭션 커밋 → `@TransactionalEventListener(AFTER_COMMIT)`
-3. core → 그 회원의 연결: `event: notification` (데이터 없이 「새 알림이 있음」만)
+2. 알림 `INSERT ... RETURNING member_id` → 트랜잭션 커밋 → `@TransactionalEventListener`(커밋 뒤)
+3. core → 그 회원의 연결: `event: notification`, `data: {}` (「새 알림이 있음」만. 데이터가 비면 브라우저가 이벤트를 버려 빈 객체를 싣는다)
 4. 브라우저는 목록을 다시 조회한다
 
 - 연결 목록은 core 메모리에 둔다. core가 한 대라는 전제다. 늘리면 다른 서버의 알림은 실시간으로 오지 않는다(목록에는 있다)
 - 브라우저 `EventSource`는 `Authorization` 헤더를 못 보내므로 프론트는 `fetch` 스트리밍으로 받는다. 토큰을 주소에 싣지 않는다
 - 서버는 30초마다 주석 줄(heartbeat)을 보내고, 액세스 토큰이 만료되는 시각에 연결을 닫는다. 프론트는 재발급 후 다시 연결하고 목록을 다시 조회한다
 - 탭마다 연결한다. 회원당 5개를 넘으면 가장 오래된 것을 닫는다
-- 서버가 종료할 때 연결을 모두 닫는다
+- 서버가 종료할 때 연결을 모두 닫고, 종료 중에 다시 붙는 연결도 바로 닫는다. 남기면 웹 서버가 진행 중인 요청으로 보고 기다린다
 - 전송 실패는 알림 저장에 영향을 주지 않는다. 느린 연결이 방 취소 요청이나 스케줄러를 붙잡지 않도록 전송은 별도 스레드에서 한다
+- 연결마다 보내는 스레드는 하나다. 보내는 동안 온 신호는 하나로 묶어, 읽지 않는 연결에 보낼 것이 쌓이지 않게 한다. 그런 연결은 Tomcat 쓰기 제한(기본 60초)이 지나면 실패해 목록에서 빠진다
+- 감수하는 것: 로그아웃·탈퇴·비밀번호 변경 뒤에도 연 연결은 액세스 토큰 만료까지 남는다. 신호에는 내용이 없고, 탈퇴 회원에게는 알림이 생기지 않는다
 
 ### 보관과 탈퇴
 
@@ -146,8 +148,7 @@ core의 `notification` 모듈이 인앱 알림을 만들고, 목록·읽음 API�
 
 ## 확인할 것
 
-- 공용 개발 서버의 Vercel `/api` rewrite가 SSE를 끊는지 ([RFC-0003](../rfc/0003-lobby-realtime-chat-and-notifications.md)). 끊으면 Caddy 직접 경로를 연다
-- `SseEmitter`가 끝날 때의 비동기 디스패치를 Spring Security가 다시 인가해 오류가 나는지 (PR 3에서 테스트)
+- 공용 개발 서버의 Vercel `/api` rewrite가 SSE를 끊는지 ([RFC-0003](../rfc/0003-lobby-realtime-chat-and-notifications.md)). 배포한 뒤에만 확인할 수 있다([`DEPLOY.md`](../../DEPLOY.md) "7. 확인"). 끊으면 Caddy 직접 경로를 연다
 
 ## 관련 결정
 

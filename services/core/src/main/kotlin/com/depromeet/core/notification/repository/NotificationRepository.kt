@@ -20,6 +20,7 @@ interface ResultCandidate {
     val startsAt: Instant
 }
 
+// insert 쿼리는 새로 만든 알림의 회원 ID를 돌려준다. 결과를 받아야 해서 @Modifying을 붙이지 않는다
 interface NotificationRepository : JpaRepository<Notification, Long> {
     @Query(
         """
@@ -40,7 +41,6 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
      * 본인이 취소한 예약과 탈퇴 회원을 뺀 그 방의 예약마다 방 취소 알림을 만든다. 만든 행 수를 준다.
      * 탈퇴가 이메일을 지운 뒤라면 `FOR KEY SHARE`가 기다렸다가 상태를 다시 본다. 그 전에 만든 행은 탈퇴의 알림 삭제가 지운다
      */
-    @Modifying
     @Query(
         value =
             """
@@ -50,6 +50,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
             WHERE r.room_id = :roomId AND r.cancel_reason IS DISTINCT FROM 'MEMBER' AND m.status <> 'WITHDRAWN'
             FOR KEY SHARE OF m
             ON CONFLICT (member_id, type, room_id) DO NOTHING
+            RETURNING member_id
             """,
         nativeQuery = true,
     )
@@ -57,13 +58,12 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
         roomId: Long,
         reason: String,
         now: Instant,
-    ): Int
+    ): List<Long>
 
     /*
      * 시간 알림 (docs/design/notification.md). 시작 시각이 (startsAfter, startsUntil]인 방의 예약에 만든다.
      * 방에 FOR SHARE를 거는 이유: 취소는 키가 아닌 canceled_at을 바꿔 FOR KEY SHARE는 기다리지 않는다
      */
-    @Modifying
     @Query(
         value =
             """
@@ -74,6 +74,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
               AND r.status IN ('RESERVED', 'ATTENDED') AND m.status <> 'WITHDRAWN' AND i.capacity_checked_at IS NOT NULL
             FOR KEY SHARE OF m FOR SHARE OF i
             ON CONFLICT (member_id, type, room_id) DO NOTHING
+            RETURNING member_id
             """,
         nativeQuery = true,
     )
@@ -81,9 +82,8 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
         now: Instant,
         startsAfter: Instant,
         startsUntil: Instant,
-    ): Int
+    ): List<Long>
 
-    @Modifying
     @Query(
         value =
             """
@@ -94,6 +94,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
               AND r.status IN ('RESERVED', 'ATTENDED') AND m.status <> 'WITHDRAWN'
             FOR KEY SHARE OF m FOR SHARE OF i
             ON CONFLICT (member_id, type, room_id) DO NOTHING
+            RETURNING member_id
             """,
         nativeQuery = true,
     )
@@ -101,9 +102,8 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
         now: Instant,
         startsAfter: Instant,
         startsUntil: Instant,
-    ): Int
+    ): List<Long>
 
-    @Modifying
     @Query(
         value =
             """
@@ -114,6 +114,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
               AND r.status IN ('RESERVED', 'ATTENDED') AND m.status <> 'WITHDRAWN' AND r.role = 'INTERVIEWER'
             FOR KEY SHARE OF m FOR SHARE OF i FOR SHARE OF r
             ON CONFLICT (member_id, type, room_id) DO NOTHING
+            RETURNING member_id
             """,
         nativeQuery = true,
     )
@@ -121,7 +122,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
         now: Instant,
         startsAfter: Instant,
         startsUntil: Instant,
-    ): Int
+    ): List<Long>
 
     /** 시작 시각이 (startsAfter, now]인 방에서 결과 도착 알림이 아직 없는 면접자 예약. 열렸는지는 서비스가 판정한다 */
     @Query(
@@ -153,7 +154,6 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
      * 예약에도 FOR SHARE를 거는 이유: 이탈은 방을 바꾸지 않고 예약만 노쇼로 바꿔, 방 잠금을 기다린 뒤에도 옛 예약 상태가 보인다.
      * 잠금 순서(회원, 방, 예약)는 이탈 처리와 같다
      */
-    @Modifying
     @Query(
         value =
             """
@@ -164,13 +164,14 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
               AND m.status <> 'WITHDRAWN' AND i.canceled_at IS NULL
             FOR KEY SHARE OF m FOR SHARE OF i FOR SHARE OF r
             ON CONFLICT (member_id, type, room_id) DO NOTHING
+            RETURNING member_id
             """,
         nativeQuery = true,
     )
     fun insertResultArrived(
         reservationId: Long,
         now: Instant,
-    ): Int
+    ): List<Long>
 
     /** 목록은 `createdAt > cutoff`만 보므로 보이는 알림은 지워지지 않는다 */
     @Modifying

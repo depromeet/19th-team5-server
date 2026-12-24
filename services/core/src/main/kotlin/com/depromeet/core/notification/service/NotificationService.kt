@@ -11,6 +11,7 @@ import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.notification.domain.RoomCancelReason
 import com.depromeet.core.notification.repository.NotificationRepository
 import com.depromeet.core.notification.repository.NotificationWithRoom
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -30,6 +31,7 @@ class NotificationService(
     private val memberService: MemberService,
     private val authorizationService: AuthorizationService,
     private val clock: Clock,
+    private val events: ApplicationEventPublisher,
 ) {
     @Transactional(readOnly = true)
     fun list(
@@ -39,6 +41,15 @@ class NotificationService(
         authorize(Permission.NOTIFICATION_READ, memberId, roles)
         val items = repository.findRecent(memberId, cutoff(clock.instant()))
         return NotificationList(items.count { it.notification.readAt == null }, items)
+    }
+
+    /** 스트림을 열 수 있는 회원인지 확인한다. 연결이 열린 동안 트랜잭션을 잡지 않도록 따로 부른다 */
+    @Transactional(readOnly = true)
+    fun checkReadable(
+        memberId: Long,
+        roles: Set<MemberRole>,
+    ) {
+        authorize(Permission.NOTIFICATION_READ, memberId, roles)
     }
 
     @Transactional
@@ -58,7 +69,11 @@ class NotificationService(
         roomId: Long,
         reason: RoomCancelReason,
         now: Instant,
-    ): Int = repository.insertRoomCanceled(roomId, reason.name, now)
+    ): Int {
+        val memberIds = repository.insertRoomCanceled(roomId, reason.name, now)
+        events.publishCreated(memberIds)
+        return memberIds.size
+    }
 
     /** 탈퇴 트랜잭션 안에서 부른다 */
     @Transactional(propagation = Propagation.MANDATORY)
