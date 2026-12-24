@@ -44,7 +44,7 @@ interface InterviewerLikeRepository : JpaRepository<InterviewerLike, Long> {
 
     /**
      * 면접관 회원이 받은 좋아요 수. 방이 달라도 합치고, 탈퇴한 면접자가 보낸 좋아요는 세지 않는다.
-     * 수를 저장하는 컬럼은 없다 (ADR-0037과 같은 이유)
+     * 수를 저장하는 컬럼은 없다
      */
     @Query(
         value =

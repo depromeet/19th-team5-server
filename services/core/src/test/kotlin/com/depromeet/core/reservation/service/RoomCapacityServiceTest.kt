@@ -3,6 +3,8 @@ package com.depromeet.core.reservation.service
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.insertReserveTicket
+import com.depromeet.core.insertSignupTickets
 import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
@@ -301,15 +303,19 @@ class RoomCapacityServiceTest {
                     "VALUES ('m${memberSeq++}@example.com', '{bcrypt}h', 'MEMBER', '$memberStatus', now(), now()) RETURNING id",
                 Long::class.java,
             )!!
-        jdbc.update(
-            "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, created_at, updated_at) " +
-                "VALUES (?, ?, ?, ?, ?, now(), now())",
-            room,
-            member,
-            role,
-            status,
-            if (status == "CANCELED") "MEMBER" else null,
-        )
+        jdbc.insertSignupTickets(member)
+        val reservation =
+            jdbc.queryForObject(
+                "INSERT INTO reservation (room_id, member_id, role, status, cancel_reason, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, ?, now(), now()) RETURNING id",
+                Long::class.java,
+                room,
+                member,
+                role,
+                status,
+                if (status == "CANCELED") "MEMBER" else null,
+            )!!
+        jdbc.insertReserveTicket(reservation)
         return member
     }
 

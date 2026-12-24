@@ -14,6 +14,7 @@ import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.notification.service.NotificationService
+import com.depromeet.core.reservation.service.ReservationService
 import com.depromeet.core.reservation.service.RoomRequestService
 import com.depromeet.core.resume.service.CoverLetterService
 import com.depromeet.core.resume.service.ExperienceService
@@ -44,6 +45,7 @@ class AuthService(
     private val experienceService: ExperienceService,
     private val coverLetterService: CoverLetterService,
     private val portfolioService: PortfolioService,
+    private val reservationService: ReservationService,
     private val roomRequestService: RoomRequestService,
     private val notificationService: NotificationService,
     private val privacyTerms: PrivacyTerms,
@@ -70,7 +72,7 @@ class AuthService(
             checkNotNull(
                 transaction.execute {
                     emailVerificationService.consume(verificationToken, EmailVerificationPurpose.SIGNUP, email)
-                    memberService.signupEncoded(email, hash, privacyVersion)
+                    memberService.signupEncoded(email, hash, privacyVersion).also { reservationService.grantSignupTickets(it.id!!) }
                 },
             )
         return issue(member)

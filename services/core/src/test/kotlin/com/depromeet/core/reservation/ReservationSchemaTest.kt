@@ -115,6 +115,20 @@ class ReservationSchemaTest {
     }
 
     @Test
+    fun `한 예약의 환불 내역은 한 번만 들어간다`() {
+        reserve("CANCELED")
+
+        fun refund() =
+            jdbc.update(
+                "INSERT INTO ticket_transaction (member_id, type, amount, reservation_id, created_at) " +
+                    "SELECT member_id, 'REFUND', 1, id, now() FROM reservation",
+            )
+        refund()
+
+        assertThatThrownBy { refund() }.isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
     fun `모르는 역할과 상태는 저장되지 않는다`() {
         assertThatThrownBy { reserve("RESERVED", role = "OBSERVER") }.isInstanceOf(DataIntegrityViolationException::class.java)
         assertThatThrownBy { reserve("WAITING") }.isInstanceOf(DataIntegrityViolationException::class.java)

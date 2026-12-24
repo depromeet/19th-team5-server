@@ -46,7 +46,7 @@ data class NotificationResponse(
             )
         }
 
-        /** 저장하지 않고 지금 예약 상태로 정한다. 취소 뒤에 이탈 보고가 오면 환불이 되돌려진다 (INT-11, ADR-0037) */
+        /** 저장하지 않고 지금 예약 상태로 정한다. 취소 뒤에 이탈 보고가 오면 환불이 되돌려진다 (INT-11) */
         private fun ticketRefunded(item: NotificationWithRoom): Boolean? =
             item.reservation
                 .takeIf { item.notification.type == NotificationType.ROOM_CANCELED && it.role == ReservationRole.INTERVIEWEE }

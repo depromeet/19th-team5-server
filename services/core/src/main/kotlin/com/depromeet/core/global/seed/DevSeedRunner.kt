@@ -63,9 +63,10 @@ class DevSeedRunner(
 
         documents(user1, user2, user3, now)
         rooms(user1, user2, user3, now)
+        tickets(now)
     }
 
-    /** 시험 데이터만 지운다. 평가·질문·알림·예약·요청·서류를 참조 순서대로 지우고, 방은 제목으로 찾는다 */
+    /** 시험 데이터만 지운다. 평가·질문·알림·면접권 내역·예약·요청·서류를 참조 순서대로 지우고, 방은 제목으로 찾는다 */
     private fun clear() {
         val seedMembers = "SELECT id FROM member WHERE email LIKE '%@$EMAIL_DOMAIN'"
         val seedRooms = "SELECT id FROM interview_room WHERE title LIKE '$ROOM_PREFIX%'"
@@ -79,10 +80,30 @@ class DevSeedRunner(
         )
         jdbc.update("DELETE FROM room_request WHERE member_id IN ($seedMembers) OR room_id IN ($seedRooms)")
         jdbc.update("DELETE FROM notification WHERE reservation_id IN ($seedReservations) OR room_id IN ($seedRooms)")
+        jdbc.update("DELETE FROM ticket_transaction WHERE member_id IN ($seedMembers) OR reservation_id IN ($seedReservations)")
         jdbc.update("DELETE FROM reservation WHERE id IN ($seedReservations)")
         jdbc.update("DELETE FROM interview_room WHERE id IN ($seedRooms)")
         jdbc.update("DELETE FROM experience WHERE member_id IN ($seedMembers)")
         jdbc.update("DELETE FROM cover_letter WHERE member_id IN ($seedMembers)")
+    }
+
+    /** 가입 2장과, 위에서 넣은 예약의 차감·환불·보상 내역 */
+    private fun tickets(now: Instant) {
+        val seedMembers = "SELECT id FROM member WHERE email LIKE '%@$EMAIL_DOMAIN'"
+        jdbc.update(
+            "INSERT INTO ticket_transaction (member_id, type, amount, created_at) SELECT id, 'SIGNUP', 2, ? FROM ($seedMembers) m",
+            ts(now),
+        )
+        jdbc.update(
+            "INSERT INTO ticket_transaction (member_id, type, amount, reservation_id, created_at) " +
+                "SELECT v.member_id, t.type, t.amount, v.id, ? FROM reservation v " +
+                "JOIN (VALUES (1, 'RESERVE', -1), (2, 'REFUND', 1), (3, 'REWARD', 1)) AS t (seq, type, amount) ON CASE t.type " +
+                "WHEN 'RESERVE' THEN v.role = 'INTERVIEWEE' " +
+                "WHEN 'REFUND' THEN v.role = 'INTERVIEWEE' AND v.status = 'CANCELED' " +
+                "ELSE v.rewarded_at IS NOT NULL END " +
+                "WHERE v.member_id IN ($seedMembers) ORDER BY v.id, t.seq",
+            ts(now),
+        )
     }
 
     /** 계정이 없을 때만 만든다. 있으면 id를 그대로 돌려준다 */

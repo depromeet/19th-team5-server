@@ -21,7 +21,7 @@ enum class ReservationCancelReason {
 
 /**
  * 회원 한 명이 방 하나에 한 역할로 잡은 자리 (docs/design/reservation.md 「예약과 면접권」).
- * 같은 방을 취소하고 다시 예약하면 새 행이 생긴다. 면접권은 저장하지 않고 이 행들에서 계산한다 (ADR-0037).
+ * 같은 방을 취소하고 다시 예약하면 새 행이 생긴다. 면접권 증감은 `ticket_transaction`에 따로 남긴다 (ADR-0063).
  * 취소와 방 취소는 조건부 UPDATE로 바꾼다 ([com.depromeet.core.reservation.repository.ReservationRepository]).
  */
 @Entity

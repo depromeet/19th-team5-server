@@ -86,24 +86,17 @@ class DevSeedRunnerTest {
     }
 
     @Test
-    fun `면접권 잔액이 음수가 되지 않는다`() {
+    fun `다시 돌려도 면접권은 user1과 user2가 1장이고 user3이 3장이다`() {
+        runner().seed()
         runner().seed()
 
-        jdbc.queryForList("SELECT id FROM member WHERE role = 'MEMBER'", Long::class.java).forEach { id ->
-            val used =
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM reservation WHERE member_id = ? AND role = 'INTERVIEWEE' AND status <> 'CANCELED'",
-                    Int::class.java,
-                    id,
-                )!!
-            val rewarded =
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM reservation WHERE member_id = ? AND rewarded_at IS NOT NULL",
-                    Int::class.java,
-                    id,
-                )!!
-            assertThat(2 - used + rewarded).isGreaterThanOrEqualTo(1)
-        }
+        val balances =
+            jdbc.queryForList(
+                "SELECT sum(t.amount) FROM ticket_transaction t JOIN member m ON m.id = t.member_id " +
+                    "WHERE m.role = 'MEMBER' GROUP BY m.email ORDER BY m.email",
+                Int::class.java,
+            )
+        assertThat(balances).containsExactly(1, 1, 3)
     }
 
     @Test
