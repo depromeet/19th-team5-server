@@ -30,7 +30,7 @@ core의 `reservation` 모듈이 면접방, 예약, 면접권, 개설 요청을 �
 
 - 예약, 면접권, 동시에 마지막 자리를 누르는 경합. 순서 2에서 잠금 방식과 함께 정하고 ADR로 남긴다
 - 운영자 방 수정. 명세대로 취소하고 새로 등록한다
-- 운영자 화면. API 계약만 둔다
+- 운영자 화면과 운영자용 조회. [관리자 설계](admin.md)에 있다
 - 방끼리 시간이 겹치는지 검사. 같은 시각에 방이 여러 개 있을 수 있다. 회원이 겹치는 방을 예약하지 못하게 하는 것은 예약 쪽(RSV-07)이다
 - 개설 요청과 방 연결(`roomRequestId`). 순서 3에서 등록 API에 더했다. 「개설 요청」을 본다
 - 알림 (방 취소 알림 등)
@@ -167,10 +167,11 @@ ORDER BY r.starts_at, r.id;
 ### 운영자 방 취소
 
 1. 방 행을 `FOR UPDATE`로 잠근다. 없으면 404
-2. 이미 취소됐으면 아무것도 하지 않고 204 (같은 요청을 다시 보내도 된다)
+2. 이미 취소됐으면 409 `ADMIN_ACTION_CONFLICT`. 두 번째 운영자의 사유가 조용히 버려지지 않게 한다
 3. `now >= starts_at`이면 409 `RESERVATION_LOCKED`
-4. `canceled_at = now`
+4. `canceled_at = now`, `cancel_reason = OPERATOR`
 5. (순서 2) 같은 트랜잭션에서 그 방의 예약을 `CANCELED`(`ROOM_CANCELED`)로 바꾼다. 면접자는 환불 내역도 함께 남는다 (「예약과 면접권」)
+6. 같은 트랜잭션에서 감사 로그를 남긴다 ([관리자 설계](admin.md) 「감사 로그」)
 
 - 1의 잠금은 순서 2의 예약과 같은 방 행에서 만나게 하려는 것이다. 예약은 회원 행 다음에 이 방 행을 잠그고(ADR-0036), 방 취소는 방 행을 잠근다. 회원 행은 환불 내역을 넣을 때 외래 키 확인으로만 잡는다 (ADR-0063)
 
@@ -183,12 +184,12 @@ ORDER BY r.starts_at, r.id;
 | GET | `/api/v1/interview-rooms` | `room:list` | 200 |
 | GET | `/api/v1/interview-rooms/{roomId}` | `room:read` | 200 |
 | POST | `/api/v1/admin/interview-rooms` | `room:create` | 201 |
-| DELETE | `/api/v1/admin/interview-rooms/{roomId}` | `room:cancel` | 204 |
+| POST | `/api/v1/admin/interview-rooms/{roomId}/cancel` | `room:cancel` | 204 |
 
 - 방 목록·상세는 로그인한 회원 누구나 본다. 온보딩 전 회원과 이용 제한 회원도 본다(예약 API 명세 「조회는 된다」). 탈퇴한 회원의 토큰은 401 `INVALID_TOKEN`
 - 운영자 API는 `ADMIN` 역할이 아니면 403 `FORBIDDEN`
-- 에러: 400 `INVALID_REQUEST`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `RESERVATION_LOCKED`(시작한 방 취소). 새 에러 코드는 `RESERVATION_LOCKED` 하나다
-- `POST` 응답에 `Location` 헤더는 넣지 않는다. 운영자 API에 방 단건 조회가 없다
+- 에러: 400 `INVALID_REQUEST`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `RESERVATION_LOCKED`(시작한 방 취소), 409 `ADMIN_ACTION_CONFLICT`(이미 취소된 방)
+- `POST` 응답에 `Location` 헤더는 넣지 않는다
 
 ### 정할 것
 
@@ -238,7 +239,7 @@ ORDER BY r.starts_at, r.id;
 | 목록 | `role` 없음, 없는 `role`, `date` 형식 틀림 | 400 |
 | 상세 | 공개 전 / 없는 ID | 둘 다 404, 본문 같음 |
 | 상세 | 취소된 방 | 200, `CANCELED` |
-| 취소 | 정상 / 다시 취소 | 204 / 204 |
+| 취소 | 정상 / 다시 취소 | 204 / 409 `ADMIN_ACTION_CONFLICT` |
 | 취소 | 시작 시각 이후 | 409 `RESERVATION_LOCKED` |
 
 ## 개설 요청 (순서 3)
@@ -408,6 +409,8 @@ SELECT COALESCE(sum(amount), 0) FROM ticket_transaction WHERE member_id = :membe
 | `REFUND` | 면접자 예약이 `CANCELED`가 됨 (`TKT-02`) | +1 | 있음 |
 | `REFUND_REVERSAL` | 환불된 뒤 중도 이탈 보고가 와 `NO_SHOW`로 바뀜 (`INT-11`) | -1 | 있음 |
 | `REWARD` | 면접관이 평가표를 모두 냄 (`TKT-03`) | +1 | 있음 |
+| `ADMIN_GRANT` | 운영자 지급(`OPS-03`), 장애 보상(`OPS-02`) | +n | 장애 보상만 있음 |
+| `ADMIN_REVOKE` | 운영자 회수(`OPS-03`) | -n | 없음 |
 | `CARRYOVER` | V25를 적용할 때 이미 가입한 회원의 잔액 | 그때의 잔액 | 없음 |
 
 - 종류별 `amount`와 `reservation_id`는 `CHECK`가, 한 예약에 같은 종류가 하나인 것은 `UNIQUE (reservation_id, type)`이 지킨다
@@ -478,7 +481,7 @@ LIMIT 1;
 순서 1의 운영자 방 취소 흐름 5번 자리다.
 
 ```
-1~4. 기존 그대로 (방 행 FOR UPDATE, 이미 취소 204, 시작 후 409, canceled_at = now)
+1~4. 기존 그대로 (방 행 FOR UPDATE, 이미 취소·시작 후 409, canceled_at = now)
 5.   UPDATE reservation SET status = 'CANCELED', cancel_reason = 'ROOM_CANCELED', updated_at = :now
      WHERE room_id = 31 AND status = 'RESERVED'
      같은 문장으로 면접자 예약마다 `REFUND` 내역을 넣는다
@@ -550,7 +553,7 @@ LIMIT 1;
 - 시간이 겹치는 방(차이 49분 59초는 `ALREADY_RESERVED`, 50분은 통과), 같은 방 중복
 - 면접관은 면접권 0장이어도 되고 서류가 없어도 된다. 면접자는 경험 0개면 `PROFILE_INCOMPLETE`(`requiredOneOf` 포함), 면접권 0장이면 `NOT_ENOUGH_TICKETS`
 - 면접자 예약 뒤 `ticketBalance`가 1 줄고, 취소하면 돌아온다. 다시 예약하면 새 `id`
-- 방 취소: 예약자 모두 `CANCELED`(`ROOM_CANCELED`), 면접자 잔액 복구, 다시 취소해도 같은 결과
+- 방 취소: 예약자 모두 `CANCELED`(`ROOM_CANCELED`), 면접자 잔액 복구, 다시 취소하면 409이고 잔액은 그대로
 - 취소: 남의 예약·없는 예약 404, 이미 취소 204, 시작 1시간 전부터 409
 - 탈퇴 회원의 예약은 남은 자리에 세지 않고 `GET /reservations`는 401
 - `myReservationId`가 목록·상세에 채워지고 취소하면 `null`
@@ -581,7 +584,7 @@ LIMIT 1;
 1. 스케줄러(`room-capacity.interval`, 기본 1분)가 `starts_at <= now + 1시간`인 미검사·미취소 방을 (시작 시각, ID) 순으로 50개씩 읽는다. 앞 방이 계속 실패해도 뒤 방으로 넘어가도록 마지막으로 읽은 방을 커서로 넘긴다
 2. 방마다 새 트랜잭션에서 방 행을 `FOR UPDATE`로 잠그고 취소·검사 여부와 마감 여부를 다시 확인한다. 이미 처리된 방이면 건너뛴다
 3. 취소되지 않은 예약을 역할별로 센다. 탈퇴한 회원은 뺀다(`countTaken`, MEM-14). `ATTENDED`·`NO_SHOW`도 센다
-4. `capacity_checked_at`을 채우고, 인원이 모자라면 `canceled_at`을 채우고 그 방의 `RESERVED` 예약을 모두 `CANCELED`/`ROOM_CANCELED`로 바꾼다(`cancelAllOfRoom`, 운영자 방 취소와 같다)
+4. `capacity_checked_at`을 채우고, 인원이 모자라면 `canceled_at`과 `cancel_reason = UNDERSTAFFED`를 채우고 그 방의 `RESERVED` 예약을 모두 `CANCELED`/`ROOM_CANCELED`로 바꾼다(`cancelAllOfRoom`, 운영자 방 취소와 같다)
 
 - 면접자 예약이 `CANCELED`가 되면 같은 문장으로 `REFUND` 내역이 들어가 1장이 돌아온다 (ADR-0063). 면접관은 보상(`rewarded_at`)을 받기 전이라 바뀌는 것이 없다
 - 한 방이 실패해도 나머지는 계속하고, 실패한 방은 검사하지 않은 채 남아 다음 주기에 다시 시도한다

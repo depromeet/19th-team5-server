@@ -374,6 +374,41 @@ docker compose up -d --build --wait
   commit;"
   ```
 
+- 관리자 API(`V26`)가 생긴 DB에서 그 직전 버전(`V25`)으로 되돌릴 때는 감사 로그와 운영자 지급 내역을 남긴 채 스키마만 풀었다가, 다시 올리기 전에 조인다. `flyway_schema_history`는 건드리지 않는다. 자기보다 새 버전이 적용된 DB는 Flyway가 그대로 받아들인다.
+
+  되돌릴 커밋을 올리기 전에 실행한다. 운영자가 삭제한 채팅은 옛 버전에서 다시 보이므로 행을 지운다. 지운 본문은 되살릴 수 없고, 삭제한 사실은 감사 로그에 남는다.
+
+  ```bash
+  docker compose stop core
+  docker compose exec -T postgres psql -U core -d core -v ON_ERROR_STOP=1 -c "
+  begin;
+  delete from lobby_chat_message where deleted_at is not null;
+  alter table interview_room drop constraint ck_interview_room_cancel_reason;
+  alter table notification add column cancel_reason varchar(30);
+  update notification n set cancel_reason = r.cancel_reason from interview_room r where r.id = n.room_id and n.type = 'ROOM_CANCELED';
+  alter table notification add constraint ck_notification_cancel_reason check (
+    (type = 'ROOM_CANCELED') = (cancel_reason is not null) and cancel_reason in ('OPERATOR', 'UNDERSTAFFED'));
+  delete from audit_log where room_id in (select id from interview_room where title like '[시험]%');
+  commit;"
+  ```
+
+  `V26`이 있는 버전을 다시 올리기 전에 실행한다. 되돌린 동안 취소된 방의 사유를 채우고, 그동안 탈퇴한 회원의 작업 사유를 지운다.
+
+  ```bash
+  docker compose stop core
+  docker compose exec -T postgres psql -U core -d core -v ON_ERROR_STOP=1 -c "
+  begin;
+  update interview_room set cancel_reason = case
+    when canceled_at < starts_at and canceled_at is distinct from capacity_checked_at then 'OPERATOR'
+    else 'UNDERSTAFFED' end
+  where canceled_at is not null and cancel_reason is null;
+  alter table interview_room add constraint ck_interview_room_cancel_reason check (
+    (canceled_at is null) = (cancel_reason is null) and cancel_reason in ('OPERATOR', 'UNDERSTAFFED'));
+  alter table notification drop column cancel_reason;
+  update audit_log set reason = null where member_id in (select id from member where status = 'WITHDRAWN');
+  commit;"
+  ```
+
 - `.env`만 바꿨으면 `--build` 없이 `docker compose up -d --wait`로 바뀐 서비스만 다시 만든다.
 
 ## 재부팅한 뒤
@@ -481,4 +516,4 @@ docker compose up -d --wait realtime
 
 ### 7. 시연이 끝나면
 
-로컬이면 `.env`에서 `REALTIME_DEMO_INTERVIEW_IDS`를 지우고 realtime을 다시 만든 뒤, 운영자 계정으로 시연방을 취소한다(`DELETE /api/v1/admin/interview-rooms/{roomId}`). 공용 서버의 상시 시연방은 그대로 둔다.
+로컬이면 `.env`에서 `REALTIME_DEMO_INTERVIEW_IDS`를 지우고 realtime을 다시 만든 뒤, 운영자 계정으로 시연방을 취소한다(`POST /api/v1/admin/interview-rooms/{roomId}/cancel`, 본문 `{"reason":"시연 종료"}`). 공용 서버의 상시 시연방은 그대로 둔다.
