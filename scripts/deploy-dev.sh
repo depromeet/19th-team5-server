@@ -175,6 +175,7 @@ check "GET /actuator/health" 200 "$(http "$BASE/actuator/health")"
 check "GET /swagger-ui/index.html" 200 "$(http "$BASE/swagger-ui/index.html")"
 check "GET /v3/api-docs" 200 "$(http "$BASE/v3/api-docs")"
 check "GET /ws (티켓 없음)" 401 "$(http "$BASE/ws")"
+check "관리자 서버 GET /login" 200 "$(http http://127.0.0.1:8082/login)"
 
 PROFILE="$(docker compose exec -T core printenv SPRING_PROFILES_ACTIVE </dev/null 2>/dev/null | tr -d '\r\n')"
 check "core 활성 프로필" "$EXPECT" "$PROFILE"
