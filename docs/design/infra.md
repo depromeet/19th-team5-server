@@ -1,6 +1,6 @@
 # 인프라 설계
 
-담당: younghun | 최종 갱신: 2026-12-10
+담당: younghun | 최종 갱신: 2026-12-24
 
 ## 개요
 
@@ -10,7 +10,7 @@
 
 **목표**
 
-- 팀원 누구나 JDK나 Go를 설치하지 않고 `docker compose up` 한 번으로 `postgres`, `seaweedfs`(로컬 S3), `core`, `realtime` 전체 백엔드 스택을 같은 환경에서 띄운다.
+- 팀원 누구나 JDK나 Go를 설치하지 않고 `docker compose up` 한 번으로 `postgres`, `seaweedfs`(로컬 S3), `core`, `realtime`, `admin` 전체 백엔드 스택을 같은 환경에서 띄운다.
 - 단일 머신 로컬 개발(`127.0.0.1`)과 같은 와이파이 LAN·임시 VM 다중 노트북 시연(`0.0.0.0` + 외부 IP)을 같은 `compose.yaml`과 환경 변수만으로 전환한다.
 - 같은 `compose.yaml`을 클라우드 VM 한 대에 띄워, FE 배포본(HTTPS)과 팀원이 함께 쓰는 공용 개발 서버를 둔다.
 - 실행 중인 전체 스택을 블랙박스로 검증하는 E2E 테스트 구조를 제공한다.
@@ -31,7 +31,9 @@ flowchart LR
         rt["realtime (:8081, UDP/TCP :50000)"]
         pg["postgres (:5432)"]
         s3["seaweedfs (:8333, S3)"]
+        admin["admin (:8082)"]
     end
+    operator["운영자 브라우저"]
 
     client -- "HTTP :8080" --> core
     client -- "WebSocket :8081" --> rt
@@ -41,6 +43,8 @@ flowchart LR
     client -- "HTTP :8333 (포트폴리오 PDF 직접 업로드·열람)" --> s3
     rt -- "JWKS http://core:8080" --> core
     rt -- "gRPC core:9090" --> core
+    operator -- "HTTP :8082" --> admin
+    admin -- "REST http://core:8080" --> core
 ```
 
 | 서비스 | 이미지·빌드 | 역할 | 준비 확인 |
@@ -49,12 +53,14 @@ flowchart LR
 | `seaweedfs` | `chrislusf/seaweedfs:4.57` | 포트폴리오 PDF를 두는 로컬 S3. 서명 검증이 켜져 있다 (`seaweedfs-data` 볼륨 유지, [ADR-0045](../adr/0045-infra-use-seaweedfs-for-local-s3.md)) | `GET http://localhost:9333/cluster/status` (컨테이너 안) |
 | `core` | `services/core/Dockerfile` (`eclipse-temurin:21-jdk` → `21-jre-alpine`, 비루트 `app`) | 핵심 REST API, JWKS, gRPC 서버(`:9090`, `GetInterview`). Docker 빌드 컨텍스트는 저장소 루트다(`proto/`를 읽는다) | `GET http://localhost:8080/actuator/health` |
 | `realtime` | `services/realtime/Dockerfile` (`golang:1.27` → `gcr.io/distroless/static-debian12:nonroot`) | 면접방 WebSocket, 공간·진행, Pion WebRTC SFU | `core` healthy 후 기동, 외부에서는 `GET /ws`의 HTTP `401` 응답으로 준비 확인 |
+| `admin` | `services/admin/Dockerfile` (`golang:1.27` → `gcr.io/distroless/static-debian12:nonroot`) | 관리자 페이지 | `core` healthy 후 기동, `GET /login`의 `200` 응답으로 확인 |
 
 ### 기동 순서와 `core` 재시작 제약
 
-- 기동 순서: `postgres`, `seaweedfs` (`service_healthy`) → `core` (`service_healthy`) → `realtime` (기동 직후 `http://core:8080/.well-known/jwks.json` 조회).
+- 기동 순서: `postgres`, `seaweedfs` (`service_healthy`) → `core` (`service_healthy`) → `realtime` (기동 직후 `http://core:8080/.well-known/jwks.json` 조회), `admin`.
 - `core`의 `local`·`dev` 프로필은 기동할 때마다 고정 `kid`(`local-key1`)로 새 임시 RSA 서명 키를 생성한다. `core`만 재시작되면 `realtime`의 JWKS 캐시(최대 5분)와 서명 키가 어긋나 티켓 검증이 `401`로 거절된다.
 - 이를 막기 위해 `compose.yaml`의 `realtime.depends_on.core`에 `restart: true`를 설정해 `core`가 재시작되면 `realtime`도 함께 재시작한다.
+- `admin`은 함께 재시작하지 않는다. 옛 키로 서명한 액세스 토큰이 `401`을 받으면 DB에 남아 있는 리프레시 토큰으로 재발급하므로 운영자 세션이 유지된다.
 
 ## 네트워크와 포트
 
@@ -67,6 +73,7 @@ flowchart LR
 | `core` | `${BIND_HOST:-127.0.0.1}:8080` | `8080/tcp` | 핵심 REST API 및 JWKS |
 | `realtime` | `${BIND_HOST:-127.0.0.1}:8081` | `8081/tcp` | WebSocket 시그널링 (`/ws`) |
 | `realtime` | `${BIND_HOST:-127.0.0.1}:50000` | `50000/udp`, `50000/tcp` | WebRTC 음성 미디어 (UDP mux, ICE-TCP mux) |
+| `admin` | `127.0.0.1:8082` | `8082/tcp` | 관리자 페이지. `BIND_HOST`를 따르지 않는다. 공용 개발 서버에서는 Caddy로만 들어온다 |
 
 ### 컨테이너 내부 주소와 외부 주소 분리
 
@@ -128,6 +135,7 @@ flowchart LR
 | `services/realtime/test/e2e/protocol/` | Go 클라이언트(HTTP, `coder/websocket`, Pion)가 프로토콜을 직접 주고받는다 | `go test -tags=e2e ./test/e2e/protocol` |
 | `services/realtime/test/e2e/browser/stack/` | Chrome(Playwright)이 가짜 마이크로 FE처럼 주고받는다 | `test/e2e/browser`에서 `npm run test:stack` |
 | `services/core/src/test/kotlin/com/depromeet/core/e2e/` | JDK `HttpClient`가 core와 S3를 직접 부른다(포트폴리오 업로드) | `services/core`에서 `E2E_CORE_URL=... ./gradlew cleanTest test --tests '*PortfolioE2eTest'`. 변수가 없으면 건너뛴다 |
+| `services/admin/test/e2e/` | Go HTTP 클라이언트가 관리자 화면을 연다. 감사 로그가 남으므로 로컬 Compose 전용이다 | `services/admin`에서 `go test -count=1 -tags=e2e ./test/e2e` |
 
 `test/e2e/browser/tests/`의 기존 Playwright 시나리오는 이 구조가 아니라 `cmd/realtime-dev`(가짜 core)를 상대로 음성 세부 동작을 검증한다.
 
@@ -137,6 +145,7 @@ flowchart LR
 | --- | --- | --- |
 | `E2E_CORE_URL` | `http://localhost:8080` | core 주소 |
 | `E2E_REALTIME_URL` | `ws://localhost:8081` | realtime 주소 |
+| `E2E_ADMIN_URL` | `http://localhost:8082` | 관리자 서버 주소 |
 | `E2E_DEMO_INTERVIEW_ID` | (비어 있음) | realtime의 `-demo_interview_ids`에 든 시연방 ID 하나. 비어 있으면 면접 시나리오를 건너뛴다 |
 | `E2E_SEED_PASSWORD` | `1234` | 시험 계정 비밀번호. `DEV_SEED_PASSWORD`와 같은 값이어야 한다 |
 | `E2E_APP_ORIGIN` | `http://localhost:3000` | 브라우저 테스트의 페이지 출처. realtime의 `REALTIME_ORIGINS`에 들어 있어야 한다. 포트폴리오 E2E에서는 설정했을 때만 S3 응답의 CORS 헤더를 확인한다(기본값 없음) |
@@ -167,6 +176,7 @@ flowchart LR
         caddy["Caddy (:80, :443)"]
         core["core (:8080)"]
         rt["realtime (:8081, :50000 udp/tcp)"]
+        admin["admin (127.0.0.1:8082)"]
         pg["postgres (127.0.0.1:5432)"]
     end
     b -- "https /api" --> fe
@@ -175,6 +185,9 @@ flowchart LR
     b -- "WebRTC udp/tcp :50000" --> rt
     caddy -- "/ws*" --> rt
     caddy -- "그 밖의 경로" --> core
+    op["운영자 브라우저"] -- "https admin.도메인" --> caddy
+    caddy -- "admin.도메인" --> admin
+    admin -- "REST (Compose 내부)" --> core
     core --> pg
     rt -- "JWKS, gRPC :9090 (Compose 내부)" --> core
 ```
@@ -183,7 +196,7 @@ flowchart LR
 
 | 항목 | 공용 개발 서버 | 이유 |
 | --- | --- | --- |
-| TLS | 호스트의 Caddy가 `https`·`wss`를 종단하고 `/ws*`는 realtime(8081), 나머지는 core(8080)로 넘긴다. 인증서는 Let's Encrypt로 자동 발급·갱신한다 | FE가 `https` 페이지라 `http`·`ws` 요청은 Mixed Content로 막힌다 |
+| TLS | 호스트의 Caddy가 `https`·`wss`를 종단하고 `/ws*`는 realtime(8081), 나머지는 core(8080)로 넘긴다. `admin.<도메인>`은 관리자 서버(8082)로 넘긴다. 인증서는 Let's Encrypt로 자동 발급·갱신한다 | FE가 `https` 페이지라 `http`·`ws` 요청은 Mixed Content로 막힌다 |
 | 도메인 | 도메인을 사지 않고 `<공인IP>.nip.io`처럼 IP를 담은 와일드카드 DNS를 쓴다 | 도메인을 사지 않고 보통 유효 기간의 인증서를 받는다([ADR-0043](../adr/0043-infra-dev-server-compose-behind-caddy.md)) |
 | 외부 포트 | Lightsail 방화벽에서 TCP 22·80·443과 UDP·TCP 50000만 연다 | 음성은 HTTP가 아니라 Caddy를 거칠 수 없다. `BIND_HOST=0.0.0.0`이라 8080·8081도 모든 인터페이스에 바인딩된다. Lightsail 방화벽은 공인 IP로 오는 트래픽만 거른다(아래 "알려진 한계") |
 | 음성 주소 | `REALTIME_PUBLIC_IP`에 VM 고정 IP를 준다 | 컨테이너는 사설 IP만 보므로 SDP host 후보를 공인 IP로 바꿔야 한다(위 "컨테이너 내부 주소와 외부 주소 분리") |
@@ -211,4 +224,5 @@ flowchart LR
 - [별도 API Gateway를 두지 않는다](../adr/0011-auth-no-gateway.md)
 - [realtime은 방 입장 시 core의 GetInterview gRPC로 예약 정보를 조회한다](../adr/0030-room-get-interview-over-grpc.md)
 - [realtime이 JWKS 캐시를 직접 갖고 예약 조회 후 면접 진행을 시작한다](../adr/0031-realtime-own-jwks-cache-and-start-interview-after-reservation.md)
+- [관리자 화면은 별도 Go 서버가 HTML로 그리고 core의 REST API만 부른다](../adr/0065-admin-separate-go-server.md)
 - [공용 개발 서버는 VM 한 대에 Compose를 띄우고 호스트의 Caddy로 TLS를 종단한다](../adr/0043-infra-dev-server-compose-behind-caddy.md)
