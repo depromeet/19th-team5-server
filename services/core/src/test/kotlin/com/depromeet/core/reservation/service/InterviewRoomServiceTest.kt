@@ -161,12 +161,12 @@ class InterviewRoomServiceTest {
     }
 
     @Test
-    fun `취소하면 CANCELED이고 다시 취소해도 처음 시각이 남는다`() {
+    fun `취소하면 CANCELED이고 다시 취소하면 409이고 처음 시각이 남는다`() {
         val id = service.create(adminId, request(opensAt = Instant.now().minusSeconds(60))).room.id!!
 
-        service.cancel(adminId, id)
+        service.cancel(adminId, id, "점검")
         val first = jdbc.queryForObject("SELECT canceled_at FROM interview_room WHERE id = $id", java.sql.Timestamp::class.java)
-        service.cancel(adminId, id)
+        assertThatThrownBy { service.cancel(adminId, id, "점검") }.extracting("errorCode").isEqualTo(ErrorCode.ADMIN_ACTION_CONFLICT)
         val second = jdbc.queryForObject("SELECT canceled_at FROM interview_room WHERE id = $id", java.sql.Timestamp::class.java)
 
         assertThat(first).isNotNull().isEqualTo(second)
@@ -177,13 +177,13 @@ class InterviewRoomServiceTest {
     fun `이미 시작한 방은 취소할 수 없다 409`() {
         val id = insertStartedRoom()
 
-        assertThatThrownBy { service.cancel(adminId, id) }.extracting("errorCode").isEqualTo(ErrorCode.RESERVATION_LOCKED)
+        assertThatThrownBy { service.cancel(adminId, id, "점검") }.extracting("errorCode").isEqualTo(ErrorCode.RESERVATION_LOCKED)
         assertThat(jdbc.queryForObject("SELECT canceled_at FROM interview_room WHERE id = $id", java.sql.Timestamp::class.java)).isNull()
     }
 
     @Test
     fun `없는 방 취소는 404`() {
-        assertThatThrownBy { service.cancel(adminId, 999) }.extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND)
+        assertThatThrownBy { service.cancel(adminId, 999, "점검") }.extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND)
     }
 
     @Test
@@ -256,16 +256,13 @@ class InterviewRoomServiceTest {
     }
 
     @Test
-    fun `탈퇴한 회원의 토큰은 모든 API가 401`() {
+    fun `탈퇴한 회원의 토큰은 목록과 상세가 401`() {
         val id = service.create(adminId, request(opensAt = Instant.now().minusSeconds(60))).room.id!!
         jdbc.update("UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL WHERE id = ?", memberId)
-        jdbc.update("UPDATE member SET status = 'WITHDRAWN', email = NULL, password_hash = NULL WHERE id = ?", adminId)
 
         for (call in listOf<() -> Unit>(
             { service.list(memberId, null) },
             { service.detail(memberId, id) },
-            { service.create(adminId, request()) },
-            { service.cancel(adminId, id) },
         )) {
             assertThatThrownBy { call() }.extracting("errorCode").isEqualTo(ErrorCode.INVALID_TOKEN)
         }

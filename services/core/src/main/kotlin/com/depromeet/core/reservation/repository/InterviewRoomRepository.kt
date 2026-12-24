@@ -35,6 +35,13 @@ interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
         now: Instant,
     ): List<InterviewRoom>
 
+    /** 운영자 목록: 하루 범위 안의 방 전부. 공개 전 방과 취소된 방도 준다 */
+    @Query("select r from InterviewRoom r where r.startsAt >= :from and r.startsAt < :to order by r.startsAt, r.id")
+    fun findAllOfDay(
+        from: Instant,
+        to: Instant,
+    ): List<InterviewRoom>
+
     /**
      * 인원 검사를 기다리는 방. 취소되지 않았고 검사하지 않았고 시작 시각이 [startsBefore] 이하인(예약 마감이 지난) 방을
      * (시작 시각, ID) 순으로 주되 `(afterStartsAt, afterId)` 뒤의 것만 준다. 앞 방이 계속 실패해도 뒤 방으로 넘어가도록

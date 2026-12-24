@@ -58,7 +58,7 @@ class RoomCanceledNotificationTest {
         val interviewee = member().also { reserve(room, it, INTERVIEWEE) }
         val interviewer = member().also { reserve(room, it, INTERVIEWER) }
 
-        roomService.cancel(member(), room)
+        roomService.cancel(member(), room, "점검")
 
         assertThat(rows())
             .containsExactlyInAnyOrder(Row(interviewee, "OPERATOR", true), Row(interviewer, "OPERATOR", null))
@@ -138,7 +138,7 @@ class RoomCanceledNotificationTest {
         val interviewee = member().also { reserve(room, it, INTERVIEWEE, "RESERVED") }
         val interviewer = member().also { reserve(room, it, INTERVIEWER, "RESERVED") }
 
-        roomService.cancel(member(), room)
+        roomService.cancel(member(), room, "점검")
         lifecycleService.cancel(room, Instant.now())
         lifecycleService.closeRoom(room)
 
@@ -158,7 +158,7 @@ class RoomCanceledNotificationTest {
                     memberService.lockForWithdrawal(member).withdraw(Instant.now())
                     // 이메일(unique)을 지우는 UPDATE가 나가면 행 잠금이 FOR UPDATE로 올라간다
                     memberRepository.flush()
-                    val future = executor.submit { roomService.cancel(admin, room) }
+                    val future = executor.submit { roomService.cancel(admin, room, "점검") }
                     awaitLockWait()
                     future
                 }!!
@@ -180,7 +180,7 @@ class RoomCanceledNotificationTest {
             TransactionTemplate(transactionManager).execute {
                 memberService.lockForWithdrawal(member).withdraw(Instant.now())
                 // 탈퇴 잠금만으로는 취소가 기다리지 않는다
-                executor.submit { roomService.cancel(admin, room) }.get(10, TimeUnit.SECONDS)
+                executor.submit { roomService.cancel(admin, room, "점검") }.get(10, TimeUnit.SECONDS)
                 assertThat(notificationCount()).isOne()
                 // AuthService.withdraw처럼 마지막에 알림을 지운다
                 notificationService.deleteAllOf(member)
@@ -193,23 +193,6 @@ class RoomCanceledNotificationTest {
     }
 
     private fun notificationCount(): Long = jdbc.queryForObject("SELECT count(*) FROM notification", Long::class.java)!!
-
-    @Test
-    fun `방 취소 알림은 사유가 있어야 한다`() {
-        val room = room(startsIn = Duration.ofDays(1))
-        val member = member()
-        val reservation = reserve(room, member, INTERVIEWEE)
-
-        assertThatThrownBy {
-            jdbc.update(
-                "INSERT INTO notification (member_id, type, room_id, reservation_id, created_at) " +
-                    "VALUES (?, 'ROOM_CANCELED', ?, ?, now())",
-                member,
-                room,
-                reservation,
-            )
-        }.hasStackTraceContaining("ck_notification_cancel_reason")
-    }
 
     private fun awaitLockWait() {
         val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
@@ -226,7 +209,7 @@ class RoomCanceledNotificationTest {
         reserve(room, member(), INTERVIEWEE, "CANCELED", "MEMBER")
         reserve(room, member("WITHDRAWN"), INTERVIEWEE)
 
-        roomService.cancel(member(), room)
+        roomService.cancel(member(), room, "점검")
 
         assertThat(rows()).isEmpty()
     }
@@ -238,7 +221,7 @@ class RoomCanceledNotificationTest {
         reserve(room, member, INTERVIEWEE, "CANCELED", "MEMBER")
         val again = reserve(room, member, INTERVIEWEE)
 
-        roomService.cancel(member(), room)
+        roomService.cancel(member(), room, "점검")
 
         assertThat(jdbc.queryForList("SELECT reservation_id FROM notification", Long::class.java)).containsExactly(again)
     }
@@ -269,7 +252,7 @@ class RoomCanceledNotificationTest {
         )
         jdbc.execute("CREATE TRIGGER fail_notification BEFORE INSERT ON notification FOR EACH ROW EXECUTE FUNCTION fail_notification()")
         try {
-            assertThatThrownBy { roomService.cancel(admin, room) }.hasStackTraceContaining("notification blocked")
+            assertThatThrownBy { roomService.cancel(admin, room, "점검") }.hasStackTraceContaining("notification blocked")
         } finally {
             jdbc.execute("DROP TRIGGER fail_notification ON notification")
             jdbc.execute("DROP FUNCTION fail_notification()")

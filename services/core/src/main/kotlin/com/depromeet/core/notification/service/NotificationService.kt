@@ -8,7 +8,6 @@ import com.depromeet.core.global.security.AuthorizationService
 import com.depromeet.core.global.security.Permission
 import com.depromeet.core.member.domain.MemberRole
 import com.depromeet.core.member.service.MemberService
-import com.depromeet.core.notification.domain.RoomCancelReason
 import com.depromeet.core.notification.repository.NotificationRepository
 import com.depromeet.core.notification.repository.NotificationWithRoom
 import org.springframework.context.ApplicationEventPublisher
@@ -67,10 +66,9 @@ class NotificationService(
     @Transactional(propagation = Propagation.MANDATORY)
     fun notifyRoomCanceled(
         roomId: Long,
-        reason: RoomCancelReason,
         now: Instant,
     ): Int {
-        val memberIds = repository.insertRoomCanceled(roomId, reason.name, now)
+        val memberIds = repository.insertRoomCanceled(roomId, now)
         events.publishCreated(memberIds)
         return memberIds.size
     }

@@ -1,5 +1,7 @@
 package com.depromeet.core.reservation.web
 
+import com.depromeet.core.audit.ReasonRequest
+import com.depromeet.core.global.error.ErrorCode.ADMIN_ACTION_CONFLICT
 import com.depromeet.core.global.error.ErrorCode.FORBIDDEN
 import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
 import com.depromeet.core.global.error.ErrorCode.NOT_FOUND
@@ -7,6 +9,8 @@ import com.depromeet.core.global.error.ErrorCode.RESERVATION_LOCKED
 import com.depromeet.core.global.error.ErrorCode.ROOM_REQUEST_ALREADY_OPENED
 import com.depromeet.core.global.openapi.ApiErrorCodes
 import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.RoomStatus
+import com.depromeet.core.reservation.service.AdminRoomDetail
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -48,6 +52,29 @@ interface InterviewRoomApi {
 @Tag(name = "운영자 · 면접방", description = "액세스 토큰의 `roles`에 `ADMIN`이 있어야 한다. 아니면 403 FORBIDDEN")
 interface AdminInterviewRoomApi {
     @Operation(
+        summary = "하루의 면접방 목록",
+        description =
+            "공개 전 방과 취소된 방도 준다. 시작 시각 순, 없으면 `items: []`. 조기 종료한 방은 실제 종료 시각부터 `FINISHED`다. " +
+                "`reserved`는 본인이 취소한 예약과 탈퇴 회원을 뺀 예약 수이고, 방 취소로 취소된 예약은 센다",
+    )
+    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN)
+    fun list(
+        jwt: Jwt,
+        @Parameter(description = "한국 날짜 `2026-12-03`. 없으면 오늘(한국 시각)", example = "2026-12-03") date: LocalDate?,
+        @Parameter(description = "없으면 모든 상태") status: RoomStatus?,
+    ): AdminInterviewRoomListResponse
+
+    @Operation(
+        summary = "면접방 상세와 참가자",
+        description = "참가자는 예약마다 한 줄이고 본인이 취소한 예약도 준다. 탈퇴한 회원은 빠진다. `evaluation`은 평가표를 낼 수 있는 면접관에만 있다",
+    )
+    @ApiErrorCodes(FORBIDDEN, NOT_FOUND)
+    fun detail(
+        jwt: Jwt,
+        roomId: Long,
+    ): AdminRoomDetail
+
+    @Operation(
         summary = "면접방 등록",
         description =
             "응답은 상세와 같다. `Location` 헤더는 없다. `roomRequestId`를 보내면 그 개설 요청으로 만든 방이 되어 요청이 `OPENED`가 된다. " +
@@ -63,13 +90,28 @@ interface AdminInterviewRoomApi {
     @Operation(
         summary = "면접방 취소",
         description =
-            "방은 지우지 않고 `CANCELED`로 바꾼다. 이미 취소된 방을 다시 취소해도 204. " +
+            "방은 지우지 않고 `CANCELED`로 바꾼다. 이미 취소된 방이면 409 `ADMIN_ACTION_CONFLICT`, " +
                 "시작 시각 이후면 409 `RESERVATION_LOCKED`. 그 방의 `RESERVED` 예약은 `CANCELED`(`ROOM_CANCELED`)가 되고, 면접자의 면접권은 돌아온다. 이미 본인이 취소한 예약은 그대로(`MEMBER`)다",
     )
     @ApiResponse(responseCode = "204", description = "취소 성공")
-    @ApiErrorCodes(FORBIDDEN, NOT_FOUND, RESERVATION_LOCKED)
+    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN, NOT_FOUND, RESERVATION_LOCKED, ADMIN_ACTION_CONFLICT)
     fun cancel(
         jwt: Jwt,
         roomId: Long,
+        request: ReasonRequest,
+    ): ResponseEntity<Void>
+
+    @Operation(
+        summary = "장애 보상",
+        description =
+            "본인이 취소한 예약과 탈퇴 회원을 빼고 참가자 전원이 노쇼인 방에 한 번만 한다. 아니면 409 `ADMIN_ACTION_CONFLICT`. " +
+                "면접자에게 면접권 1장을 주고, 참가자 모두의 경고를 1회 취소한다 (OPS-02)",
+    )
+    @ApiResponse(responseCode = "204", description = "보상 성공")
+    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN, NOT_FOUND, ADMIN_ACTION_CONFLICT)
+    fun compensate(
+        jwt: Jwt,
+        roomId: Long,
+        request: ReasonRequest,
     ): ResponseEntity<Void>
 }

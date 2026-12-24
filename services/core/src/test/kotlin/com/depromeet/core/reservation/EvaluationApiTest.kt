@@ -406,7 +406,7 @@ class EvaluationApiTest {
 
     @Test
     fun `취소된 방은 평가할 수 없다`() {
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", room)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", room)
         jdbc.update("UPDATE reservation SET status = 'CANCELED', cancel_reason = 'ROOM_CANCELED' WHERE room_id = ?", room)
 
         submit(interviewer, room, intervieweeA).andExpect { status { isForbidden() } }

@@ -83,6 +83,25 @@ class Member(
     /** [now]의 노쇼 경고 횟수. 제한이 풀리면 0부터 다시 센다 */
     fun warningCountAt(now: Instant): Int = if (restrictedUntil?.let { it <= now } == true) 0 else warningCount
 
+    /** [now]에 이용 제한 중이면 풀리는 시각, 아니면 null */
+    fun restrictedUntilAt(now: Instant): Instant? = restrictedUntil?.takeIf { it > now }
+
+    /** 경고 1회 취소 (OPS-04). 1회 이하가 되면 이용 제한도 풀린다. 이미 0회면 바꾸지 않는다 */
+    fun cancelWarning(now: Instant) {
+        val left = warningCountAt(now) - 1
+        if (left < 0) return
+        warningCount = left
+        if (left <= 1) restrictedUntil = null
+        updatedAt = now
+    }
+
+    /** 이용 제한 해제 (OPS-05). 경고도 0회가 된다 */
+    fun liftRestriction(now: Instant) {
+        warningCount = 0
+        restrictedUntil = null
+        updatedAt = now
+    }
+
     fun changePasswordHash(
         passwordHash: String,
         now: Instant,
@@ -103,6 +122,8 @@ class Member(
     }
 
     companion object {
+        const val WITHDRAWN_NICKNAME = "탈퇴한 사용자"
+
         /** 같은 주소를 대소문자만 바꿔 두 번 가입하지 못하게 소문자로 저장하고 찾는다 */
         fun normalizeEmail(email: String): String = email.lowercase()
     }

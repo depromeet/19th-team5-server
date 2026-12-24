@@ -4,7 +4,6 @@ import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.auth.jwt.AccessTokenIssuer
 import com.depromeet.core.auth.jwt.JwtProperties
 import com.depromeet.core.auth.jwt.SigningKeys
-import com.depromeet.core.notification.domain.RoomCancelReason
 import com.depromeet.core.notification.service.NotificationService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -188,7 +187,7 @@ class NotificationStreamTest {
             member,
         )
         TransactionTemplate(transactionManager).executeWithoutResult {
-            notificationService.notifyRoomCanceled(room, RoomCancelReason.OPERATOR, Instant.now())
+            notificationService.notifyRoomCanceled(room, Instant.now())
         }
     }
 

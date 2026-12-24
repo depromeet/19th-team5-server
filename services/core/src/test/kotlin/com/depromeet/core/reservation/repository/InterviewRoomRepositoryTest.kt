@@ -2,6 +2,7 @@ package com.depromeet.core.reservation.repository
 
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.reservation.domain.InterviewRoom
+import com.depromeet.core.reservation.domain.RoomCancelReason
 import com.depromeet.core.reservation.domain.RoomType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -80,7 +81,7 @@ class InterviewRoomRepositoryTest {
         val visible = room(dayStart.plus(Duration.ofHours(5)))
         room(dayStart.plus(Duration.ofHours(5)), opensAt = now.plusSeconds(1)) // 공개 전
         val canceled = room(dayStart.plus(Duration.ofHours(5)))
-        tx.executeWithoutResult { repository.findByIdForUpdate(canceled.id!!)!!.cancel(now) }
+        tx.executeWithoutResult { repository.findByIdForUpdate(canceled.id!!)!!.cancel(RoomCancelReason.OPERATOR, now) }
 
         assertThat(listed()).containsExactly(visible.id)
     }
@@ -139,8 +140,8 @@ class InterviewRoomRepositoryTest {
     @Test
     fun `취소는 처음 시각을 유지하고 저장 후 다시 읽힌다`() {
         val r = room(dayStart.plus(Duration.ofHours(5)))
-        tx.executeWithoutResult { repository.findByIdForUpdate(r.id!!)!!.cancel(now) }
-        tx.executeWithoutResult { repository.findByIdForUpdate(r.id!!)!!.cancel(now.plusSeconds(60)) }
+        tx.executeWithoutResult { repository.findByIdForUpdate(r.id!!)!!.cancel(RoomCancelReason.OPERATOR, now) }
+        tx.executeWithoutResult { repository.findByIdForUpdate(r.id!!)!!.cancel(RoomCancelReason.OPERATOR, now.plusSeconds(60)) }
 
         val reloaded = repository.findById(r.id!!).get()
         assertThat(reloaded.canceledAt).isEqualTo(now)

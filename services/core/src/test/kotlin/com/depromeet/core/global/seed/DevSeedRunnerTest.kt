@@ -73,16 +73,21 @@ class DevSeedRunnerTest {
     }
 
     @Test
-    fun `시험 예약에 알림이 생긴 뒤에도 다시 돌릴 수 있다`() {
+    fun `시험 방에 알림과 감사 로그가 생긴 뒤에도 다시 돌릴 수 있다`() {
         runner().seed()
         jdbc.update(
             "INSERT INTO notification (member_id, type, room_id, reservation_id, created_at) " +
                 "SELECT member_id, 'RESULT_ARRIVED', room_id, id, now() FROM reservation",
         )
+        jdbc.update(
+            "INSERT INTO audit_log (admin_id, action, room_id, changes, created_at) " +
+                "SELECT (SELECT min(id) FROM member), 'ROOM_CANCEL', id, '[]', now() FROM interview_room",
+        )
 
         runner().seed()
 
         assertThat(count("notification")).isZero()
+        assertThat(count("audit_log")).isZero()
     }
 
     @Test

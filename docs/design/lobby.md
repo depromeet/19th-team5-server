@@ -1,6 +1,6 @@
 # 3D 로비 설계
 
-담당: happyhun | 최종 갱신: 2026-12-20
+담당: happyhun | 최종 갱신: 2026-12-24
 
 ## 개요
 
@@ -94,11 +94,12 @@ sequenceDiagram
 
 - **검증 책임 분담 ([ADR-0059](../adr/0059-lobby-world-chat-validation-and-broadcast.md), [ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md))**:
   - realtime은 gRPC 호출 전 빠른 차단만 수행한다 — 빈 문자열(`missing-field`), 공백만·제어 문자(`unicode.IsControl`, `\n`·`\r`·`\t` 포함)·2,000 코드 포인트 초과(core `VisibleText` 상한 `200 × 10`과 일치), 선택 필드 `replyTargetMessageId` 양의 정수 1~19자리 형식(`^[1-9][0-9]{0,18}$`), 참가자당 1초당 1회 토큰 버킷 제한(중복 접속 `4009` 제자리 교체 시에도 기존 제한기 인계).
-  - core(`LobbyService.CreateChatMessage`)는 확장 자소 클러스터 1~200자(`COM-02`, `VisibleText`), 답장 원본 조회(미존재·30일 만료 시 `NOT_FOUND`), 탈퇴·온보딩 전 발신자 차단(`PERMISSION_DENIED`), `request_id` 멱등 DB 저장을 수행한다.
+  - core(`LobbyService.CreateChatMessage`)는 확장 자소 클러스터 1~200자(`COM-02`, `VisibleText`), 답장 원본 조회(미존재·30일 만료·운영자 삭제 시 `NOT_FOUND`), 탈퇴·온보딩 전 발신자 차단(`PERMISSION_DENIED`), `request_id` 멱등 DB 저장을 수행한다.
   - 금칙어 차단은 FE/BE 사전 불일치를 막기 위해 FE에서 단일 처리한다([ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md)).
 - **저장·익명화·만료 (`lobby_chat_message`, `V22`)**:
   - `sender_nickname`을 중복 저장하지 않고 `sender_member_id` FK로 `member`를 조인한다. 탈퇴 회원(`status = WITHDRAWN` 또는 `nickname IS NULL`)은 별도 갱신 없이 모든 채팅 이력과 답장 원본에서 즉시 `"탈퇴한 사용자"`로 반환된다(`MEM-13`, `LOB-07`).
   - `reply_target_message_id`는 `ON DELETE SET NULL`로 두며, 최근 50건 조회(`GET /api/v1/lobby/chat-messages`)에서는 주 메시지와 답장 원본 `LEFT JOIN` 모두에 `created_at >= now - 30일` 조건을 걸어 1시간 주기 삭제 배치(`LobbyChatCleanupScheduler`) 실행 전에도 만료된 원본이 노출되지 않게 한다(`LOB-06`).
+  - 운영자가 삭제한 메시지(`OPS-06`)는 행을 남기고 `deleted_at`을 채운다. 최근 50건 조회에서 빼고, 삭제된 원본을 인용한 답장은 본문을 `"삭제된 메시지"`로 바꿔 준다(`LOB-07`). 행을 바로 지우면 원본 참조가 `NULL`이 돼 이렇게 표시할 수 없다. 접속 중인 회원에게는 알리지 않는다([관리자 설계](admin.md)).
 - **비동기 호출과 전체 브로드캐스트**: `CreateChatMessage`는 read loop를 막지 않도록 고루틴에서 연결 취소를 끊은 5초 타임아웃 컨텍스트로 호출한다. 저장에 성공하면 발신자가 그사이 퇴장·교체되었더라도 현재 접속 중인 전체 로비에 `chat.message`를 브로드캐스트한다. 실패(`chat.error` 또는 `4003` 탈퇴 종료)는 발신 세션이 아직 활성일 때만 적용한다.
 
 ### 공간 동기화와의 경계
@@ -157,7 +158,7 @@ sequenceDiagram
 | `INVALID_MESSAGE` | `missing-field` | `/payload/text` | `text` 누락 또는 빈 문자열 |
 | `INVALID_MESSAGE` | `invalid-field-value` | `/payload/text`, `/payload/replyTargetMessageId` | 공백만·제어 문자·글자 수 초과·잘못된 답장 대상 ID |
 | `RESOURCE_EXHAUSTED` | `rate-limited` | (없음) | 1초당 1회 전송 빈도 초과 |
-| `FAILED_PRECONDITION` | `reply-target-not-found` | (없음) | 답장 원본 미존재 또는 30일 보관 만료 |
+| `FAILED_PRECONDITION` | `reply-target-not-found` | (없음) | 답장 원본 미존재, 운영자 삭제 또는 30일 보관 만료 |
 | `UNAVAILABLE` | `core-unavailable` | (없음) | core `CreateChatMessage` 일시 장애·타임아웃·응답 계약 위반 |
 
 ### REST API (`GET /api/v1/lobby/chat-messages`)

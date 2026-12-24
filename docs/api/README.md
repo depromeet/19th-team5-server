@@ -22,7 +22,7 @@
 | [lobby.md](lobby.md) | 3D 로비 월드 채팅 최근 이력 조회 |
 | [notice.md](notice.md) | 로비 공지 배너, 공지 목록 |
 | [notification.md](notification.md) | 내 알림 목록, 읽음 처리, 새 알림 신호(SSE) |
-| [admin.md](admin.md) | 운영자 API (면접방 등록·취소, 개설 요청 검토, 공지 관리) |
+| [admin.md](admin.md) | 운영자 API (면접방, 회원, 개설 요청, 공지, 월드 채팅, 감사 로그) |
 
 ---
 
@@ -35,9 +35,9 @@
 | 기본 경로 | `/api/v1` |
 | 본문 형식 | `Content-Type: application/json` |
 | 인증 | `Authorization: Bearer <액세스 토큰>`. 아래 「인증 없이 부르는 API」를 뺀 모든 API |
-| ID | 숫자(`Long`). 회원 ID는 어떤 응답에도 나오지 않는다. 예약 ID, 방 ID처럼 화면이 쓰는 ID만 준다 |
+| ID | 숫자(`Long`). 회원 ID는 [운영자 API](admin.md)를 뺀 어떤 응답에도 나오지 않는다. 예약 ID, 방 ID처럼 화면이 쓰는 ID만 준다 |
 | 부분 수정(`PATCH`) | JSON Merge Patch(RFC 7396). `Content-Type: application/merge-patch+json` 또는 `application/json`. 보낸 필드만 바뀐다 |
-| 페이지네이션 | 없다. 목록은 한 번에 모두 주고 항목은 `items` 배열에 담긴다. 없으면 `items: []` |
+| 페이지네이션 | [운영자 API](admin.md#목록-나눠-받기) 일부를 빼면 없다. 목록은 한 번에 모두 주고 항목은 `items` 배열에 담긴다. 없으면 `items: []` |
 
 요청 예시 (인증이 필요한 API)
 
@@ -182,6 +182,12 @@ Authorization: Bearer eyJhbGciOi...
 | `ROOM_REQUEST_LIMIT_EXCEEDED` | 409 | 이번 주 개설 요청 한도(주 2회) 소진 | 초기화 시각(`resetsAt`) 안내 |
 | `ROOM_REQUEST_ALREADY_OPENED` | 409 | (운영자) 이미 방이 열린 개설 요청 | 운영자 화면에서 안내 |
 
+#### 운영자
+
+| 코드 | HTTP | 언제 | 프론트 처리 |
+| --- | --- | --- | --- |
+| `ADMIN_ACTION_CONFLICT` | 409 | (운영자) 지금 상태에서 할 수 없는 작업. 이미 취소한 방, 이미 삭제한 메시지, 부족한 면접권 등 | `detail`을 보여 주고 다시 조회 |
+
 #### 포트폴리오
 
 | 코드 | HTTP | 언제 | 프론트 처리 |
@@ -210,5 +216,7 @@ Authorization: Bearer eyJhbGciOi...
 | `EmailVerificationPurpose` | `SIGNUP`, `PASSWORD_RESET` |
 | `NotificationType` | `ROOM_CANCELED`(방 취소), `RESERVATION_LOCKED`(예약 잠금), `WAITING_ROOM_SOON`(대기실 안내), `DOCUMENTS_ARRIVED`(서류 도착), `RESULT_ARRIVED`(결과 도착) |
 | `RoomCancelReason` | `OPERATOR`(운영자 취소), `UNDERSTAFFED`(인원 미달) |
+
+운영자 API만 쓰는 값은 [admin.md](admin.md#값-목록)에 있습니다.
 
 > 키워드 코드 이름은 개발에서 붙인 값(개발 임시값)입니다. 화면 문구는 `label`이 아니라 코드 기준으로 매핑해 두는 것을 권장합니다.

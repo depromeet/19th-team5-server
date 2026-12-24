@@ -163,8 +163,9 @@ class NotificationApiTest {
         val roomId =
             longOf(
                 "INSERT INTO interview_room " +
-                    "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, canceled_at, created_at, updated_at) " +
-                    "VALUES ('저녁 인성 면접', 'PERSONALITY', ?, ?, 2, 2, now(), now(), now()) RETURNING id",
+                    "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, " +
+                    "canceled_at, cancel_reason, created_at, updated_at) " +
+                    "VALUES ('저녁 인성 면접', 'PERSONALITY', ?, ?, 2, 2, now(), 'UNDERSTAFFED', now(), now()) RETURNING id",
                 Timestamp.from(startsAt),
                 Timestamp.from(startsAt.minus(Duration.ofDays(2))),
             )
@@ -178,8 +179,8 @@ class NotificationApiTest {
         val createdAt = Timestamp.from(Instant.now().minus(age))
         return longOf(
             "INSERT INTO notification " +
-                "(member_id, type, room_id, reservation_id, cancel_reason, read_at, created_at) " +
-                "VALUES (?, 'ROOM_CANCELED', ?, ?, 'UNDERSTAFFED', ?, ?) RETURNING id",
+                "(member_id, type, room_id, reservation_id, read_at, created_at) " +
+                "VALUES (?, 'ROOM_CANCELED', ?, ?, ?, ?) RETURNING id",
             memberId,
             roomId,
             reservationId,

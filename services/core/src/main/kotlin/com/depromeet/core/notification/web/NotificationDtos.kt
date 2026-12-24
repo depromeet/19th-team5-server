@@ -1,11 +1,11 @@
 package com.depromeet.core.notification.web
 
 import com.depromeet.core.notification.domain.NotificationType
-import com.depromeet.core.notification.domain.RoomCancelReason
 import com.depromeet.core.notification.repository.NotificationWithRoom
 import com.depromeet.core.notification.service.NotificationList
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
+import com.depromeet.core.reservation.domain.RoomCancelReason
 import io.swagger.v3.oas.annotations.media.Schema
 import java.time.Instant
 
@@ -39,7 +39,7 @@ data class NotificationResponse(
                 reservationId = notification.reservationId,
                 roomTitle = item.room.title,
                 startsAt = item.room.startsAt,
-                cancelReason = notification.cancelReason,
+                cancelReason = item.room.cancelReason.takeIf { notification.type == NotificationType.ROOM_CANCELED },
                 ticketRefunded = ticketRefunded(item),
                 read = notification.readAt != null,
                 createdAt = notification.createdAt,

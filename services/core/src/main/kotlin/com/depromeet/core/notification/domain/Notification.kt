@@ -19,12 +19,6 @@ enum class NotificationType {
     ROOM_CANCELED,
 }
 
-/** 방 취소 알림에 보여 주는 사유 */
-enum class RoomCancelReason {
-    OPERATOR,
-    UNDERSTAFFED,
-}
-
 /** 회원 한 명이 받은 알림 (docs/design/notification.md). 행은 INSERT ... SELECT로 만들어 엔티티는 읽기에만 쓴다 */
 @Entity
 @Table(name = "notification")
@@ -49,11 +43,6 @@ class Notification protected constructor() {
 
     @Column(nullable = false, updatable = false)
     var reservationId: Long = 0
-        protected set
-
-    @Enumerated(EnumType.STRING)
-    @Column(updatable = false)
-    var cancelReason: RoomCancelReason? = null
         protected set
 
     @Column

@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation.domain
 
 import com.depromeet.core.global.text.VisibleText
+import com.depromeet.core.global.web.startInKorea
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -50,8 +51,7 @@ object InterviewRoomPolicy {
             .toInstant()
 
     /** 한국 날짜 하루를 [시작, 끝) 시각 범위로 바꾼다 */
-    fun dayRange(date: LocalDate): Pair<Instant, Instant> =
-        date.atStartOfDay(ZONE).toInstant() to date.plusDays(1).atStartOfDay(ZONE).toInstant()
+    fun dayRange(date: LocalDate): Pair<Instant, Instant> = date.startInKorea() to date.plusDays(1).startInKorea()
 
     fun today(now: Instant): LocalDate = now.atZone(ZONE).toLocalDate()
 }

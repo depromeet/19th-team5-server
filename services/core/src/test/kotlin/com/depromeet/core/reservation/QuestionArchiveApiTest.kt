@@ -174,7 +174,7 @@ class QuestionArchiveApiTest {
         val canceledRoomMine = insertReservation(canceledRoom, me, "INTERVIEWER")
         val canceledRoomTarget = insertReservation(canceledRoom, insertMember("a@example.com"), "INTERVIEWEE")
         insertQuestion(canceledRoomMine, canceledRoomTarget, 0, "취소된 방 질문", "의도", null)
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", canceledRoom)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", canceledRoom)
 
         val canceledMineRoom = insertRoom(daysAgo(3))
         val canceledMine = insertReservation(canceledMineRoom, me, "INTERVIEWER")

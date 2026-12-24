@@ -34,20 +34,18 @@ core의 `notification` 모듈이 인앱 알림을 만들고, 목록·읽음 API�
 | `type` | `VARCHAR(30)` | 아래 표의 유형. `CHECK`로 제한 |
 | `room_id` | `BIGINT` FK `interview_room` | |
 | `reservation_id` | `BIGINT` FK `reservation` | 받는 사람의 예약. 결과 화면 이동에 쓴다 |
-| `cancel_reason` | `VARCHAR(30)` NULL | `OPERATOR`, `UNDERSTAFFED`. 방 취소 알림만 |
 | `read_at` | `TIMESTAMPTZ` NULL | NULL이면 안 읽음 |
 | `created_at` | `TIMESTAMPTZ` | |
 
 - `UNIQUE (member_id, type, room_id)`: 모든 생성은 `INSERT ... ON CONFLICT DO NOTHING`이다. 스케줄러가 겹쳐 돌거나 realtime이 취소를 다시 보고해도 한 행이다
 - 인덱스: `(member_id, created_at DESC, id DESC)` 목록, `(created_at)` 삭제
-- 문구는 저장하지 않는다. 방 제목과 시작 시각은 조회할 때 `interview_room`에서 읽는다 (방은 수정·삭제하지 않는다)
-- 취소 사유는 방 행에 없으므로([ADR-0049](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md)) 만들 때 저장한다
+- 문구는 저장하지 않는다. 방 제목, 시작 시각, 취소 사유는 조회할 때 `interview_room`에서 읽는다 (방은 수정·삭제하지 않는다)
 
 ## 흐름
 
 ### 방 취소: 취소와 같은 트랜잭션
 
-| 취소 지점 | 사유 |
+| 취소 지점 | 방의 `cancel_reason` |
 | --- | --- |
 | `InterviewRoomService.cancel` (운영자) | `OPERATOR` |
 | `RoomCapacityService.check` (예약 마감 인원 미달) | `UNDERSTAFFED` |

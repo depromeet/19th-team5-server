@@ -433,7 +433,7 @@ class ReservationApiTest {
         // 취소된 방 + 이미 예약 → RESERVATION_LOCKED가 ALREADY_RESERVED보다 앞선다
         val room = insertRoom(daysLater(8))
         reserve(ready, room, "INTERVIEWEE")
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = $room")
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = $room")
         create(ready, room, "INTERVIEWEE").andExpect { jsonPath("$.code") { value("RESERVATION_LOCKED") } }
     }
 
@@ -622,18 +622,6 @@ class ReservationApiTest {
         assertThat(balance(ready)).isEqualTo(2)
     }
 
-    @Test
-    fun `방 취소를 다시 불러도 같은 결과다`() {
-        val room = insertRoom()
-        reserve(ready, room, "INTERVIEWEE")
-
-        cancelRoomAsAdmin(room)
-        cancelRoomAsAdmin(room)
-
-        assertThat(balance(ready)).isEqualTo(2)
-        assertThat(reservationCount()).isEqualTo(1)
-    }
-
     // 방 목록·상세의 myReservationId
 
     @Test
@@ -784,7 +772,11 @@ class ReservationApiTest {
             jdbc.update("UPDATE member SET role = 'ADMIN' WHERE email = 'admin@example.com'")
         }
         val admin = login("admin@example.com")
-        mockMvc.delete("/api/v1/admin/interview-rooms/$roomId") { bearer(admin) }.andExpect { status { isNoContent() } }
+        mockMvc
+            .post("/api/v1/admin/interview-rooms/$roomId/cancel") {
+                bearer(admin)
+                json("""{"reason":"점검"}""")
+            }.andExpect { status { isNoContent() } }
     }
 
     /** 방에 [role] 예약을 [count]건 직접 넣는다. 새 회원을 만들어서 붙인다 */
@@ -824,14 +816,16 @@ class ReservationApiTest {
     ): Long =
         jdbc.queryForObject(
             "INSERT INTO interview_room " +
-                "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, canceled_at, created_at, updated_at) " +
-                "VALUES ('인성면접 A룸', 'PERSONALITY', ?, ?, ?, ?, ?, now(), now()) RETURNING id",
+                "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, " +
+                "canceled_at, cancel_reason, created_at, updated_at) " +
+                "VALUES ('인성면접 A룸', 'PERSONALITY', ?, ?, ?, ?, ?, ?, now(), now()) RETURNING id",
             Long::class.java,
             Timestamp.from(startsAt),
             Timestamp.from(opensAt),
             interviewee,
             interviewer,
             if (canceled) Timestamp.from(Instant.now()) else null,
+            if (canceled) "OPERATOR" else null,
         )!!
 
     private fun MockHttpServletRequestDsl.bearer(token: String) {

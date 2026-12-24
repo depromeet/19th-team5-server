@@ -112,7 +112,7 @@ class TimedNotificationTest {
         reserve(room, member("WITHDRAWN"), "INTERVIEWER")
         val canceled = room(minutes(startsInMinutes))
         reserve(canceled, member(), "INTERVIEWER")
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", canceled)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", canceled)
 
         create()
 
@@ -186,7 +186,7 @@ class TimedNotificationTest {
         reserve(room, member(), "INTERVIEWEE")
         val admin = member()
 
-        createWhileUncommitted { roomService.cancel(admin, room) }
+        createWhileUncommitted { roomService.cancel(admin, room, "점검") }
 
         assertThat(roomsOf(type)).isEmpty()
     }

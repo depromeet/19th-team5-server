@@ -294,7 +294,7 @@ class InterviewQuestionApiTest {
                 json(body(item("질문", "의도")))
             }.andExpect { status { isNotFound() } }
 
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE id = ?", room)
+        jdbc.update("UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE id = ?", room)
         mockMvc.get(path(room, interviewee1)) { bearer(interviewerToken) }.andExpect { status { isNotFound() } }
         mockMvc
             .put(path(room, interviewee1)) {

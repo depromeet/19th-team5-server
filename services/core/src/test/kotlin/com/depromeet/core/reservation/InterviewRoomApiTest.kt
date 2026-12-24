@@ -206,7 +206,7 @@ class InterviewRoomApiTest {
         val visible = createId(body(startsAt = kst(day, 10, 0), opensAt = past()))
         createId(body(startsAt = kst(day, 11, 0), opensAt = Instant.now().plus(Duration.ofDays(1)))) // 공개 전
         val canceled = createId(body(startsAt = kst(day, 14, 0), opensAt = past()))
-        mockMvc.delete("$ADMIN_ROOMS/$canceled") { bearer(admin) }.andExpect { status { isNoContent() } }
+        cancel(canceled, admin).andExpect { status { isNoContent() } }
         val full = createId(body(startsAt = kst(day, 15, 0), opensAt = past(), interviewee = 1))
         reserve(full, "INTERVIEWEE")
 
@@ -329,7 +329,7 @@ class InterviewRoomApiTest {
     @Test
     fun `취소된 방은 200이고 CANCELED다`() {
         val id = createId(body(opensAt = past()))
-        mockMvc.delete("$ADMIN_ROOMS/$id") { bearer(admin) }.andExpect { status { isNoContent() } }
+        cancel(id, admin).andExpect { status { isNoContent() } }
 
         detail(member, id).andExpect {
             status { isOk() }
@@ -356,12 +356,15 @@ class InterviewRoomApiTest {
     // 취소
 
     @Test
-    fun `취소하면 204이고 다시 취소해도 204다`() {
+    fun `취소하면 204이고 다시 취소하면 409 ADMIN_ACTION_CONFLICT다`() {
         val id = createId(body())
 
-        mockMvc.delete("$ADMIN_ROOMS/$id") { bearer(admin) }.andExpect { status { isNoContent() } }
+        cancel(id, admin).andExpect { status { isNoContent() } }
         val first = canceledAt(id)
-        mockMvc.delete("$ADMIN_ROOMS/$id") { bearer(admin) }.andExpect { status { isNoContent() } }
+        cancel(id, admin).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("ADMIN_ACTION_CONFLICT") }
+        }
 
         assertThat(first).isNotNull()
         assertThat(canceledAt(id)).isEqualTo(first)
@@ -372,7 +375,7 @@ class InterviewRoomApiTest {
     fun `시작 시각 이후의 방을 취소하면 409 RESERVATION_LOCKED`() {
         val id = insertRoomStartingIn(Duration.ofMinutes(-1))
 
-        mockMvc.delete("$ADMIN_ROOMS/$id") { bearer(admin) }.andExpect {
+        cancel(id, admin).andExpect {
             status { isConflict() }
             jsonPath("$.code") { value("RESERVATION_LOCKED") }
         }
@@ -381,7 +384,7 @@ class InterviewRoomApiTest {
 
     @Test
     fun `없는 방을 취소하면 404`() {
-        mockMvc.delete("$ADMIN_ROOMS/99999") { bearer(admin) }.andExpect {
+        cancel(99999, admin).andExpect {
             status { isNotFound() }
             jsonPath("$.code") { value("NOT_FOUND") }
         }
@@ -407,6 +410,15 @@ class InterviewRoomApiTest {
         mockMvc.post(ADMIN_ROOMS) {
             bearer(token)
             json(body)
+        }
+
+    private fun cancel(
+        id: Long,
+        token: String,
+    ): ResultActionsDsl =
+        mockMvc.post("$ADMIN_ROOMS/$id/cancel") {
+            bearer(token)
+            json("""{"reason":"점검"}""")
         }
 
     private fun createId(body: String): Long {

@@ -1,6 +1,6 @@
 # 관리자 페이지 도입
 
-상태: 승인 | 작성: happyhun | 2026-12-24 | 대상: design/admin.md (승인 뒤 신설), [design/reservation.md](../design/reservation.md), [design/lobby.md](../design/lobby.md), [design/member.md](../design/member.md), [design/authz.md](../design/authz.md), [design/auth.md](../design/auth.md), [design/infra.md](../design/infra.md)
+상태: 승인 | 작성: happyhun | 2026-12-24 | 대상: [design/admin.md](../design/admin.md), [design/reservation.md](../design/reservation.md), [design/lobby.md](../design/lobby.md), [design/member.md](../design/member.md), [design/authz.md](../design/authz.md), [design/auth.md](../design/auth.md), [design/infra.md](../design/infra.md)
 
 ## 문제
 

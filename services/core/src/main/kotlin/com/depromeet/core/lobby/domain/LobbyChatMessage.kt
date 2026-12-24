@@ -1,6 +1,7 @@
 package com.depromeet.core.lobby.domain
 
 import com.depromeet.core.global.text.VisibleText
+import com.depromeet.core.member.domain.Member
 import com.depromeet.core.member.domain.MemberStatus
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -55,7 +56,9 @@ class LobbyChatMessage(
 object LobbyChatPolicy {
     const val TEXT_MAX = 200
     const val RECENT_LIMIT = 50
-    const val WITHDRAWN_SENDER_NICKNAME = "탈퇴한 사용자"
+
+    /** 운영자가 지운 원본의 인용문 (LOB-07) */
+    const val DELETED_TEXT = "삭제된 메시지"
     val RETENTION: Duration = Duration.ofDays(30)
 
     /** 1~200 확장 자소 클러스터, 한 줄(제어 문자 불가), 공백만 불가 */
@@ -68,7 +71,7 @@ object LobbyChatPolicy {
         nickname: String?,
     ): String =
         if (status == MemberStatus.WITHDRAWN.name || nickname.isNullOrBlank()) {
-            WITHDRAWN_SENDER_NICKNAME
+            Member.WITHDRAWN_NICKNAME
         } else {
             nickname
         }

@@ -8,6 +8,7 @@
 - `member`: 회원
 - `reservation`: 예약
 - `resume`: 서류 (경험·경력, 자기소개서, 포트폴리오). 포트폴리오 PDF는 S3에 두고 `resume/storage`가 다룬다
+- `audit`: 운영자 작업의 감사 로그
 - `global`: 공통 (에러 응답, 보안 설정)
 
 ## 기술

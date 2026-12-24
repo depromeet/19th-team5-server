@@ -2,13 +2,14 @@ package com.depromeet.core.reservation.service
 
 import com.depromeet.core.member.domain.MemberStatus
 import com.depromeet.core.member.repository.MemberRepository
-import com.depromeet.core.notification.domain.RoomCancelReason
 import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.domain.NoShowPolicy
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
+import com.depromeet.core.reservation.domain.RoomCancelReason
 import com.depromeet.core.reservation.domain.RoomCapacityPolicy
 import com.depromeet.core.reservation.domain.RoomStatus
+import com.depromeet.core.reservation.domain.TicketTransactionType
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import org.slf4j.LoggerFactory
@@ -101,7 +102,13 @@ open class InterviewLifecycleService(
                 val now = clock.instant()
                 reservationRepository.markDroppedOut(checkNotNull(reservation.id), dropoutTime, now)
                 if (reservation.status == ReservationStatus.CANCELED && reservation.role == ReservationRole.INTERVIEWEE) {
-                    reservationRepository.addTicketTransaction(memberId, "REFUND_REVERSAL", -1, checkNotNull(reservation.id), now)
+                    reservationRepository.addTicketTransaction(
+                        memberId,
+                        TicketTransactionType.REFUND_REVERSAL.name,
+                        -1,
+                        checkNotNull(reservation.id),
+                        now,
+                    )
                 }
                 warn(memberId, now)
             }
@@ -130,10 +137,10 @@ open class InterviewLifecycleService(
     ): LifecycleResult =
         inTransaction {
             val room = roomRepository.findByIdForUpdate(roomId) ?: return@inTransaction LifecycleResult.NOT_FOUND
-            room.cancel(cancelTime)
+            room.cancel(RoomCancelReason.UNDERSTAFFED, cancelTime)
             val now = clock.instant()
             reservationRepository.cancelAttendedOfRoom(roomId, now)
-            notificationService.notifyRoomCanceled(roomId, RoomCancelReason.UNDERSTAFFED, now)
+            notificationService.notifyRoomCanceled(roomId, now)
             LifecycleResult.OK
         }
 
@@ -174,14 +181,14 @@ open class InterviewLifecycleService(
                 val interviewees = reservationRepository.countAttended(roomId, ReservationRole.INTERVIEWEE.name).toInt()
                 val interviewers = reservationRepository.countAttended(roomId, ReservationRole.INTERVIEWER.name).toInt()
                 if (!RoomCapacityPolicy.canRun(interviewees, interviewers)) {
-                    room.cancel(now)
+                    room.cancel(RoomCancelReason.UNDERSTAFFED, now)
                     reservationRepository.cancelAttendedOfRoom(roomId, now)
                     canceledHere = true
                 }
             }
             reservationRepository.markNoShows(roomId, now).forEach { warn(it, now) }
             // 노쇼까지 확정한 뒤에 만든다. 노쇼 예약은 면접권을 돌려받지 않는다
-            if (canceledHere) notificationService.notifyRoomCanceled(roomId, RoomCancelReason.UNDERSTAFFED, now)
+            if (canceledHere) notificationService.notifyRoomCanceled(roomId, now)
         }
     }
 

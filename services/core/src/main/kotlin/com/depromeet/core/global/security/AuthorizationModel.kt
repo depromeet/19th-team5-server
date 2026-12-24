@@ -60,6 +60,15 @@ enum class Permission(
     LOBBY_CHAT_READ("lobby-chat:read", AuthorizationRule.AUTHENTICATED),
     NOTICE_LIST("notice:list", AuthorizationRule.AUTHENTICATED),
     NOTICE_WRITE("notice:write", AuthorizationRule.ADMIN),
+    ADMIN_ROOM_READ("admin-room:read", AuthorizationRule.ADMIN),
+    ROOM_COMPENSATE("room:compensate", AuthorizationRule.ADMIN),
+    ADMIN_MEMBER_READ("admin-member:read", AuthorizationRule.ADMIN),
+    TICKET_ADJUST("ticket:adjust", AuthorizationRule.ADMIN),
+    WARNING_CANCEL("warning:cancel", AuthorizationRule.ADMIN),
+    RESTRICTION_LIFT("restriction:lift", AuthorizationRule.ADMIN),
+    ADMIN_CHAT_READ("admin-chat:read", AuthorizationRule.ADMIN),
+    CHAT_DELETE("chat:delete", AuthorizationRule.ADMIN),
+    AUDIT_LOG_READ("audit-log:read", AuthorizationRule.ADMIN),
 }
 
 /** 권한 판단 대상. 권한마다 필요한 정보를 분리해 잘못된 조합을 줄인다. */

@@ -1,8 +1,8 @@
 package com.depromeet.core.reservation.service
 
-import com.depromeet.core.notification.domain.RoomCancelReason
 import com.depromeet.core.notification.service.NotificationService
 import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.RoomCancelReason
 import com.depromeet.core.reservation.domain.RoomCapacityPolicy
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
@@ -86,9 +86,9 @@ class RoomCapacityService(
                 if (RoomCapacityPolicy.canRun(interviewees, interviewers)) {
                     CapacityCheckResult.RUNNABLE
                 } else {
-                    room.cancel(now)
+                    room.cancel(RoomCancelReason.UNDERSTAFFED, now)
                     reservationRepository.cancelAllOfRoom(roomId, now)
-                    notificationService.notifyRoomCanceled(roomId, RoomCancelReason.UNDERSTAFFED, now)
+                    notificationService.notifyRoomCanceled(roomId, now)
                     CapacityCheckResult.CANCELED
                 }
             },

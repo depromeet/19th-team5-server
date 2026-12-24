@@ -115,7 +115,10 @@ class DailyRoomGenerationServiceTest {
     @Test
     fun `운영자가 취소한 슬롯은 같은 날 다시 만들지 않는다`() {
         service.ensureRooms(kst(10, 0, 5))
-        jdbc.update("UPDATE interview_room SET canceled_at = now() WHERE starts_at = ?", Timestamp.from(kst(10, 20)))
+        jdbc.update(
+            "UPDATE interview_room SET canceled_at = now(), cancel_reason = 'OPERATOR' WHERE starts_at = ?",
+            Timestamp.from(kst(10, 20)),
+        )
 
         service.ensureRooms(kst(10, 12))
 
