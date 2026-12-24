@@ -353,6 +353,7 @@ docker compose up -d --build --wait
 
 - core가 다시 뜨면 서명 키가 새로 생겨 로그인이 모두 풀리고, realtime도 함께 재시작해 진행 중인 방과 음성이 끊긴다. 시연이나 면접 중에는 배포하지 않는다.
 - core가 다시 뜰 때 시험 계정의 예약이 지워진다([시험 데이터](docs/design/dev-seed.md)). 시험 계정으로 시연한다면 시연방을 다시 예약한다.
+- 알림 테이블(`V24`)이 생긴 DB에서 알림을 지우지 못하는 버전의 `DevSeedRunner`로 되돌리면, 시험 예약에 알림이 남아 있을 때 외래 키 위반으로 core가 뜨지 않는다. 되돌린 버전의 core를 올리기 전에 DB에서 `DELETE FROM notification;`을 실행한다.
 - `.env`만 바꿨으면 `--build` 없이 `docker compose up -d --wait`로 바뀐 서비스만 다시 만든다.
 
 ## 재부팅한 뒤
