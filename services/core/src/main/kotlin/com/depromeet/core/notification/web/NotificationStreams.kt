@@ -65,13 +65,14 @@ class NotificationStreams(
             evicted = next.dropLast(MAX_PER_MEMBER)
             next.takeLast(MAX_PER_MEMBER)
         }
+        // 밀려난 연결은 이미 목록에 없어 shutdown이 보지 못한다. 종료 확인보다 먼저 닫는다
+        evicted.forEach(::close)
         // 목록에 넣은 뒤에 본다. shutdown이 목록을 읽는 시점과 어느 순서로 겹쳐도 한쪽이 닫는다
         if (closing) {
             remove(memberId, connection)
             emitter.complete()
             return emitter
         }
-        evicted.forEach { old -> submit { old.emitter.complete() } }
         // 첫 줄을 보내야 브라우저가 연결됐음을 바로 안다
         emitter.send(SseEmitter.event().comment("connected"))
         return emitter
@@ -90,7 +91,7 @@ class NotificationStreams(
     fun shutdown() {
         closing = true
         timer.shutdownNow()
-        connections.values.flatten().forEach { connection -> submit { connection.emitter.complete() } }
+        connections.values.flatten().forEach(::close)
         sender.shutdown()
         sender.awaitTermination(SHUTDOWN_WAIT.toMillis(), TimeUnit.MILLISECONDS)
     }
@@ -115,13 +116,19 @@ class NotificationStreams(
             StreamSignal.HEARTBEAT -> SseEmitter.event().comment("heartbeat")
         }
 
-    /** 종료와 겹치면 실행기가 이미 닫혔을 수 있다. 어차피 닫힐 연결이라 버린다 */
-    private fun submit(task: () -> Unit) {
+    /** 읽지 않는 연결이 부른 쪽을 붙잡지 않게 실행기에서 닫는다. 종료와 겹쳐 실행기가 닫혔으면 여기서 닫는다 */
+    private fun close(connection: StreamConnection) {
+        if (!submit { connection.emitter.complete() }) connection.emitter.complete()
+    }
+
+    /** 종료와 겹치면 실행기가 이미 닫혔을 수 있다. 그때는 false */
+    private fun submit(task: () -> Unit): Boolean =
         try {
             sender.execute(task)
+            true
         } catch (_: RejectedExecutionException) {
+            false
         }
-    }
 
     private fun remove(
         memberId: Long,
