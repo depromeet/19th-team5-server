@@ -950,18 +950,22 @@ func (r *room) applyRefresh(ctx context.Context, res Reservation, joins []*sessi
 	for _, m := range res.Members {
 		r.members[m.MemberID] = m
 	}
-	var removed bool
+	var changed bool
 	for memberID, p := range r.participants {
 		if m, ok := r.members[memberID]; ok && m.Role == p.member.Role {
+			if m != p.member {
+				p.member = m
+				changed = true
+			}
 			continue
 		}
 		if p.conn != nil {
 			p.conn.close(closeForbidden, "FORBIDDEN")
 		}
 		r.remove(ctx, memberID, p)
-		removed = true
+		changed = true
 	}
-	if removed {
+	if changed {
 		r.broadcastParticipants()
 	}
 	if !r.awaitingStart() {
