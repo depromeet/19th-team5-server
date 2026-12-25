@@ -77,8 +77,10 @@ for (const form of document.querySelectorAll('[data-balance]')) {
 
 // Only hours whose booking is still open can be chosen, by Korean time.
 for (const form of document.querySelectorAll('[data-slots]')) {
-  const { day, hour, title } = form.elements;
+  const { day, hour, title, schedule } = form.elements;
   const update = () => {
+    const onDemand = schedule.value === 'ON_DEMAND';
+    for (const el of form.querySelectorAll('[data-regular]')) el.hidden = el.disabled = onDemand;
     form.classList.toggle('other-day', day.value !== form.dataset.slots);
     let chosen = '';
     for (const el of hour) {
@@ -87,7 +89,9 @@ for (const form of document.querySelectorAll('[data-slots]')) {
       if (el.checked) chosen = el.value;
     }
     if (title) {
-      title.placeholder = chosen
+      title.placeholder = onDemand
+        ? "비워 두면 '시연 면접'으로 자동 입력"
+        : chosen
         ? `비워 두면 '인성 면접 ${chosen}:00'으로 자동 입력`
         : "비워 두면 '인성 면접 HH:00'으로 자동 입력";
     }

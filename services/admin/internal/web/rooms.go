@@ -55,6 +55,7 @@ type roomSlot struct {
 }
 
 type createForm struct {
+	OnDemand                                               bool
 	Date, Hour, Title, OpensAt, Interviewees, Interviewers string
 }
 
@@ -68,7 +69,8 @@ func newCreateDialog(r *http.Request, day time.Time, rooms []*core.Room, f *fail
 	d.Input = createForm{Date: max(d.PageDate, d.MinDate), Interviewees: "2", Interviewers: "2"}
 	if d.Open {
 		d.Input = createForm{
-			Date: f.form.Get("day"), Hour: f.form.Get("hour"), Title: f.form.Get("title"), OpensAt: f.form.Get("opensAt"),
+			OnDemand: f.form.Get("schedule") == core.OnDemand,
+			Date:     cmp.Or(f.form.Get("day"), d.Input.Date), Hour: f.form.Get("hour"), Title: f.form.Get("title"), OpensAt: f.form.Get("opensAt"),
 			Interviewees: f.form.Get("interviewees"), Interviewers: f.form.Get("interviewers"),
 		}
 	}
@@ -148,6 +150,19 @@ func roomInput(r *http.Request) (core.RoomInput, error) {
 	invalid := func(detail string) (core.RoomInput, error) {
 		return core.RoomInput{}, &core.Error{Status: http.StatusBadRequest, Detail: detail}
 	}
+	// Core rejects the zero seats of a malformed number.
+	interviewees, _ := strconv.Atoi(r.PostFormValue("interviewees"))
+	interviewers, _ := strconv.Atoi(r.PostFormValue("interviewers"))
+	title := strings.TrimSpace(r.PostFormValue("title"))
+	if r.PostFormValue("schedule") == core.OnDemand {
+		return core.RoomInput{
+			Title:            cmp.Or(title, "시연 면접"),
+			Type:             "PERSONALITY",
+			ScheduleType:     core.OnDemand,
+			IntervieweeSeats: interviewees,
+			InterviewerSeats: interviewers,
+		}, nil
+	}
 	startsAt, err := time.ParseInLocation(dateLayout+" 15", r.PostFormValue("day")+" "+r.PostFormValue("hour"), kst)
 	if err != nil {
 		return invalid("날짜와 시작 시각을 선택해 주세요.")
@@ -156,18 +171,17 @@ func roomInput(r *http.Request) (core.RoomInput, error) {
 		return invalid("예약이 마감된 시각입니다. 시작 1시간 전까지의 시각만 선택할 수 있습니다.")
 	}
 	in := core.RoomInput{
-		Title:    cmp.Or(strings.TrimSpace(r.PostFormValue("title")), startsAt.Format("인성 면접 15:04")),
-		Type:     "PERSONALITY",
-		StartsAt: startsAt,
+		Title:            cmp.Or(title, startsAt.Format("인성 면접 15:04")),
+		Type:             "PERSONALITY",
+		StartsAt:         startsAt,
+		IntervieweeSeats: interviewees,
+		InterviewerSeats: interviewers,
 	}
 	if v := r.PostFormValue("opensAt"); v != "" {
 		if in.OpensAt, err = time.ParseInLocation("2006-01-02T15:04", v, kst); err != nil {
 			return invalid("공개 시각을 올바르게 입력해 주세요.")
 		}
 	}
-	// Core rejects the zero seats of a malformed number.
-	in.IntervieweeSeats, _ = strconv.Atoi(r.PostFormValue("interviewees"))
-	in.InterviewerSeats, _ = strconv.Atoi(r.PostFormValue("interviewers"))
 	return in, nil
 }
 
@@ -175,14 +189,25 @@ type roomData struct {
 	*core.RoomDetail
 	// Now is when the room was read, used to show whether it is already public.
 	Now time.Time
+	// Start is nil if the room cannot be started.
+	Start *dialog
 	// Cancel is nil if the room cannot be canceled.
 	Cancel *roomCancelDialog
 	// Compensate is nil if the room cannot be compensated.
 	Compensate *compensateDialog
 }
 
+// ListDay returns the day whose list has the room.
+func (d roomData) ListDay() time.Time {
+	if d.StartsAt.IsZero() {
+		return d.OpensAt
+	}
+	return d.StartsAt
+}
+
 type roomCancelDialog struct {
 	dialog
+	// Interviewees counts those who get a ticket back.
 	Reservations, Interviewees int
 }
 
@@ -222,14 +247,19 @@ func (s *server) renderRoom(w http.ResponseWriter, r *http.Request, sess *sessio
 		return err
 	}
 	d := roomData{RoomDetail: room, Now: time.Now()}
+	onDemand := room.StartsAt.IsZero()
+	if onDemand && room.Status == core.RoomOpen && room.Seats["INTERVIEWEE"].Reserved > 0 && room.Seats["INTERVIEWER"].Reserved > 0 {
+		d.Start = new(newDialog("start", pageURL(r, "/start"), f))
+	}
 	if room.Status == core.RoomOpen || room.Status == core.RoomLocked {
 		d.Cancel = &roomCancelDialog{dialog: newDialog("cancel", pageURL(r, "/cancel"), f)}
 		for _, p := range room.Participants {
-			if p.Status != core.ReservationMade {
+			// Members attend an on-demand room before it starts.
+			if p.Status != core.ReservationMade && p.Status != core.Attended {
 				continue
 			}
 			d.Cancel.Reservations++
-			if p.Role == core.Interviewee {
+			if p.Role == core.Interviewee && !onDemand {
 				d.Cancel.Interviewees++
 			}
 		}
@@ -276,6 +306,17 @@ func compensateRows(ctx context.Context, o *core.Operator, room *core.RoomDetail
 	}
 	slices.SortStableFunc(rows, func(a, b compensateRow) int { return cmp.Compare(a.Role, b.Role) })
 	return rows, nil
+}
+
+func (s *server) startRoom(w http.ResponseWriter, r *http.Request, sess *session) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	err = sess.operator.StartRoom(r.Context(), id)
+	return s.finish(w, r, sess, err, "start", "면접을 시작했습니다.", func(f *failure) error {
+		return s.renderRoom(w, r, sess, f)
+	})
 }
 
 func (s *server) cancelRoom(w http.ResponseWriter, r *http.Request, sess *session) error {

@@ -57,6 +57,7 @@ func NewHandler(client *core.Client, logger *slog.Logger) http.Handler {
 	s.page("GET /rooms", s.listRooms)
 	s.page("POST /rooms", s.createRoom)
 	s.page("GET /rooms/{id}", s.showRoom)
+	s.page("POST /rooms/{id}/start", s.startRoom)
 	s.page("POST /rooms/{id}/cancel", s.cancelRoom)
 	s.page("POST /rooms/{id}/compensate", s.compensateRoom)
 	s.page("GET /members", s.listMembers)

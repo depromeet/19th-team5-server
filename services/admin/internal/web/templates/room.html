@@ -1,9 +1,9 @@
 {{define "content"}}{{with .Data}}
-<a class="back num" href="/rooms?date={{date .StartsAt}}">{{template "icon" "prev"}}{{day .StartsAt}}</a>
-<div class="head"><h1>{{.Title}}</h1>{{template "status" .Status}}
-{{if .Cancel}}<div class="right"><button class="btn dan" command="show-modal" commandfor="cancel">면접방 취소</button></div>{{end}}</div>
+<a class="back num" href="/rooms?date={{date .ListDay}}">{{template "icon" "prev"}}{{day .ListDay}}</a>
+<div class="head"><h1>{{.Title}}</h1>{{if .StartsAt.IsZero}}<span class="tag violet">자유방</span>{{end}}{{template "status" .Status}}
+{{if .Cancel}}<div class="right"><button class="btn dan" command="show-modal" commandfor="cancel">면접방 취소</button>{{if .Start}}<button class="btn pri" command="show-modal" commandfor="start">면접 시작</button>{{end}}</div>{{end}}</div>
 <dl class="facts">
-<div><dt>면접 시각</dt><dd class="num">{{minute .StartsAt}}</dd></div>
+<div><dt>면접 시각</dt><dd class="num">{{roomMinute .StartsAt}}</dd></div>
 {{if not .OpensAt.IsZero}}<div><dt>공개 시각</dt><dd class="num">{{minute .OpensAt}}{{if .OpensAt.After .Now}} <span class="tag">공개 전</span>{{end}}</dd></div>{{end}}
 {{with index .Seats "INTERVIEWEE"}}<div><dt>면접자</dt><dd class="num">{{.Reserved}}/{{.Total}}명</dd></div>{{end}}
 {{with index .Seats "INTERVIEWER"}}<div><dt>면접관</dt><dd class="num">{{.Reserved}}/{{.Total}}명</dd></div>{{end}}
@@ -21,9 +21,19 @@
 </tr>{{end}}</tbody></table></div>
 {{else}}<div class="empty"><b>예약한 회원이 없습니다</b></div>{{end}}
 
+{{with .Start}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}">
+<div class="dlg-head"><h2 id="{{.ID}}-title">면접 시작</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}
+<div class="subject">{{$.Data.Title}} <span class="mut num">{{roomMinute $.Data.StartsAt}}</span></div>
+<div class="imp"><ul>
+<li>대기실에 있는 참가자가 바로 착석 단계로 넘어가고, 30분 뒤 면접이 끝납니다.</li>
+<li>시작한 뒤에는 예약, 예약 취소, 면접방 취소를 할 수 없습니다.</li>
+</ul></div></div>
+<div class="foot">{{template "close" .}}<button class="btn pri">면접 시작</button></div>
+</form></dialog>{{end}}
+
 {{with .Cancel}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}">
 <div class="dlg-head"><h2 id="{{.ID}}-title">면접방 취소</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}
-<div class="subject">{{$.Data.Title}} <span class="mut num">{{minute $.Data.StartsAt}}</span></div>
+<div class="subject">{{$.Data.Title}} <span class="mut num">{{roomMinute $.Data.StartsAt}}</span></div>
 <div class="imp dan"><b>취소한 면접방은 되돌릴 수 없습니다.</b>{{if .Reservations}}<ul>
 <li>예약 {{.Reservations}}건이 취소되고, 참가자에게 취소 알림이 발송됩니다.</li>
 {{if eq .Interviewees 1}}<li>면접자 1명에게 면접권 1장이 환불됩니다.</li>{{else if gt .Interviewees 1}}<li>면접자 {{.Interviewees}}명에게 면접권 1장씩 환불됩니다.</li>{{end}}</ul>{{end}}</div>

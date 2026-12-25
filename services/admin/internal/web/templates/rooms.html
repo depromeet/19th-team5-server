@@ -16,8 +16,8 @@
 {{if .Rooms}}<div class="scroll"><table class="rows mid">
 <thead><tr><th>시각</th><th>면접방</th><th>상태</th><th>면접자</th><th>면접관</th><th>노쇼</th></tr></thead>
 <tbody>{{range .Rooms}}<tr{{if eq .CompensationStatus "AVAILABLE"}} class="alert-row"{{else if or (eq .Status "FINISHED") (eq .Status "CANCELED")}} class="over"{{end}}>
-<td class="num time">{{clock .StartsAt}}</td>
-<td><a class="go" href="/rooms/{{.ID}}">{{.Title}}</a></td>
+<td class="num time">{{roomClock .StartsAt}}</td>
+<td><a class="go" href="/rooms/{{.ID}}">{{.Title}}</a>{{if .StartsAt.IsZero}} <span class="tag violet">자유방</span>{{end}}</td>
 <td class="nw">{{template "status" .Status}}{{with .CancelReason}}<span class="why">{{label .}}</span>{{end}}{{if .OpensAt.After $.Data.Now}}<span class="why">공개 전</span>{{end}}</td>
 <td>{{template "seats" (index .Seats "INTERVIEWEE")}}</td>
 <td>{{template "seats" (index .Seats "INTERVIEWER")}}</td>
@@ -29,14 +29,17 @@
 
 {{with .Create}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}" data-slots="{{.PageDate}}">
 <div class="dlg-head"><h2 id="{{.ID}}-title">면접방 만들기</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}
+<fieldset class="fld"><legend class="lab">운영 방식 <span>자유방은 시각 없이 바로 공개되고 운영자가 면접을 시작합니다</span></legend><div class="seg"><label><input type="radio" name="schedule" value="REGULAR"{{if not .Input.OnDemand}} checked{{end}}>정규방</label><label><input type="radio" name="schedule" value="ON_DEMAND"{{if .Input.OnDemand}} checked{{end}}>자유방</label></div></fieldset>
+<fieldset class="fld" data-regular>
 <div class="fld"><label class="lab" for="day">날짜</label><input type="date" id="day" name="day" min="{{.MinDate}}" value="{{.Input.Date}}" required autofocus></div>
 <fieldset class="fld"><legend class="lab">시작 시각 <span>시작 1시간 전까지 선택 가능</span></legend><div class="slots">{{range .Slots}}<label><input type="radio" name="hour" value="{{.Hour}}" required{{if eq .Hour $.Data.Create.Input.Hour}} checked{{end}}><span class="num">{{.Hour}}:00</span>{{if .Taken}}<small>방 있음</small>{{end}}</label>{{end}}</div></fieldset>
+</fieldset>
 <div class="two">
 <fieldset class="fld"><legend class="lab">면접자</legend><div class="seg"><label><input type="radio" name="interviewees" value="1"{{if eq .Input.Interviewees "1"}} checked{{end}}>1명</label><label><input type="radio" name="interviewees" value="2"{{if eq .Input.Interviewees "2"}} checked{{end}}>2명</label></div></fieldset>
 <fieldset class="fld"><legend class="lab">면접관</legend><div class="seg"><label><input type="radio" name="interviewers" value="1"{{if eq .Input.Interviewers "1"}} checked{{end}}>1명</label><label><input type="radio" name="interviewers" value="2"{{if eq .Input.Interviewers "2"}} checked{{end}}>2명</label></div></fieldset>
 </div>
 <div class="fld"><label class="lab" for="title">제목 <span class="num" data-count="title"></span></label><input id="title" name="title" value="{{.Input.Title}}" data-max="30" placeholder="비워 두면 '인성 면접 HH:00'으로 자동 입력"></div>
-<div class="fld"><label class="lab" for="opens">공개 시각 <span>비워 두면 당일 0시에 공개</span></label><input type="datetime-local" id="opens" name="opensAt" value="{{.Input.OpensAt}}"></div>
+<fieldset class="fld" data-regular><label class="lab" for="opens">공개 시각 <span>비워 두면 당일 0시에 공개</span></label><input type="datetime-local" id="opens" name="opensAt" value="{{.Input.OpensAt}}"></fieldset>
 </div>
 <div class="foot">{{template "close" .}}<button class="btn pri">만들기</button></div>
 </form></dialog>{{end}}
