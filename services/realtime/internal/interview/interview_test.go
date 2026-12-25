@@ -668,6 +668,93 @@ func TestManualStart(t *testing.T) {
 	})
 }
 
+func TestOnDemandStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		f := &fakeSender{}
+		r := NewRoom(f.send, Options{
+			Schedule: Schedule{WaitingRoomOpenTime: time.Now(), Duration: 30 * time.Minute},
+			// The room counts who is there instead.
+			ExpectedInterviewees: 5,
+			OnDemand:             true,
+		})
+
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		r.Join(ctx, "p2", "m2", roleInterviewee)
+		synctest.Wait()
+		waiting := wantState(t, statePayload{
+			Stage:          stageWaiting,
+			ServerTime:     at("00:00:00"),
+			StageStartTime: at("00:00:00"),
+		})
+		if diff := cmp.Diff(append(to(waiting, "p1"), to(waiting, "p2")...), f.take(), sentCmp); diff != "" {
+			t.Errorf("Join(p1), Join(p2): sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// Neither the no-show deadline nor an interviewer ends WAITING.
+		time.Sleep(time.Hour)
+		r.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`))
+		synctest.Wait()
+		if diff := cmp.Diff(to(wantError(t, reasonFailedPrecondition, causeInvalidStage, ""), "p1"), f.take(), sentCmp); diff != "" {
+			t.Errorf("advanceStage(WAITING): sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// The room learns of the start two seconds late.
+		r.Start(ctx, time.Now().Add(-2*time.Second))
+		synctest.Wait()
+		seating := wantState(t, statePayload{
+			Stage:                stageSeating,
+			ServerTime:           at("01:00:00"),
+			StageStartTime:       at("01:00:00"),
+			StageEndTime:         at("01:01:00"),
+			SeatedParticipantIDs: []string{"p1"},
+		})
+		if diff := cmp.Diff(to(seating, "p1", "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("Start(): sent messages diff (-want +got):\n%s", diff)
+		}
+
+		// p2 is the only interviewee there, so its sitting ends SEATING.
+		r.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
+		synctest.Wait()
+		interviewing := wantState(t, statePayload{
+			Stage:                stageInterviewing,
+			ServerTime:           at("01:00:00"),
+			StageStartTime:       at("01:00:00"),
+			StageEndTime:         at("01:29:58"),
+			SeatedParticipantIDs: []string{"p1", "p2"},
+		})
+		if diff := cmp.Diff(to(interviewing, "p1", "p2"), f.take(), sentCmp); diff != "" {
+			t.Errorf("sit(p2): sent messages diff (-want +got):\n%s", diff)
+		}
+		r.Close()
+	})
+}
+
+func TestOnDemandJoinAfterStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		f := &fakeSender{}
+		// Core's clock is a second ahead.
+		r := NewRoom(f.send, Options{
+			Schedule: Schedule{StartTime: time.Now().Add(time.Second), Duration: 30 * time.Minute},
+			OnDemand: true,
+		})
+		r.Join(ctx, "p1", "m1", roleInterviewer)
+		synctest.Wait()
+		seating := wantState(t, statePayload{
+			Stage:                stageSeating,
+			ServerTime:           at("00:00:00"),
+			StageStartTime:       at("00:00:00"),
+			StageEndTime:         at("00:01:00"),
+			SeatedParticipantIDs: []string{"p1"},
+		})
+		if diff := cmp.Diff(to(seating, "p1"), f.take(), sentCmp); diff != "" {
+			t.Errorf("Join(p1): sent messages diff (-want +got):\n%s", diff)
+		}
+		r.Close()
+	})
+}
+
 func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()

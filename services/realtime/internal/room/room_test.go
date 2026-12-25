@@ -57,6 +57,7 @@ type fakeStore struct {
 	mu       sync.Mutex
 	members  []Member
 	schedule Schedule
+	onDemand bool
 	err      error
 	calls    int
 	block    chan struct{}
@@ -66,7 +67,7 @@ func (s *fakeStore) Reservation(ctx context.Context, _ string) (Reservation, err
 	s.mu.Lock()
 	s.calls++
 	block := s.block
-	res := Reservation{Members: s.members, Schedule: s.schedule}
+	res := Reservation{Members: s.members, Schedule: s.schedule, OnDemand: s.onDemand}
 	err := s.err
 	s.mu.Unlock()
 
@@ -812,6 +813,10 @@ func (f *fakeInterviewRoom) Leave(_ context.Context, pid string) {
 
 func (f *fakeInterviewRoom) Dropout(_ context.Context, pid string) {
 	f.record("dropout:" + pid)
+}
+
+func (f *fakeInterviewRoom) Start(_ context.Context, startTime time.Time) {
+	f.record("start:" + startTime.Format(time.TimeOnly))
 }
 
 func (f *fakeInterviewRoom) Attend(pid, role string) {
@@ -1864,6 +1869,324 @@ func TestRoomShutdownCancelsDropoutReport(t *testing.T) {
 		h.shutdown(ctx)
 		if !ctxCanceled {
 			t.Error("shutdown did not cancel in-flight ReportDropout context")
+		}
+	})
+}
+
+// set changes what the store returns from now on.
+func (s *fakeStore) set(f func(s *fakeStore)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f(s)
+}
+
+func (s *fakeStore) callCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+// onDemandStore returns a store with an on-demand interview that has not
+// started.
+func onDemandStore() *fakeStore {
+	return &fakeStore{
+		members:  defaultMembers(),
+		schedule: Schedule{WaitingRoomOpenTime: time.Now(), Duration: 30 * time.Minute},
+		onDemand: true,
+	}
+}
+
+// closeCode returns the code c was closed with, or 0 if it is open.
+func (c *fakeConn) closeCode() int {
+	_, code, _ := c.closeState()
+	return code
+}
+
+func TestOnDemandRefreshReplacesMembersAndStarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := onDemandStore()
+		store.members = append(store.members, Member{MemberID: "m3", Role: RoleInterviewee})
+		var ir *fakeInterviewRoom
+		h := newInterviewHub(store, &ir)
+		_, c1 := joinRoom(ctx, h, "m1")
+		_, c2 := joinRoom(ctx, h, "m2")
+		_, c3 := joinRoom(ctx, h, "m3")
+		if got := store.callCount(); got != 1 {
+			t.Errorf("Reservation() calls after joins = %d, want 1", got)
+		}
+
+		// m2 changed its role and m3 canceled.
+		store.set(func(s *fakeStore) {
+			s.members = []Member{{MemberID: "m1", Role: RoleInterviewer}, {MemberID: "m2", Role: RoleInterviewer}}
+		})
+		time.Sleep(refreshInterval)
+		synctest.Wait()
+		if got := c1.closeCode(); got != 0 {
+			t.Errorf("m1: close code = %d, want %d", got, 0)
+		}
+		if got := c2.closeCode(); got != closeForbidden {
+			t.Errorf("m2 with a changed role: close code = %d, want %d", got, closeForbidden)
+		}
+		if got := c3.closeCode(); got != closeForbidden {
+			t.Errorf("m3 without a reservation: close code = %d, want %d", got, closeForbidden)
+		}
+
+		startTime := time.Now()
+		store.set(func(s *fakeStore) { s.schedule.StartTime = startTime })
+		time.Sleep(refreshInterval)
+		synctest.Wait()
+		calls := store.callCount()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if got := store.callCount(); got != calls {
+			t.Errorf("Reservation() calls in the minute after the start = %d, want 0", got-calls)
+		}
+		want := []string{
+			"join:p1:m1:INTERVIEWER", "join:p2:m2:INTERVIEWEE", "join:p3:m3:INTERVIEWEE",
+			"leave:p2", "leave:p3",
+			"start:" + startTime.Format(time.TimeOnly),
+		}
+		sortEvents := cmp.Transformer("sortEvents", func(events []string) []string {
+			out := slices.Clone(events)
+			slices.Sort(out)
+			return out
+		})
+		if diff := cmp.Diff(want, ir.snapshot(), sortEvents); diff != "" {
+			t.Errorf("InterviewRoom calls diff (-want +got):\n%s", diff)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestOnDemandUnknownMemberJoin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := onDemandStore()
+		var ir *fakeInterviewRoom
+		h := newInterviewHub(store, &ir)
+		_, c1 := joinRoom(ctx, h, "m1")
+
+		// A member who reserved after the last load joins without waiting for
+		// the next interval.
+		store.set(func(s *fakeStore) {
+			s.members = append(slices.Clone(s.members), Member{MemberID: "m3", Role: RoleInterviewee})
+		})
+		_, c3 := joinRoom(ctx, h, "m3")
+		if got := c3.closeCode(); got != 0 {
+			t.Errorf("m3 with a new reservation: close code = %d, want %d", got, 0)
+		}
+		if diff := cmp.Diff([]string{"m1", "m3"}, memberIDs(h)); diff != "" {
+			t.Errorf("participants diff (-want +got):\n%s", diff)
+		}
+		_, c4 := joinRoom(ctx, h, "m4")
+		if got := c4.closeCode(); got != closeForbidden {
+			t.Errorf("m4 without a reservation: close code = %d, want %d", got, closeForbidden)
+		}
+
+		// A join during a refresh waits for the one after it, and one that
+		// disconnects meanwhile is dropped.
+		block := make(chan struct{})
+		store.set(func(s *fakeStore) { s.block = block })
+		_, c5 := joinRoom(ctx, h, "m5")
+		calls := store.callCount()
+		_, c6 := joinRoom(ctx, h, "m6")
+		s7, c7 := joinRoom(ctx, h, "m7")
+		s7.disconnect(ctx)
+		store.set(func(s *fakeStore) {
+			s.members = append(slices.Clone(s.members), Member{MemberID: "m6", Role: RoleInterviewee}, Member{MemberID: "m7", Role: RoleInterviewee})
+		})
+		close(block)
+		synctest.Wait()
+		if got := c5.closeCode(); got != closeForbidden {
+			t.Errorf("m5 without a reservation: close code = %d, want %d", got, closeForbidden)
+		}
+		if got := c6.closeCode(); got != 0 {
+			t.Errorf("m6 that joined during a refresh: close code = %d, want %d", got, 0)
+		}
+		if got := c7.closeCode(); got != 0 {
+			t.Errorf("m7 that disconnected: close code = %d, want %d", got, 0)
+		}
+		if diff := cmp.Diff([]string{"m1", "m3", "m6"}, memberIDs(h)); diff != "" {
+			t.Errorf("participants diff (-want +got):\n%s", diff)
+		}
+		if got := store.callCount() - calls; got != 1 {
+			t.Errorf("Reservation() calls after the blocked one = %d, want 1", got)
+		}
+
+		// A failed refresh closes only the held join, and the next one runs.
+		store.set(func(s *fakeStore) { s.err = errors.New("core down") })
+		_, c8 := joinRoom(ctx, h, "m8")
+		if got := c8.closeCode(); got != closeTryAgainLater {
+			t.Errorf("m8 when core is down: close code = %d, want %d", got, closeTryAgainLater)
+		}
+		if got := c1.closeCode(); got != 0 {
+			t.Errorf("m1 when core is down: close code = %d, want %d", got, 0)
+		}
+		calls = store.callCount()
+		time.Sleep(refreshInterval)
+		synctest.Wait()
+		if got := store.callCount() - calls; got != 1 {
+			t.Errorf("Reservation() calls in the interval after a failure = %d, want 1", got)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestOnDemandStartAnswersJoinDuringRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := onDemandStore()
+		var ir *fakeInterviewRoom
+		h := newInterviewHub(store, &ir)
+		joinRoom(ctx, h, "m1")
+		block := make(chan struct{})
+		store.set(func(s *fakeStore) {
+			s.block = block
+			s.schedule.StartTime = time.Now()
+		})
+		time.Sleep(refreshInterval)
+		synctest.Wait()
+		_, c := joinRoom(ctx, h, "m4")
+		close(block)
+		synctest.Wait()
+		if got := c.closeCode(); got != closeForbidden {
+			t.Errorf("m4 without a reservation: close code = %d, want %d", got, closeForbidden)
+		}
+		if got := store.callCount(); got != 2 {
+			t.Errorf("Reservation() calls = %d, want 2", got)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestOnDemandCanceledByCore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := onDemandStore()
+		var ir *fakeInterviewRoom
+		h := newInterviewHub(store, &ir)
+		fv := &fakeVoiceRoom{}
+		h.newVoiceRoom = func(func(ctx context.Context, participantID string, msg []byte)) VoiceRoom { return fv }
+		_, c1 := joinRoom(ctx, h, "m1")
+		s2, _ := joinRoom(ctx, h, "m2")
+		s2.disconnect(ctx)
+
+		store.set(func(s *fakeStore) { s.err = ErrNotOpen })
+		_, c3 := joinRoom(ctx, h, "m3")
+		if got := c1.closeCode(); got != closeRoomNotOpen {
+			t.Errorf("m1: close code = %d, want %d", got, closeRoomNotOpen)
+		}
+		if got := c3.closeCode(); got != closeRoomNotOpen {
+			t.Errorf("m3 held for the refresh: close code = %d, want %d", got, closeRoomNotOpen)
+		}
+		h.mu.Lock()
+		rooms := len(h.rooms)
+		h.mu.Unlock()
+		if rooms != 0 {
+			t.Errorf("rooms after the cancellation = %d, want 0", rooms)
+		}
+		if got := fv.snapshot(); !slices.Contains(got, "close") {
+			t.Errorf("VoiceRoom calls = %v, want close", got)
+		}
+		if got := ir.snapshot(); !slices.Contains(got, "close") {
+			t.Errorf("InterviewRoom calls = %v, want close", got)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestOnDemandAttendanceHasNoDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		var ir *fakeInterviewRoom
+		h := newInterviewHub(onDemandStore(), &ir)
+		rec := &fakeAttendanceRecorder{}
+		h.attendanceRecorder = rec
+		joinRoom(ctx, h, "m2")
+		time.Sleep(time.Hour)
+		s, c := joinRoom(ctx, h, "m1")
+		if got := c.closeCode(); got != 0 {
+			t.Errorf("m1 an hour after the room opened: close code = %d, want %d", got, 0)
+		}
+		for range 2 {
+			s.handleMessage(ctx, micCheckMsg)
+			synctest.Wait()
+		}
+		if got := len(rec.snapshot()); got != 2 {
+			t.Errorf("RecordAttendance() calls after two mic checks = %d, want 2", got)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestOnDemandAbsenceAndLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := onDemandStore()
+		var ir *fakeInterviewRoom
+		h := newInterviewHub(store, &ir)
+		rep := &fakeDropoutReporter{}
+		h.dropoutReporter = rep
+
+		// An empty room in WAITING is removed.
+		s, _ := joinRoom(ctx, h, "m1")
+		ir.onStageChange(ctx, stageWaiting)
+		s.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
+		synctest.Wait()
+		h.mu.Lock()
+		rooms := len(h.rooms)
+		h.mu.Unlock()
+		if rooms != 0 {
+			t.Fatalf("rooms after everyone left WAITING = %d, want 0", rooms)
+		}
+
+		// A started room outlives its participants, who can rejoin after the
+		// grace period and are not reported as dropouts.
+		store.set(func(s *fakeStore) { s.schedule.StartTime = time.Now() })
+		s, _ = joinRoom(ctx, h, "m1")
+		ir.onStageChange(ctx, stageSeating)
+		synctest.Wait()
+		started := ir
+		s.disconnect(ctx)
+		time.Sleep(defaultGracePeriod)
+		synctest.Wait()
+		_, c := joinRoom(ctx, h, "m1")
+		if got := c.closeCode(); got != 0 {
+			t.Errorf("m1 after the grace period: close code = %d, want %d", got, 0)
+		}
+		if ir != started {
+			t.Error("the started room was replaced, want it kept while empty")
+		}
+		if got := rep.snapshot(); len(got) != 0 {
+			t.Errorf("ReportDropout() calls = %v, want none", got)
+		}
+
+		time.Sleep(25 * time.Minute)
+		_, c = joinRoom(ctx, h, "m2")
+		if got := c.closeCode(); got != closeRoomNotOpen {
+			t.Errorf("m2 after the interview ended: close code = %d, want %d", got, closeRoomNotOpen)
+		}
+		h.shutdown(ctx)
+	})
+}
+
+func TestOnDemandShutdownDuringRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := onDemandStore()
+		var ir *fakeInterviewRoom
+		h := newInterviewHub(store, &ir)
+		joinRoom(ctx, h, "m1")
+		store.set(func(s *fakeStore) { s.block = make(chan struct{}) })
+		time.Sleep(refreshInterval)
+		synctest.Wait()
+		h.shutdown(ctx)
+		synctest.Wait()
+		calls := store.callCount()
+		time.Sleep(time.Minute)
+		if got := store.callCount(); got != calls {
+			t.Errorf("Reservation() calls after shutdown = %d, want 0", got-calls)
 		}
 	})
 }

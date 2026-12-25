@@ -300,6 +300,7 @@ func interviewRoomFactory(demoInterviewIDs []string, reporter interviewReporter,
 			Schedule:             interview.Schedule(res.Schedule),
 			ExpectedInterviewees: interviewees,
 			ManualStart:          demo,
+			OnDemand:             res.OnDemand,
 			OnStageChange:        onStageChange,
 		}
 		if !demo {

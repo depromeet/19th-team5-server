@@ -55,7 +55,8 @@ type Member struct {
 type Schedule struct {
 	// WaitingRoomOpenTime is when the waiting room opens.
 	WaitingRoomOpenTime time.Time
-	// StartTime is when seating begins.
+	// StartTime is when seating begins. It is zero for an on-demand interview
+	// that has not started.
 	StartTime time.Time
 	// Duration is how long the interview lasts, counted from StartTime.
 	Duration time.Duration
@@ -65,6 +66,9 @@ type Schedule struct {
 type Reservation struct {
 	Members  []Member
 	Schedule Schedule
+	// OnDemand reports that an admin starts the interview. Its members can
+	// change until then.
+	OnDemand bool
 }
 
 // ReservationStore returns the reservation of an interview room. It returns
@@ -143,6 +147,9 @@ type InterviewRoom interface {
 	// Dropout permanently removes participantID after its grace period expires
 	// during SEATING or INTERVIEWING without blocking.
 	Dropout(ctx context.Context, participantID string)
+	// Start moves an on-demand interview from WAITING to SEATING without
+	// blocking. startTime is when core started it.
+	Start(ctx context.Context, startTime time.Time)
 	// Attend records that participantID, with role, attended the interview,
 	// without blocking. participantID may already have left.
 	Attend(participantID, role string)
@@ -180,6 +187,9 @@ const (
 	defaultGracePeriod = 5 * time.Minute
 	defaultCoreTimeout = 5 * time.Second
 	noShowDeadline     = 10 * time.Minute
+	// refreshInterval is the pause between two reservation loads of an
+	// on-demand interview that has not started.
+	refreshInterval = 2 * time.Second
 )
 
 const (
@@ -422,6 +432,13 @@ func (h *hub) recordAttendance(ctx context.Context, r *room, memberID string, at
 	})
 }
 
+func (h *hub) refreshReservation(ctx context.Context, r *room) {
+	h.callCore(ctx, func(callCtx context.Context) {
+		res, err := h.store.Reservation(callCtx, r.interviewID)
+		r.post(func() { r.handleReservationRefreshed(ctx, res, err) })
+	})
+}
+
 func (h *hub) reportDropout(ctx context.Context, r *room, memberID string, dropoutTime time.Time) {
 	h.callCore(ctx, func(callCtx context.Context) {
 		if err := h.dropoutReporter.ReportDropout(callCtx, r.interviewID, memberID, dropoutTime); err != nil {
@@ -527,24 +544,30 @@ type room struct {
 	loading       bool
 	loadErrCode   int
 	loadErrReason string
-	pendingJoins  []*session
-	schedule      Schedule
-	members       map[string]Member
-	attended      map[string]bool
-	droppedOut    map[string]bool
-	attending     map[string]bool
-	noShowTimer   *time.Timer
-	awayTimers    map[string]*time.Timer
-	awayGen       map[string]int
-	memberToPID   map[string]string
-	pidToMember   map[string]string
-	nextPID       int
-	nextSeq       int
-	participants  map[string]*participant
-	stage         string
-	voice         VoiceRoom
-	space         SpaceRoom
-	interview     InterviewRoom
+	// pendingJoins are the joins waiting for a reservation load.
+	pendingJoins []*session
+	// refreshJoins are the held joins that the refresh in progress answers.
+	refreshJoins []*session
+	refreshing   bool
+	refreshTimer *time.Timer
+	onDemand     bool
+	schedule     Schedule
+	members      map[string]Member
+	attended     map[string]bool
+	droppedOut   map[string]bool
+	attending    map[string]bool
+	noShowTimer  *time.Timer
+	awayTimers   map[string]*time.Timer
+	awayGen      map[string]int
+	memberToPID  map[string]string
+	pidToMember  map[string]string
+	nextPID      int
+	nextSeq      int
+	participants map[string]*participant
+	stage        string
+	voice        VoiceRoom
+	space        SpaceRoom
+	interview    InterviewRoom
 }
 
 type participant struct {
@@ -609,15 +632,29 @@ func (r *room) isTerminalStage() bool {
 	return r.stage == stageFinished || r.stage == stageCanceled
 }
 
+// tracksAbsence reports whether no-shows and dropouts count in the room.
+func (r *room) tracksAbsence() bool {
+	return !r.onDemand && !r.hub.isDemo(r.interviewID)
+}
+
+// awaitingStart reports whether the room is waiting for an admin to start it.
+func (r *room) awaitingStart() bool {
+	return r.onDemand && r.schedule.StartTime.IsZero()
+}
+
 func (r *room) isDropoutActive() bool {
-	return !r.hub.isDemo(r.interviewID) && (r.stage == stageSeating || r.stage == stageInterviewing)
+	return r.tracksAbsence() && (r.stage == stageSeating || r.stage == stageInterviewing)
 }
 
 // keepAlive reports whether the room must stay registered even when it is
 // empty. Removing it would lose who attended, which the no-show check and later
-// joins depend on. The interview always reaches a terminal stage, so the room
-// is removed eventually.
+// joins depend on, or the finish report of an on-demand interview that has
+// started. Either interview always reaches a terminal stage, so the room is
+// removed eventually.
 func (r *room) keepAlive() bool {
+	if r.onDemand {
+		return r.stage != "" && !r.awaitingStart() && !r.isTerminalStage()
+	}
 	return r.interview != nil && !r.hub.isDemo(r.interviewID) && !r.isTerminalStage() && len(r.attended) > 0
 }
 
@@ -648,7 +685,7 @@ func (r *room) handleStageChange(ctx context.Context, stage string) {
 		}
 		return
 	}
-	if stage == stageSeating && !r.hub.isDemo(r.interviewID) {
+	if stage == stageSeating && r.tracksAbsence() {
 		r.startSeatingGraceTimers(ctx)
 	}
 	if r.voice != nil {
@@ -758,7 +795,7 @@ func (r *room) run() {
 	for {
 		r.mu.Lock()
 		if len(r.queue) == 0 {
-			if !r.loading && len(r.participants) == 0 && len(r.attending) == 0 && !r.keepAlive() {
+			if !r.loading && !r.refreshing && len(r.participants) == 0 && len(r.attending) == 0 && !r.keepAlive() {
 				// removeIfEmpty takes hub.mu, which comes before room.mu.
 				r.mu.Unlock()
 				if r.hub.removeIfEmpty(r) {
@@ -824,6 +861,7 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 		return
 	}
 
+	r.onDemand = res.OnDemand
 	r.schedule = res.Schedule
 	for _, m := range res.Members {
 		r.members[m.MemberID] = m
@@ -839,7 +877,7 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 	}
 	// After the deadline no one who has not attended can join, so there is no
 	// one to remove.
-	if d := time.Until(r.noShowTime()); d > 0 && !r.hub.isDemo(r.interviewID) {
+	if d := time.Until(r.noShowTime()); d > 0 && r.tracksAbsence() {
 		r.noShowTimer = time.AfterFunc(d, func() {
 			r.post(func() { r.handleNoShowDeadline(ctx) })
 		})
@@ -849,8 +887,131 @@ func (r *room) handleReservationLoaded(ctx context.Context, res Reservation, err
 	}
 }
 
+// scheduleRefresh arranges the next refresh of a room that waits for its start.
+func (r *room) scheduleRefresh(ctx context.Context) {
+	if !r.awaitingStart() || r.refreshing || r.refreshTimer != nil {
+		return
+	}
+	r.refreshTimer = time.AfterFunc(refreshInterval, func() {
+		r.post(func() {
+			r.refreshTimer = nil
+			r.refresh(ctx)
+		})
+	})
+}
+
+// refresh loads the reservation again to learn of a start, a cancellation, or
+// new members. It does nothing if a refresh is in progress, the room no longer
+// waits for its start, or no one is there to be told.
+func (r *room) refresh(ctx context.Context) {
+	if r.refreshing || !r.awaitingStart() || len(r.participants)+len(r.pendingJoins) == 0 {
+		return
+	}
+	if r.refreshTimer != nil {
+		r.refreshTimer.Stop()
+		r.refreshTimer = nil
+	}
+	r.refreshing = true
+	r.refreshJoins, r.pendingJoins = r.pendingJoins, nil
+	r.hub.refreshReservation(ctx, r)
+}
+
+func (r *room) handleReservationRefreshed(ctx context.Context, res Reservation, err error) {
+	r.refreshing = false
+	joins := r.refreshJoins
+	r.refreshJoins = nil
+	if r.closed {
+		return
+	}
+	if errors.Is(err, ErrNotOpen) {
+		r.closeCanceled(ctx, joins)
+		return
+	}
+	if err != nil {
+		r.logger.WarnContext(ctx, "refresh reservation failed", "err", err)
+		for _, s := range joins {
+			s.conn.close(closeTryAgainLater, "Try Again Later")
+		}
+	} else {
+		r.applyRefresh(ctx, res, joins)
+	}
+	if len(r.pendingJoins) > 0 {
+		r.refresh(ctx)
+		return
+	}
+	r.scheduleRefresh(ctx)
+}
+
+// applyRefresh replaces the members with those of res, admits joins, and starts
+// the interview if res has a start time.
+func (r *room) applyRefresh(ctx context.Context, res Reservation, joins []*session) {
+	r.schedule = res.Schedule
+	clear(r.members)
+	for _, m := range res.Members {
+		r.members[m.MemberID] = m
+	}
+	var removed bool
+	for memberID, p := range r.participants {
+		if m, ok := r.members[memberID]; ok && m.Role == p.member.Role {
+			continue
+		}
+		if p.conn != nil {
+			p.conn.close(closeForbidden, "FORBIDDEN")
+		}
+		r.remove(ctx, memberID, p)
+		removed = true
+	}
+	if removed {
+		r.broadcastParticipants()
+	}
+	if !r.awaitingStart() {
+		// Members no longer change after the start, so this list also answers
+		// the joins that arrived during the refresh.
+		joins = append(joins, r.pendingJoins...)
+		r.pendingJoins = nil
+	}
+	for _, s := range joins {
+		if _, ok := r.members[s.memberID]; !ok {
+			s.conn.close(closeForbidden, "FORBIDDEN")
+			continue
+		}
+		r.applyJoin(ctx, s)
+	}
+	if !r.awaitingStart() {
+		r.interview.Start(ctx, res.Schedule.StartTime)
+	}
+}
+
+// closeCanceled closes every connection and removes the room after core
+// canceled the interview.
+func (r *room) closeCanceled(ctx context.Context, joins []*session) {
+	r.loadErrCode, r.loadErrReason = coreErrorCloseCode(ErrNotOpen)
+	for _, s := range slices.Concat(joins, r.pendingJoins) {
+		s.conn.close(r.loadErrCode, r.loadErrReason)
+	}
+	for _, p := range r.participants {
+		if p.conn != nil {
+			p.conn.close(r.loadErrCode, r.loadErrReason)
+		}
+	}
+	if v := r.voice; v != nil {
+		r.voice = nil
+		r.hub.voiceCloseWG.Go(func() { v.Close(ctx) })
+	}
+	r.shutdown(ctx)
+	// Remove the room last so that hub.shutdown either waits for it or sees
+	// the voice close it started.
+	r.hub.removeRoom(r)
+}
+
 func (r *room) applyJoin(ctx context.Context, s *session) {
 	member, ok := r.members[s.memberID]
+	if !ok && r.awaitingStart() {
+		// The member may have reserved after the last load.
+		r.pendingJoins = append(r.pendingJoins, s)
+		r.refresh(ctx)
+		return
+	}
 	if !ok {
 		s.conn.close(closeForbidden, "FORBIDDEN")
 		return
@@ -861,7 +1022,7 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 		s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
 		return
 	}
-	if !r.hub.isDemo(r.interviewID) {
+	if !r.hub.isDemo(r.interviewID) && !r.awaitingStart() {
 		if now.Before(r.schedule.WaitingRoomOpenTime) {
 			s.conn.close(closeRoomNotOpen, "ROOM_NOT_OPEN")
 			return
@@ -872,7 +1033,7 @@ func (r *room) applyJoin(ctx context.Context, s *session) {
 		}
 		// A member whose attendance is being recorded may have completed the
 		// microphone check in time, so it is not a no-show yet.
-		late := !r.attended[s.memberID] && !r.attending[s.memberID] && !now.Before(r.noShowTime())
+		late := r.tracksAbsence() && !r.attended[s.memberID] && !r.attending[s.memberID] && !now.Before(r.noShowTime())
 		if r.droppedOut[s.memberID] || late {
 			s.conn.close(closeNoShow, "NO_SHOW")
 			return
@@ -887,17 +1048,19 @@ func (r *room) noShowTime() time.Time {
 }
 
 // handleMicCheck records the attendance of a participant who completed the
-// microphone check in time. A demo room has no attendance.
+// microphone check in time. A demo room has no attendance. An on-demand room has
+// no deadline and records every check, because a member who canceled and reserved
+// again has a new reservation to attend.
 func (r *room) handleMicCheck(ctx context.Context, memberID string, c conn) {
 	p, ok := r.participants[memberID]
 	if !ok || p.conn != c {
 		return
 	}
-	if r.hub.isDemo(r.interviewID) || r.isTerminalStage() || r.attended[memberID] || r.attending[memberID] {
+	if r.hub.isDemo(r.interviewID) || r.isTerminalStage() || r.attending[memberID] {
 		return
 	}
 	now := time.Now()
-	if !now.Before(r.noShowTime()) {
+	if !r.onDemand && (r.attended[memberID] || !now.Before(r.noShowTime())) {
 		return
 	}
 	if r.hub.attendanceRecorder == nil {
@@ -1039,15 +1202,13 @@ func (r *room) completeJoin(ctx context.Context, s *session, member Member) {
 	if r.interview != nil {
 		r.interview.Join(ctx, pid, s.memberID, string(member.Role))
 	}
+	r.scheduleRefresh(ctx)
 }
 
 func (r *room) handleDisconnect(ctx context.Context, memberID string, c conn) {
-	if r.loading {
-		r.pendingJoins = slices.DeleteFunc(r.pendingJoins, func(s *session) bool {
-			return s.conn == c
-		})
-		return
-	}
+	left := func(s *session) bool { return s.conn == c }
+	r.pendingJoins = slices.DeleteFunc(r.pendingJoins, left)
+	r.refreshJoins = slices.DeleteFunc(r.refreshJoins, left)
 	p, ok := r.participants[memberID]
 	if !ok || p.conn != c {
 		return

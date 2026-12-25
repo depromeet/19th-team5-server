@@ -131,6 +131,7 @@ func newTestInterviewClient(ctx context.Context, t *testing.T, srv *fakeIntervie
 func validResponse() *interviewpb.Interview {
 	return &interviewpb.Interview{
 		Name:                "interviews/31",
+		ScheduleType:        interviewpb.Interview_REGULAR,
 		WaitingRoomOpenTime: timestamppb.New(testOpen),
 		StartTime:           timestamppb.New(testStart),
 		Duration:            durationpb.New(30 * time.Minute),
@@ -177,6 +178,43 @@ func TestInterviewClientReservation(t *testing.T) {
 	}
 }
 
+func TestInterviewClientReservationOnDemand(t *testing.T) {
+	tests := []struct {
+		name      string
+		startTime *timestamppb.Timestamp
+		want      time.Time
+	}{
+		{name: "not_started"},
+		{name: "started", startTime: timestamppb.New(testStart), want: testStart},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := validResponse()
+			resp.ScheduleType = interviewpb.Interview_ON_DEMAND
+			resp.StartTime = tt.startTime
+			resp.Participants = nil
+			client := newTestInterviewClient(t.Context(), t, &fakeInterviewServer{resp: resp})
+
+			got, err := client.Reservation(t.Context(), "31")
+			if err != nil {
+				t.Fatalf("Reservation() error = %v", err)
+			}
+			want := room.Reservation{
+				Members: []room.Member{},
+				Schedule: room.Schedule{
+					WaitingRoomOpenTime: testOpen,
+					StartTime:           tt.want,
+					Duration:            30 * time.Minute,
+				},
+				OnDemand: true,
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("Reservation() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestInterviewClientReservationStatusErrors(t *testing.T) {
 	tests := []struct {
 		name string
@@ -209,6 +247,12 @@ func TestInterviewClientReservationInvalidResponse(t *testing.T) {
 		name   string
 		modify func(in *interviewpb.Interview)
 	}{
+		{
+			name: "unspecified_schedule_type",
+			modify: func(in *interviewpb.Interview) {
+				in.ScheduleType = interviewpb.Interview_SCHEDULE_TYPE_UNSPECIFIED
+			},
+		},
 		{
 			name:   "missing_start_time",
 			modify: func(in *interviewpb.Interview) { in.StartTime = nil },

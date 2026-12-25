@@ -44,12 +44,15 @@ func TestInterviewRoomFactory(t *testing.T) {
 	tests := []struct {
 		name        string
 		interviewID string
+		onDemand    bool
 		want        string
 	}{
 		// With two reserved interviewees, one sitting keeps SEATING.
 		{name: "counts_interviewees", interviewID: "31", want: "SEATING"},
 		// A listed demo room waits even though its start time has passed.
 		{name: "demo_room_waits", interviewID: "7", want: "WAITING"},
+		// A room without a start time waits only if it is on demand.
+		{name: "on_demand_room_waits", interviewID: "31", onDemand: true, want: "WAITING"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,6 +66,10 @@ func TestInterviewRoomFactory(t *testing.T) {
 					sent = append(sent, msg)
 					mu.Unlock()
 				}
+				startTime := time.Now()
+				if tt.onDemand {
+					startTime = time.Time{}
+				}
 				ir := interviewRoomFactory(demoIDs, &fakeInterviewReporter{}, &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
@@ -70,9 +77,10 @@ func TestInterviewRoomFactory(t *testing.T) {
 						{MemberID: "m3", Role: room.RoleInterviewee},
 					},
 					Schedule: room.Schedule{
-						StartTime: time.Now(),
+						StartTime: startTime,
 						Duration:  4 * time.Minute,
 					},
+					OnDemand: tt.onDemand,
 				})
 				defer ir.Close()
 				ctx := context.WithoutCancel(t.Context())
@@ -138,6 +146,7 @@ func TestRunWithLocalCore(t *testing.T) {
 	gs := grpc.NewServer()
 	interviewpb.RegisterInterviewServiceServer(gs, &fakeInterviewServer{resp: &interviewpb.Interview{
 		Name:                "interviews/31",
+		ScheduleType:        interviewpb.Interview_REGULAR,
 		WaitingRoomOpenTime: timestamppb.New(time.Now()),
 		StartTime:           timestamppb.New(time.Now().Add(time.Hour)),
 		Duration:            durationpb.New(4 * time.Minute),

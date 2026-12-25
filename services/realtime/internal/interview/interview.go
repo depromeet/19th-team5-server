@@ -216,7 +216,8 @@ const (
 type Schedule struct {
 	// WaitingRoomOpenTime is when the waiting room opens.
 	WaitingRoomOpenTime time.Time
-	// StartTime is when SEATING begins.
+	// StartTime is when SEATING begins. It is zero for an on-demand interview
+	// that has not started.
 	StartTime time.Time
 	// Duration is how long the interview lasts, counted from StartTime.
 	// INTERVIEWING ends at StartTime plus Duration, however long SEATING
@@ -238,8 +239,8 @@ type Question struct {
 
 // Options configures a [Room].
 type Options struct {
-	// Schedule is required; a zero Schedule skips WAITING and runs every stage
-	// after SEATING at once.
+	// Schedule is required; unless ManualStart or OnDemand is set, a zero
+	// Schedule skips WAITING and runs every stage after SEATING at once.
 	Schedule Schedule
 	// ExpectedInterviewees is how many interviewees must sit before SEATING
 	// ends early: the reserved interviewees, which can be zero.
@@ -248,6 +249,11 @@ type Options struct {
 	// WAITING, stays there until an interviewer advances the stage, and
 	// counts Schedule.Duration from when SEATING begins. Demo rooms use it.
 	ManualStart bool
+	// OnDemand makes the room stay in WAITING until [Room.Start] when
+	// Schedule.StartTime is zero, and otherwise start in SEATING. The room has
+	// no no-show check, and SEATING ends early once every interviewee who was
+	// in the room when it began, or at least one, sits.
+	OnDemand bool
 	// OnStageChange is called on the room goroutine whenever the interview
 	// enters a stage. It must not block.
 	OnStageChange func(ctx context.Context, stage string)
@@ -268,14 +274,15 @@ type Options struct {
 
 // Room runs the interview stage of one interview room. All methods return
 // without blocking and are applied one at a time in the order they are called.
-// Join, Receive, Leave, Dropout, and ReleaseNoShowCheck keep using ctx after
-// they return, so callers should pass a context that outlives the call, such as one from
-// [context.WithoutCancel].
+// Join, Start, Receive, Leave, Dropout, and ReleaseNoShowCheck keep using ctx
+// after they return, so callers should pass a context that outlives the call,
+// such as one from [context.WithoutCancel].
 type Room struct {
 	send                 func(ctx context.Context, participantID string, msg []byte)
 	schedule             Schedule
 	expectedInterviewees int
 	manualStart          bool
+	onDemand             bool
 	onStageChange        func(ctx context.Context, stage string)
 	onFinish             func(ctx context.Context, finishTime time.Time)
 	onCancel             func(ctx context.Context, reason string, cancelTime time.Time)
@@ -313,6 +320,7 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), o
 		schedule:             opts.Schedule,
 		expectedInterviewees: opts.ExpectedInterviewees,
 		manualStart:          opts.ManualStart,
+		onDemand:             opts.OnDemand,
 		onStageChange:        opts.OnStageChange,
 		onFinish:             opts.OnFinish,
 		onCancel:             opts.OnCancel,
@@ -328,6 +336,16 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), o
 // the current interview.state. The first Join starts the interview.
 func (r *Room) Join(ctx context.Context, participantID, memberID, role string) {
 	r.post(func() { r.join(ctx, participantID, memberID, role) })
+}
+
+// Start moves an on-demand interview from WAITING to SEATING. startTime is when
+// core started it, which Schedule.Duration counts from.
+func (r *Room) Start(ctx context.Context, startTime time.Time) {
+	r.post(func() {
+		r.schedule.StartTime = startTime
+		r.enter(ctx, stageSeating)
+		r.broadcastState(ctx)
+	})
 }
 
 // Attend records that participantID, with role, attended the interview. The
@@ -411,8 +429,14 @@ func (r *Room) join(ctx context.Context, participantID, memberID, role string) {
 	var changed bool
 	switch {
 	case r.stage == "":
+		waiting := r.manualStart || time.Now().Before(r.schedule.StartTime)
+		if r.onDemand {
+			// Core's clock may be ahead, so a start time in the future still
+			// means that the interview has started.
+			waiting = r.schedule.StartTime.IsZero()
+		}
 		first := stageSeating
-		if r.manualStart || time.Now().Before(r.schedule.StartTime) {
+		if waiting {
 			first = stageWaiting
 		}
 		r.enter(ctx, first)
@@ -629,7 +653,7 @@ func (r *Room) enter(ctx context.Context, stage string) {
 	var d time.Duration
 	switch stage {
 	case stageWaiting:
-		if r.manualStart {
+		if r.manualStart || r.onDemand {
 			return
 		}
 		d = r.schedule.StartTime.Sub(now)
@@ -645,10 +669,17 @@ func (r *Room) enter(ctx context.Context, stage string) {
 			r.schedule.StartTime = now
 		}
 		d = seatingDuration
+		var interviewees int
 		for pid, role := range r.roles {
-			if role == roleInterviewer {
+			switch role {
+			case roleInterviewer:
 				r.seated[pid] = struct{}{}
+			case roleInterviewee:
+				interviewees++
 			}
+		}
+		if r.onDemand {
+			r.expectedInterviewees = max(interviewees, 1)
 		}
 	case stageInterviewing:
 		d = max(r.schedule.StartTime.Add(r.schedule.Duration).Sub(now), 0)
