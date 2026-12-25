@@ -80,8 +80,9 @@ type ReservationStore interface {
 	Reservation(ctx context.Context, interviewID string) (Reservation, error)
 }
 
-// AttendanceRecorder records a participant's attendance in an interview room. It returns [ErrNotOpen] if the interview is already canceled or
-// finished, and [ErrNotFound] if the interview or reservation does not exist.
+// AttendanceRecorder records a participant's attendance in an interview room.
+// It returns [ErrNotOpen] if the interview is already canceled or finished, and
+// [ErrNotFound] if the interview or reservation does not exist.
 // Rooms record attendance concurrently, so implementations must be safe for
 // simultaneous use by multiple goroutines.
 type AttendanceRecorder interface {
