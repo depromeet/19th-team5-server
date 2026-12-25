@@ -35,18 +35,20 @@ var pages = mustParsePages("login", "message", "rooms", "room", "members", "memb
 
 func mustParsePages(names ...string) map[string]*template.Template {
 	base := template.Must(template.New("").Funcs(template.FuncMap{
-		"date":      func(t time.Time) string { return formatTime(t, dateLayout) },
-		"minute":    func(t time.Time) string { return formatTime(t, minuteLayout) },
-		"second":    func(t time.Time) string { return formatTime(t, secondLayout) },
-		"clock":     func(t time.Time) string { return formatTime(t, "15:04") },
-		"weekday":   func(t time.Time) string { return weekdays[t.In(kst).Weekday()] },
-		"label":     label,
-		"color":     func(s core.Status) string { return statusColors[s] },
-		"withdrawn": func(m core.MemberRef) bool { return m.Nickname == withdrawnNickname },
-		"change":    changeText,
-		"add":       func(a, b int) int { return a + b },
-		"statuses":  func() []string { return roomStatuses },
-		"menu":      newMenuItem,
+		"date":        func(t time.Time) string { return formatTime(t, dateLayout) },
+		"minute":      func(t time.Time) string { return formatTime(t, minuteLayout) },
+		"second":      func(t time.Time) string { return formatTime(t, secondLayout) },
+		"clock":       func(t time.Time) string { return formatTime(t, "15:04") },
+		"clockSecond": func(t time.Time) string { return formatTime(t, "15:04:05") },
+		"day":         formatDay,
+		"weekday":     func(t time.Time) string { return weekdays[t.In(kst).Weekday()] },
+		"label":       label,
+		"color":       func(s core.Status) string { return statusColors[s] },
+		"withdrawn":   func(m core.MemberRef) bool { return m.Nickname == withdrawnNickname },
+		"destructive": isDestructiveAction,
+		"change":      changeText,
+		"add":         func(a, b int) int { return a + b },
+		"menu":        newMenuItem,
 	}).ParseFS(templateFiles, "templates/layout.html"))
 	sets := map[string]*template.Template{}
 	for _, name := range names {
@@ -68,12 +70,12 @@ type view struct {
 
 // menuItem is a link in the menu.
 type menuItem struct {
-	Path, Name string
-	Current    bool
+	Path, Name, Icon string
+	Current          bool
 }
 
-func newMenuItem(current, path, name string) menuItem {
-	return menuItem{Path: path, Name: name, Current: path == current}
+func newMenuItem(current, path, name, icon string) menuItem {
+	return menuItem{Path: path, Name: name, Icon: icon, Current: path == current}
 }
 
 // dialog is the state that every dialog with a form shares.
@@ -155,6 +157,26 @@ func formatTime(t time.Time, layout string) string {
 	return t.In(kst).Format(layout)
 }
 
+// formatDay returns the date of t as a heading.
+func formatDay(t time.Time) string {
+	t = t.In(kst)
+	return fmt.Sprintf("%s %s요일", t.Format("2006년 1월 2일"), weekdays[t.Weekday()])
+}
+
+// dayHeadings returns a function for the times of a list in order. It returns a
+// heading for the first time of each day and an empty string for the others.
+func dayHeadings() func(t time.Time) string {
+	last := ""
+	return func(t time.Time) string {
+		day := formatDay(t)
+		if day == last {
+			return ""
+		}
+		last = day
+		return day
+	}
+}
+
 var weekdays = [...]string{"일", "월", "화", "수", "목", "금", "토"}
 
 var labels = map[string]string{
@@ -187,13 +209,24 @@ func label(v any) string {
 	return s
 }
 
-// roomStatuses are the choices of the room status filter.
+// roomStatuses are the statuses of a room in the order it goes through them.
 var roomStatuses = []string{"OPEN", "LOCKED", "WAITING", "IN_PROGRESS", "FINISHED", "CANCELED"}
 
+// statusColors holds the statuses that stand out in a list. The others are gray.
 var statusColors = map[core.Status]string{
-	"OPEN": "blue", "LOCKED": "amber", "WAITING": "violet", "IN_PROGRESS": "green", "FINISHED": "gray", "CANCELED": "red",
-	"RESERVED": "blue", "ATTENDED": "green", "NO_SHOW": "red", "DROPPED_OUT": "red",
-	"ACTIVE": "green", "RESTRICTED": "red",
+	"OPEN": "violet", "WAITING": "sky", "IN_PROGRESS": "green",
+	"RESERVED": "violet", "ATTENDED": "green", "NO_SHOW": "red", "DROPPED_OUT": "red",
+	"RESTRICTED": "red",
+}
+
+// isDestructiveAction reports whether an audit action cannot be undone.
+func isDestructiveAction(action string) bool {
+	switch action {
+	case "ROOM_CANCEL", "NOTICE_DELETE", "CHAT_DELETE":
+		return true
+	default:
+		return false
+	}
 }
 
 // changeText formats a value of a changed field in an audit log.
@@ -203,8 +236,11 @@ func changeText(field string, v any) string {
 		return "-"
 	case bool:
 		on, off := "켜짐", "꺼짐"
-		if field == "deleted" {
+		switch field {
+		case "deleted":
 			on, off = "삭제됨", "표시 중"
+		case "pinned":
+			on, off = "고정", "미고정"
 		}
 		if v {
 			return on

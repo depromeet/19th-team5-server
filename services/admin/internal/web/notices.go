@@ -12,8 +12,6 @@ import (
 )
 
 type noticesData struct {
-	// Banner is the notice on the lobby banner now, or nil.
-	Banner *core.Notice
 	Create noticeDialog
 	Rows   []noticeRow
 	Error  string
@@ -93,26 +91,26 @@ func (s *server) renderNotices(w http.ResponseWriter, r *http.Request, sess *ses
 	if d.Error, err = s.loadError(r.Context(), err); err != nil {
 		return err
 	}
-	d.Banner = bannerOf(notices)
+	banner := bannerOf(notices)
 	d.Create = newNoticeDialog("new", pageURL(r, ""), f, &core.Notice{ID: math.MaxInt64, CreatedAt: time.Now()}, notices)
-	d.Create.Heading, d.Create.Submit = "공지사항 등록", "등록하고 공개"
+	d.Create.Heading, d.Create.Submit = "공지 작성", "등록"
 	d.Create.BannerUnknown = d.Error != ""
 	for i, n := range notices {
 		others := slices.Delete(slices.Clone(notices), i, i+1)
 		path := fmt.Sprintf("/%d", n.ID)
 		row := noticeRow{
 			Notice:   n,
-			OnBanner: n == d.Banner,
+			OnBanner: n == banner,
 			Edit:     newNoticeDialog(editDialogID(n.ID), pageURL(r, path), f, n, others),
-			Delete:   noticeDeleteDialog{dialog: newDialog(deleteDialogID(n.ID), pageURL(r, path+"/delete"), f), Notice: n, OnBanner: n == d.Banner},
+			Delete:   noticeDeleteDialog{dialog: newDialog(deleteDialogID(n.ID), pageURL(r, path+"/delete"), f), Notice: n, OnBanner: n == banner},
 		}
-		row.Edit.Heading, row.Edit.Submit = "공지사항 수정", "수정 저장"
+		row.Edit.Heading, row.Edit.Submit = "공지 수정", "저장"
 		if next := bannerOf(others); next != nil {
 			row.Delete.NextBanner = next.Title
 		}
 		d.Rows = append(d.Rows, row)
 	}
-	s.render(w, sess, f.status(), "notices", view{Title: "공지사항 관리", Menu: "/notices", Alert: f.alert(), Data: d})
+	s.render(w, sess, f.status(), "notices", view{Title: "공지사항", Menu: "/notices", Alert: f.alert(), Data: d})
 	return nil
 }
 
@@ -129,7 +127,7 @@ func noticeInput(r *http.Request) core.NoticeInput {
 
 func (s *server) createNotice(w http.ResponseWriter, r *http.Request, sess *session) error {
 	err := sess.operator.CreateNotice(r.Context(), noticeInput(r))
-	return s.finishNotice(w, r, sess, err, "new", "공지사항을 등록했습니다.")
+	return s.finishNotice(w, r, sess, err, "new", "공지를 등록했습니다.")
 }
 
 func (s *server) updateNotice(w http.ResponseWriter, r *http.Request, sess *session) error {
@@ -138,7 +136,7 @@ func (s *server) updateNotice(w http.ResponseWriter, r *http.Request, sess *sess
 		return err
 	}
 	err = sess.operator.UpdateNotice(r.Context(), id, noticeInput(r))
-	return s.finishNotice(w, r, sess, err, editDialogID(id), "공지사항을 저장했습니다.")
+	return s.finishNotice(w, r, sess, err, editDialogID(id), "공지를 수정했습니다.")
 }
 
 func (s *server) deleteNotice(w http.ResponseWriter, r *http.Request, sess *session) error {
@@ -147,7 +145,7 @@ func (s *server) deleteNotice(w http.ResponseWriter, r *http.Request, sess *sess
 		return err
 	}
 	err = sess.operator.DeleteNotice(r.Context(), id, multiline(r, "reason"))
-	return s.finishNotice(w, r, sess, err, deleteDialogID(id), "공지사항을 삭제했습니다.")
+	return s.finishNotice(w, r, sess, err, deleteDialogID(id), "공지를 삭제했습니다.")
 }
 
 func (s *server) finishNotice(w http.ResponseWriter, r *http.Request, sess *session, err error, dialog, done string) error {

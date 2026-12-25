@@ -24,10 +24,14 @@ type chatData struct {
 	Error                      string
 	Rows                       []chatRow
 	Pager                      pager
+	// Filtered reports whether the operator changed the conditions.
+	Filtered bool
 }
 
 type chatRow struct {
 	*core.ChatMessage
+	// Day is the heading above the first message of a day, or empty.
+	Day string
 	// Delete is nil if the message is already deleted.
 	Delete *dialog
 }
@@ -47,6 +51,8 @@ func (s *server) renderChat(w http.ResponseWriter, r *http.Request, sess *sessio
 		Author:  terms.author,
 		Text:    terms.text,
 		Deleted: q.Get("deleted"),
+
+		Filtered: len(q) > 0,
 	}
 	query := core.ChatQuery{From: d.From, To: d.To, Author: d.Author, Text: d.Text, PageToken: q.Get("pageToken")}
 	if deleted, err := strconv.ParseBool(d.Deleted); err == nil { // if NO error
@@ -56,15 +62,16 @@ func (s *server) renderChat(w http.ResponseWriter, r *http.Request, sess *sessio
 	if d.Error, err = s.loadError(r.Context(), err); err != nil {
 		return err
 	}
+	heading := dayHeadings()
 	for _, m := range page.Items {
-		row := chatRow{ChatMessage: m}
+		row := chatRow{ChatMessage: m, Day: heading(m.SentAt)}
 		if !m.Deleted {
 			row.Delete = new(newDialog(deleteDialogID(m.MessageID), pageURL(r, fmt.Sprintf("/%d/delete", m.MessageID)), f))
 		}
 		d.Rows = append(d.Rows, row)
 	}
 	d.Pager = newPager(r, page.NextPageToken)
-	s.render(w, sess, f.status(), "chat", view{Title: "월드 채팅 관리", Menu: "/chat", Alert: f.alert(), Data: d})
+	s.render(w, sess, f.status(), "chat", view{Title: "월드 채팅", Menu: "/chat", Alert: f.alert(), Data: d})
 	return nil
 }
 

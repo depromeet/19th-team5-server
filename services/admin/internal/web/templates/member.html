@@ -1,60 +1,62 @@
-{{define "who"}}<p><b>{{template "name" .}}</b> <span class="mut">#{{.MemberID}} · {{.Email}}</span></p>{{end}}
+{{define "who"}}<div class="subject">{{template "name" .}} <span class="mut num">#{{.MemberID}}</span> <span class="mut">· {{.Email}}</span></div>{{end}}
 
 {{define "content"}}{{$m := .Data}}{{with .Data}}
-<div class="crumb"><a href="/members">회원 관리</a> › {{template "name" .}}</div>
-<div class="head"><h1>{{template "name" .}}</h1>{{if eq .Role "ADMIN"}}<span class="tag">운영자</span>{{end}}{{template "status" .Status}}</div>
-<dl class="kv">
-<div><dt>회원 ID</dt><dd class="num">{{.MemberID}} <button type="button" class="btn sm" data-copy="{{.MemberID}}">복사</button></dd></div>
-<div><dt>이메일</dt><dd>{{.Email}}</dd></div>
-<div><dt>가입일</dt><dd class="num">{{date .CreatedAt}}</dd></div>
-<div><dt>상태</dt><dd>{{label .Status}}</dd></div>
+<a class="back" href="/members">{{template "icon" "prev"}}회원</a>
+<div class="member">
+<section class="card">
+<h1>{{template "name" .}}{{if eq .Role "ADMIN"}} <span class="tag violet">운영자</span>{{end}}</h1>
+<div class="ln"><span>{{.Email}}</span>{{template "copy" .Email}}</div>
+<div class="ln"><span class="num">ID {{.MemberID}}</span>{{template "copy" .MemberID}}</div>
+<dl class="state">
+<div><dt>면접권</dt><dd class="num">{{.TicketBalance}}장</dd><button class="btn sm" command="show-modal" commandfor="tickets">지급·회수</button></div>
+<div><dt>노쇼 경고</dt><dd class="num{{if .WarningCount}} hot{{end}}">{{.WarningCount}}회</dd>{{if .Warning}}<button class="btn sm" command="show-modal" commandfor="warning" aria-label="노쇼 경고 1회 취소">1회 취소</button>{{end}}</div>
+<div><dt>이용 제한</dt>{{if .Lift}}<dd class="hot">제한 중<small class="num">{{minute .RestrictedUntil}}까지</small></dd><button class="btn sm" command="show-modal" commandfor="lift" aria-label="이용 제한 해제">해제</button>{{else}}<dd>없음</dd>{{end}}</div>
 </dl>
-<div class="ops">
-<div><span class="mut">면접권 잔액</span><span class="big num">{{.TicketBalance}}장</span><span class="meta"></span><button class="btn" command="show-modal" commandfor="tickets">지급·회수</button></div>
-<div><span class="mut">노쇼 경고</span><span class="big num">{{.WarningCount}}회</span><span class="meta">{{if .Warning}}2회가 되면 7일간 예약할 수 없습니다.{{else}}취소할 경고가 없습니다.{{end}}</span><button class="btn" command="show-modal" commandfor="warning"{{if not .Warning}} disabled{{end}}>경고 1회 취소</button></div>
-<div><span class="mut">이용 제한</span><span class="big">{{if .Lift}}제한 중{{else}}없음{{end}}</span><span class="meta num">{{if .Lift}}{{minute .RestrictedUntil}}까지{{else}}제한 중인 회원이 아닙니다.{{end}}</span><button class="btn" command="show-modal" commandfor="lift"{{if not .Lift}} disabled{{end}}>이용 제한 해제</button></div>
-</div>
+<div class="card-foot num">{{date .CreatedAt}} 가입</div>
+</section>
+<section>
 <nav class="tabs">
 <a href="/members/{{.MemberID}}"{{if eq .Tab "reservations"}} aria-current="page"{{end}}>예약 이력</a>
 <a href="/members/{{.MemberID}}?tab=tickets"{{if eq .Tab "tickets"}} aria-current="page"{{end}}>면접권 내역</a>
-<a href="/members/{{.MemberID}}?tab=admin-actions"{{if eq .Tab "admin-actions"}} aria-current="page"{{end}}>운영자 작업 {{.AuditLogCount}}</a>
+<a href="/members/{{.MemberID}}?tab=admin-actions"{{if eq .Tab "admin-actions"}} aria-current="page"{{end}}>운영자 작업 <span class="cnt num">{{.AuditLogCount}}</span></a>
 </nav>
-{{if .Reservations}}<table>
-<thead><tr><th>면접 시각</th><th>방 제목</th><th>역할</th><th>상태</th><th>취소 사유</th></tr></thead>
-<tbody>{{range .Reservations}}<tr><td class="num">{{minute .StartsAt}}</td><td><a href="/rooms/{{.RoomID}}">{{.RoomTitle}}</a></td><td>{{label .Role}}</td><td>{{template "status" .Status}}</td><td>{{if .CancelReason}}{{label .CancelReason}}{{else}}-{{end}}</td></tr>{{end}}</tbody></table>
-{{else if .Transactions}}<table>
-<thead><tr><th>시각</th><th>원인</th><th>관련 방</th><th class="r">증감</th><th class="r">잔액</th></tr></thead>
-<tbody>{{range .Transactions}}<tr><td class="num">{{minute .CreatedAt}}</td><td>{{label .Type}}</td><td>{{with .Room}}<a href="/rooms/{{.ID}}">{{.Title}}</a>{{else}}-{{end}}</td><td class="num r">{{printf "%+d" .Amount}}</td><td class="num r">{{.Balance}}</td></tr>{{end}}</tbody></table>
-{{else if .Logs}}<table>
-<thead><tr><th>시각</th><th>운영자</th><th>작업</th><th>작업 사유</th></tr></thead>
-<tbody>{{range .Logs}}<tr><td class="num">{{minute .CreatedAt}}</td><td class="nw">{{template "member" .Admin}}</td><td class="nw">{{label .Action}}</td><td class="pre">{{or .Reason "-"}}</td></tr>{{end}}</tbody></table>
-<p class="more"><a href="/audit-logs?from=&amp;to=&amp;target={{.MemberID}}">감사 로그에서 모두 보기</a></p>
-{{else}}<div class="empty"><b>{{if eq .Tab "admin-actions"}}이 회원에 대한 운영자 작업이 없습니다{{else if eq .Tab "tickets"}}면접권 내역이 없습니다{{else}}예약 이력이 없습니다{{end}}</b></div>{{end}}
+{{if .Reservations}}<div class="scroll"><table class="rows mid">
+<thead><tr><th>면접 시각</th><th>면접방</th><th>역할</th><th>상태</th></tr></thead>
+<tbody>{{range .Reservations}}<tr><td class="num">{{minute .StartsAt}}</td><td><a class="go" href="/rooms/{{.RoomID}}">{{.RoomTitle}}</a></td><td>{{label .Role}}</td><td class="nw">{{template "status" .Status}}{{with .CancelReason}}<span class="why">{{label .}}</span>{{end}}</td></tr>{{end}}</tbody></table></div>
+{{else if .Transactions}}<div class="scroll"><table class="mid">
+<thead><tr><th>시각</th><th>내용</th><th>면접방</th><th class="r">증감</th><th class="r">잔액</th></tr></thead>
+<tbody>{{range .Transactions}}<tr><td class="num">{{minute .CreatedAt}}</td><td>{{label .Type}}</td><td>{{with .Room}}<a href="/rooms/{{.ID}}">{{.Title}}</a>{{else}}<span class="mut">-</span>{{end}}</td><td class="num r{{if gt .Amount 0}} plus{{end}}">{{printf "%+d" .Amount}}</td><td class="num r">{{.Balance}}</td></tr>{{end}}</tbody></table></div>
+{{else if .Logs}}<div class="scroll"><table>
+<thead><tr><th>시각</th><th>작업</th><th>사유</th><th>운영자</th></tr></thead>
+<tbody>{{range .Logs}}<tr><td class="num">{{minute .CreatedAt}}</td><td class="nw">{{label .Action}}</td><td class="pre">{{.Reason}}</td><td class="nw">{{template "member" .Admin}}</td></tr>{{end}}</tbody></table></div>
+<p class="more"><a href="/audit-logs?from=&amp;to=&amp;target={{.MemberID}}">감사 로그에서 상세 변경 내역 보기 →</a></p>
+{{else}}<div class="empty"><b>{{if eq .Tab "admin-actions"}}운영자 작업 이력이 없습니다{{else if eq .Tab "tickets"}}면접권 내역이 없습니다{{else}}예약 이력이 없습니다{{end}}</b></div>{{end}}
 {{template "pager" .Pager}}
+</section>
+</div>
 
 {{with .Tickets}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}" data-balance="{{$m.TicketBalance}}">
-<h2 id="{{.ID}}-title">면접권 지급·회수</h2><div class="body">{{template "dialogError" .}}{{template "who" $m}}
+<div class="dlg-head"><h2 id="{{.ID}}-title">면접권 지급·회수</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}{{template "who" $m}}
 <input type="hidden" name="requestId" value="{{.RequestID}}">
-<div class="radio"><label><input type="radio" name="type" value="GRANT"{{if not .Revoke}} checked{{end}}> 지급</label><label><input type="radio" name="type" value="REVOKE"{{if .Revoke}} checked{{end}}> 회수</label></div>
-<div class="fld"><label class="lab" for="count">장수 <span>한 번에 1~10장</span></label><input id="count" class="w-s" name="count" type="number" min="1" max="10" required value="{{.Count}}"></div>
-<div class="imp"><dl><dt>현재 잔액</dt><dd>{{$m.TicketBalance}}장</dd><dt>실행 후</dt><dd><output for="count"></output></dd></dl></div>
+<div class="seg"><label><input type="radio" name="type" value="GRANT"{{if not .Revoke}} checked{{end}}>지급</label><label><input type="radio" name="type" value="REVOKE"{{if .Revoke}} checked{{end}}>회수</label></div>
+<div class="fld"><label class="lab" for="count">수량 <span>1회 최대 10장</span></label><div class="step"><button type="button" class="btn" data-step="-1" aria-label="1장 줄이기">−</button><input id="count" name="count" type="number" min="1" max="10" required autofocus value="{{.Count}}"><button type="button" class="btn" data-step="1" aria-label="1장 늘리기">+</button></div></div>
+<div class="imp"><dl><dt>변경 후 잔액</dt><dd class="num"><span data-from>{{$m.TicketBalance}}장 → </span><output for="count"></output></dd></dl></div>
 {{template "reason" .}}</div>
 <div class="foot">{{template "close" .}}<button class="btn pri">면접권 {{if .Revoke}}회수{{else}}지급{{end}}</button></div>
 </form></dialog>{{end}}
 
 {{with .Warning}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}">
-<h2 id="{{.ID}}-title">노쇼 경고 1회 취소</h2><div class="body">{{template "dialogError" .}}{{template "who" $m}}
+<div class="dlg-head"><h2 id="{{.ID}}-title">노쇼 경고 1회 취소</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}{{template "who" $m}}
 <input type="hidden" name="requestId" value="{{.RequestID}}">
-<div class="imp"><dl><dt>노쇼 경고</dt><dd>{{$m.WarningCount}}회 → {{add $m.WarningCount -1}}회</dd>{{if .Lifts}}<dt>이용 제한</dt><dd>제한 중 → 해제</dd>{{end}}</dl></div>
-<p class="mut">예약 기록, 참여 횟수, 면접권은 바뀌지 않습니다. 면접권도 돌려줘야 하면 따로 지급하세요.</p>
+<div class="imp"><dl><dt>노쇼 경고</dt><dd class="num">{{$m.WarningCount}}회 → {{add $m.WarningCount -1}}회</dd>{{if .Lifts}}<dt>이용 제한</dt><dd><span class="tag green">제한 해제</span></dd>{{end}}</dl></div>
+<p class="mut">면접권은 함께 복구되지 않습니다. 필요하면 면접권을 별도로 지급해 주세요.</p>
 {{template "reason" .}}</div>
 <div class="foot">{{template "close" .}}<button class="btn pri">경고 1회 취소</button></div>
 </form></dialog>{{end}}
 
 {{with .Lift}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}">
-<h2 id="{{.ID}}-title">이용 제한 해제</h2><div class="body">{{template "dialogError" .}}{{template "who" $m}}
-<div class="imp"><dl><dt>상태</dt><dd>이용 제한 → 정상</dd><dt>노쇼 경고</dt><dd>{{$m.WarningCount}}회 → 0회</dd><dt>제한 만료</dt><dd class="num">{{minute $m.RestrictedUntil}} → 없음</dd></dl></div>
-<p>경고가 모두 지워집니다. 경고 한 건만 되돌리려면 이 창을 닫고 “경고 1회 취소”를 쓰세요.</p>
+<div class="dlg-head"><h2 id="{{.ID}}-title">이용 제한 해제</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}{{template "who" $m}}
+<div class="imp"><dl><dt>상태</dt><dd>이용 제한 → 정상</dd><dt>노쇼 경고</dt><dd class="num">{{$m.WarningCount}}회 → 0회</dd><dt>제한 만료</dt><dd class="num">{{minute $m.RestrictedUntil}} → 없음</dd></dl></div>
 {{template "reason" .}}</div>
 <div class="foot">{{template "close" .}}<button class="btn pri">이용 제한 해제</button></div>
 </form></dialog>{{end}}

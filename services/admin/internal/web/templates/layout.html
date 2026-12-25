@@ -2,26 +2,31 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} - MOING 관리자</title>
+<link rel="icon" href="/static/favicon.svg">
+<link rel="preload" href="/static/fonts/pretendardRegular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/admin.css">
 <script src="/static/admin.js" defer></script>
 </head>
 <body>
+{{template "sprite"}}
 {{if .Operator}}<div class="app">
 <aside class="side">
-  <div class="brand">MOING 관리자</div>
+  <a class="brand" href="/rooms"><img src="/static/logo.svg" alt="MOING" width="69" height="21"><span>관리자</span></a>
   <nav>
-    {{template "menu" (menu .Menu "/rooms" "면접방 관리")}}
-    {{template "menu" (menu .Menu "/members" "회원 관리")}}
-    {{template "menu" (menu .Menu "/notices" "공지사항 관리")}}
-    {{template "menu" (menu .Menu "/chat" "월드 채팅 관리")}}
-    {{template "menu" (menu .Menu "/audit-logs" "감사 로그")}}
+    {{template "menu" (menu .Menu "/rooms" "면접방" "calendar")}}
+    {{template "menu" (menu .Menu "/members" "회원" "people")}}
+    {{template "menu" (menu .Menu "/notices" "공지사항" "horn")}}
+    {{template "menu" (menu .Menu "/chat" "월드 채팅" "chat")}}
+    {{template "menu" (menu .Menu "/audit-logs" "감사 로그" "history")}}
   </nav>
-  <form class="who" method="post" action="/logout"><b>{{.Operator}}</b> <button class="link">로그아웃</button></form>
+  <form class="find" method="post" action="/members/search">{{template "icon" "search"}}<input name="query" data-search aria-label="회원 찾기" placeholder="회원 찾기" autocomplete="off"><kbd>/</kbd></form>
+  <form class="who" method="post" action="/logout"><div class="who-name">{{.Operator}}<span class="who-role">운영자</span></div><button class="icb" aria-label="로그아웃" title="로그아웃">{{template "icon" "logout"}}</button></form>
 </aside>
 <main class="main">
-{{with .Flash}}<div class="alert ok" role="status">{{.}}</div>{{end}}
-{{with .Alert}}<div class="alert err" role="alert">{{.}}</div>{{end}}
+{{with .Flash}}<div class="toast" role="status" title="클릭해서 닫기">{{template "icon" "check"}}{{.}}</div>{{end}}
+{{with .Alert}}<div class="alert" role="alert">{{template "icon" "alert"}}{{.}}</div>{{end}}
 {{template "content" .}}
 </main>
 </div>{{else}}{{template "content" .}}{{end}}
@@ -29,27 +34,52 @@
 </html>
 {{end}}
 
-{{define "menu"}}<a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+{{define "menu"}}<a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}>{{template "icon" .Icon}}{{.Name}}</a>{{end}}
 
-{{define "status"}}<span class="st c-{{color .}}"><span>{{label .}}</span></span>{{end}}
+{{define "icon"}}<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{.}}"/></svg>{{end}}
 
-{{define "name"}}{{or .Nickname "온보딩 전"}}{{end}}
+{{define "sprite"}}<svg class="sprite" aria-hidden="true">
+<symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.8V6.5M16 2.8V6.5"/></symbol>
+<symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.7"/><path d="M2.5 20c.4-3.7 3-5.8 6.5-5.8s6.1 2.1 6.5 5.8M15.8 4.6a3.7 3.7 0 0 1 0 6.8M18 14.7c2 .8 3.2 2.6 3.5 5.3"/></symbol>
+<symbol id="i-horn" viewBox="0 0 24 24"><path d="M4 10v4a1.5 1.5 0 0 0 1.5 1.5H8l9.5 4.5V4L8 8.5H5.5A1.5 1.5 0 0 0 4 10zM8 15.5l1 5M20.5 10.5v3"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M12 4c-5 0-8.8 3.2-8.8 7.4 0 2.5 1.3 4.6 3.4 6L6 21l4.2-2.4c.6.1 1.2.1 1.8.1 5 0 8.8-3.2 8.8-7.3S17 4 12 4z"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M4 5v4.5h4.5M4.3 9.3A8.3 8.3 0 1 1 3.8 13M12 7.8V12.5l3 1.8"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10M15 8l4.5 4-4.5 4M19 12H9.5"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.8v5M12 16.2v.1"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v4.5h-4.5M19.7 9.3A8.3 8.3 0 1 0 20.2 13"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5v-2A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5l.9-4.2L15.8 4.9a2 2 0 0 1 2.8 0l.5.5a2 2 0 0 1 0 2.8L8.7 18.6z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 11.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7M10 11v5M14 11v5"/></symbol>
+</svg>{{end}}
+
+{{define "status"}}<span class="tag {{color .}}">{{label .}}</span>{{end}}
+
+{{define "name"}}{{if .Nickname}}{{.Nickname}}{{else}}<span class="mut">온보딩 전</span>{{end}}{{end}}
 
 {{define "member"}}{{if withdrawn .}}<span class="mut">{{.Nickname}}</span>{{else}}<a href="/members/{{.MemberID}}">{{template "name" .}}</a>{{end}} <span class="mut num">#{{.MemberID}}</span>{{end}}
+
+{{define "copy"}}<button type="button" class="icb" data-copy="{{.}}" aria-label="{{.}} 복사" title="복사">{{template "icon" "copy"}}<span class="ok">✓</span></button>{{end}}
 
 {{define "listError"}}<div class="empty" role="alert"><b>{{.}}</b></div>{{end}}
 
 {{define "pager"}}{{if or .First .Next}}<div class="pager">
-{{with .First}}<a class="btn sm" href="{{.}}">처음</a>{{end}}
-{{with .Next}}<a class="btn sm" href="{{.}}">다음</a>{{end}}
+{{with .First}}<a class="btn" href="{{.}}">{{template "icon" "prev"}}첫 페이지</a>{{end}}
+{{with .Next}}<a class="btn" href="{{.}}">다음 페이지{{template "icon" "next"}}</a>{{end}}
 </div>{{end}}{{end}}
 
-{{define "dialogError"}}{{if .Error}}<div class="alert err" role="alert">{{.Error}}</div>{{end}}{{end}}
+{{define "dialogError"}}{{if .Error}}<div class="alert" role="alert">{{template "icon" "alert"}}{{.Error}}</div>{{end}}{{end}}
 
 {{define "reason"}}<div class="fld">
-<label class="lab" for="{{.ID}}-reason">작업 사유 <span>필수 · <span class="num" data-count="{{.ID}}-reason"></span></span></label>
-<textarea id="{{.ID}}-reason" name="reason" rows="3" required data-max="200">{{.Reason}}</textarea>
-<span>회원에게 공개되지 않고 감사 로그에 남습니다. 이름이나 연락처는 적지 마세요.</span>
+<label class="lab" for="{{.ID}}-reason">사유 <span class="num" data-count="{{.ID}}-reason"></span></label>
+<textarea id="{{.ID}}-reason" name="reason" rows="3" required{{if ne .ID "tickets"}} autofocus{{end}} data-max="200" aria-describedby="{{.ID}}-hint" placeholder="처리 사유를 입력해 주세요">{{.Reason}}</textarea>
+<span class="hint" id="{{.ID}}-hint">회원에게는 보이지 않습니다. 이름·연락처 등 개인정보는 적지 마세요.</span>
 </div>{{end}}
 
 {{define "close"}}<button type="button" class="btn" command="request-close" commandfor="{{.ID}}">닫기</button>{{end}}
+
+{{define "closeX"}}<button type="button" class="icb" command="request-close" commandfor="{{.ID}}" aria-label="닫기" title="닫기">{{template "icon" "close"}}</button>{{end}}

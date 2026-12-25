@@ -1,30 +1,30 @@
 {{define "content"}}{{with .Data}}
-<div class="head"><h1>월드 채팅 관리</h1></div>
+<div class="head"><h1>월드 채팅</h1></div>
 <form class="filters" method="post" action="/chat/search">
-<div class="fld"><span>기간</span><div class="pair"><input type="date" name="from" aria-label="시작일" min="{{.MinDate}}" max="{{.MaxDate}}" value="{{.From}}" required>~<input type="date" name="to" aria-label="종료일" min="{{.MinDate}}" max="{{.MaxDate}}" value="{{.To}}" required></div></div>
-<label class="fld">작성자 (닉네임, 이메일)<input name="author" value="{{.Author}}"></label>
-<label class="fld">본문<input name="text" value="{{.Text}}"></label>
-<label class="fld">삭제 여부<select name="deleted"><option value="">전체</option>
-<option value="false"{{if eq .Deleted "false"}} selected{{end}}>표시 중</option>
-<option value="true"{{if eq .Deleted "true"}} selected{{end}}>삭제됨</option></select></label>
-<button class="btn">검색</button>
+<div class="pair"><input type="date" name="from" aria-label="시작일" min="{{.MinDate}}" max="{{.MaxDate}}" value="{{.From}}" required>~<input type="date" name="to" aria-label="종료일" min="{{.MinDate}}" max="{{.MaxDate}}" value="{{.To}}" required></div>
+<input name="author" class="txt" aria-label="작성자 닉네임 또는 이메일" placeholder="닉네임 또는 이메일" value="{{.Author}}">
+<input name="text" class="txt" aria-label="메시지 내용" placeholder="메시지 내용" value="{{.Text}}">
+<select name="deleted" aria-label="삭제 여부"><option value="">전체 (삭제 포함)</option>
+<option value="false"{{if eq .Deleted "false"}} selected{{end}}>정상 메시지</option>
+<option value="true"{{if eq .Deleted "true"}} selected{{end}}>삭제된 메시지</option></select>
+<button class="btn">검색</button>{{if .Filtered}}<a class="reset" href="/chat">초기화</a>{{end}}
 </form>
 {{if .Error}}{{template "listError" .Error}}
-{{else if .Rows}}<table>
-<thead><tr><th>작성 시각</th><th>작성자</th><th>본문</th><th>상태</th><th>작업</th></tr></thead>
-<tbody>{{range .Rows}}<tr>
-<td class="num">{{second .SentAt}}</td>
-<td>{{template "member" .Sender}}{{with .SenderEmail}}<br><span class="mut nw">{{.}}</span>{{end}}</td>
-<td class="c-text">{{with .ReplyTarget}}<div class="quote">{{.Sender.Nickname}}: {{.Text}}{{if .Deleted}} (삭제됨){{end}}</div>{{end}}{{if .Deleted}}<del>{{.Text}}</del>{{else}}{{.Text}}{{end}}</td>
-<td class="nw">{{if .Deleted}}삭제됨{{else}}표시 중{{end}}</td>
-<td>{{with .Delete}}<button class="btn sm dan" command="show-modal" commandfor="{{.ID}}">삭제</button>{{end}}</td>
-</tr>{{end}}</tbody></table>
+{{else if .Rows}}<div class="scroll"><table class="log chat-table">
+<colgroup><col class="c-time"><col class="c-author"><col class="c-text"><col class="c-act"></colgroup>
+<tbody>{{range .Rows}}{{with .Day}}<tr class="day"><th colspan="4" scope="colgroup">{{.}}</th></tr>{{end}}<tr>
+<td class="num mut">{{clockSecond .SentAt}}</td>
+<td>{{template "member" .Sender}}{{with .SenderEmail}}<span class="sub">{{.}}</span>{{end}}</td>
+<td>{{with .ReplyTarget}}<div class="quote">{{template "name" .Sender}}: {{.Text}}{{if .Deleted}} (삭제됨){{end}}</div>{{end}}{{if .Deleted}}<del>{{.Text}}</del>{{else}}{{.Text}}{{end}}</td>
+<td class="c-act nw">{{with .Delete}}<button class="icb dan" command="show-modal" commandfor="{{.ID}}" aria-label="메시지 삭제" title="삭제">{{template "icon" "trash"}}</button>{{else}}<span class="tag">삭제됨</span>{{end}}</td>
+</tr>{{end}}</tbody></table></div>
 {{template "pager" .Pager}}
-{{else}}<div class="empty"><b>조건에 맞는 메시지가 없습니다</b>30일이 지난 메시지는 삭제되어 조회할 수 없습니다.<br><a class="btn" href="/chat">검색 조건 지우기</a></div>{{end}}
+{{else if .Filtered}}<div class="empty"><b>조건에 맞는 메시지가 없습니다</b>최근 30일 이내의 메시지만 조회할 수 있습니다.<br><a class="btn" href="/chat">조건 초기화</a></div>
+{{else}}<div class="empty"><b>채팅 내역이 없습니다</b>최근 30일 이내의 메시지만 조회할 수 있습니다.</div>{{end}}
 {{range $row := .Rows}}{{with .Delete}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}">
-<h2 id="{{.ID}}-title">메시지 삭제</h2><div class="body">{{template "dialogError" .}}
-<div class="imp"><span class="mut">{{$row.Sender.Nickname}} #{{$row.Sender.MemberID}} · <span class="num">{{second $row.SentAt}}</span></span><div>{{$row.Text}}</div></div>
-<div class="imp dan"><b>삭제하면 되돌릴 수 없습니다.</b><div>접속 중인 회원에게는 다음 조회부터 보이지 않습니다. 이 메시지에 단 답장은 남습니다.</div></div>
+<div class="dlg-head"><h2 id="{{.ID}}-title">메시지 삭제</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}
+<div class="imp"><span class="msg-meta">{{template "name" $row.Sender}} <span class="num">#{{$row.Sender.MemberID}}</span> · <span class="num">{{second $row.SentAt}}</span></span><div>{{$row.Text}}</div></div>
+<div class="imp dan"><b>삭제한 메시지는 복구할 수 없습니다.</b><br>현재 접속 중인 회원 화면에는 채팅을 새로 불러온 뒤부터 반영됩니다.</div>
 {{if not (withdrawn $row.Sender)}}{{template "reason" .}}{{end}}</div>
 <div class="foot">{{template "close" .}}<button class="btn danfill">메시지 삭제</button></div>
 </form></dialog>{{end}}{{end}}

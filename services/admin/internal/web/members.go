@@ -13,13 +13,17 @@ import (
 
 type membersData struct {
 	Query, Status string
-	Error         string
-	Members       []*core.Member
-	Pager         pager
+	// Search is the ID of the search terms in Query.
+	Search   string
+	Statuses []string
+	Error    string
+	Members  []*core.Member
+	Pager    pager
 }
 
 func (s *server) listMembers(w http.ResponseWriter, r *http.Request, sess *session) error {
-	d := membersData{Query: sess.search(r.FormValue("search")).text, Status: r.FormValue("status")}
+	d := membersData{Status: r.FormValue("status"), Search: r.FormValue("search"), Statuses: []string{"", "ACTIVE", "RESTRICTED"}}
+	d.Query = sess.search(d.Search).text
 	page, err := sess.operator.SearchMembers(r.Context(), core.MemberQuery{
 		Query:     d.Query,
 		Status:    d.Status,
@@ -29,7 +33,7 @@ func (s *server) listMembers(w http.ResponseWriter, r *http.Request, sess *sessi
 		return err
 	}
 	d.Members, d.Pager = page.Items, newPager(r, page.NextPageToken)
-	s.render(w, sess, http.StatusOK, "members", view{Title: "회원 관리", Menu: "/members", Data: d})
+	s.render(w, sess, http.StatusOK, "members", view{Title: "회원", Menu: "/members", Data: d})
 	return nil
 }
 

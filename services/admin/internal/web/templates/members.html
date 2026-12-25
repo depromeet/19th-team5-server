@@ -1,20 +1,21 @@
 {{define "content"}}{{with .Data}}
-<div class="head"><h1>회원 관리</h1></div>
-<form class="filters" method="post" action="/members/search">
-<label class="fld">닉네임 또는 이메일<input name="query" class="w-l" value="{{.Query}}"></label>
-<label class="fld">상태<select name="status" data-autosubmit><option value="">전체</option>
-<option value="ACTIVE"{{if eq .Status "ACTIVE"}} selected{{end}}>정상</option>
-<option value="RESTRICTED"{{if eq .Status "RESTRICTED"}} selected{{end}}>이용 제한</option></select></label>
+<div class="head"><h1>회원</h1></div>
+<div class="filters">
+<form class="search-bar" method="post" action="/members/search"><input type="hidden" name="status" value="{{.Status}}">
+<div class="search">{{template "icon" "search"}}<input name="query" data-search aria-label="닉네임 또는 이메일" placeholder="닉네임 또는 이메일" value="{{.Query}}" autocomplete="off"><kbd>/</kbd></div>
 <button class="btn">검색</button>
 </form>
+<nav class="chips" aria-label="상태">{{range $s := .Statuses}}<a href="/members?search={{$.Data.Search}}&amp;status={{$s}}"{{if eq $s $.Data.Status}} aria-current="true"{{end}}>{{if $s}}{{label $s}}{{else}}전체{{end}}</a>{{end}}</nav>
+{{if or .Query .Status}}<a class="reset" href="/members">초기화</a>{{end}}
+</div>
 {{if .Error}}{{template "listError" .Error}}
-{{else if .Members}}<table>
-<thead><tr><th>회원 ID</th><th>닉네임</th><th>이메일</th><th>상태</th><th>가입일</th></tr></thead>
+{{else if .Members}}<div class="scroll"><table class="rows mid">
+<thead><tr><th>회원</th><th>이메일</th><th>상태</th><th>가입일</th><th class="r">ID</th></tr></thead>
 <tbody>{{range .Members}}<tr>
-<td class="num">{{.MemberID}}</td>
-<td><a href="/members/{{.MemberID}}">{{template "name" .}}</a>{{if eq .Role "ADMIN"}} <span class="tag">운영자</span>{{end}}</td>
-<td>{{.Email}}</td><td>{{template "status" .Status}}</td><td class="num">{{date .CreatedAt}}</td>
-</tr>{{end}}</tbody></table>
+<td><a class="go" href="/members/{{.MemberID}}">{{template "name" .}}</a>{{if eq .Role "ADMIN"}} <span class="tag violet">운영자</span>{{end}}</td>
+<td>{{.Email}}</td><td>{{if eq .Status "ACTIVE"}}<span class="mut">{{label .Status}}</span>{{else}}{{template "status" .Status}}{{end}}</td><td class="num">{{date .CreatedAt}}</td><td class="num mut r">{{.MemberID}}</td>
+</tr>{{end}}</tbody></table></div>
 {{template "pager" .Pager}}
-{{else}}<div class="empty"><b>조건에 맞는 회원이 없습니다</b>탈퇴한 회원은 검색되지 않습니다.<br><a class="btn" href="/members">검색 조건 지우기</a></div>{{end}}
+{{else if or .Query .Status}}<div class="empty"><b>검색 결과가 없습니다</b>탈퇴한 회원은 검색되지 않습니다.<br><a class="btn" href="/members">전체 회원 보기</a></div>
+{{else}}<div class="empty"><b>등록된 회원이 없습니다</b></div>{{end}}
 {{end}}{{end}}

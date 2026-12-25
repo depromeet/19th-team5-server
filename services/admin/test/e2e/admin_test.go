@@ -111,16 +111,22 @@ func TestAdmin(t *testing.T) {
 	})
 	b.get(ctx, "/rooms?date="+b.find(`name="date" value="([^"]+)"`))
 	b.get(ctx, b.find(`href="(/rooms/\d+)"`))
-	b.contains("면접방 관리")
+	b.contains("면접 시각")
+	b.post(ctx, "/rooms", url.Values{
+		"day": {time.Now().AddDate(0, 0, 7).Format("2006-01-02")}, "hour": {"19"}, "title": {mark}, "interviewees": {"2"}, "interviewers": {"2"},
+	})
+	b.contains("면접방을 만들었습니다.", mark)
+	b.post(ctx, b.find(`action="(/rooms/\d+/cancel)"`), url.Values{"reason": {mark}})
+	b.contains("면접방을 취소했습니다.")
 	b.get(ctx, "/chat")
-	b.contains("월드 채팅 관리")
+	b.contains("메시지 내용")
 
 	b.post(ctx, "/notices", url.Values{"title": {mark}, "content": {"본문\r\n두 줄"}})
 	notice := b.find(`commandfor="edit-(\d+)" aria-label="` + mark + ` 수정"`)
 	b.post(ctx, "/notices/"+notice, url.Values{"title": {mark + " 수정"}, "content": {"본문"}})
-	b.contains("공지사항을 저장했습니다.")
+	b.contains("공지를 수정했습니다.")
 	b.post(ctx, "/notices/"+notice+"/delete", url.Values{"reason": {mark}})
-	b.contains("공지사항을 삭제했습니다.")
+	b.contains("공지를 삭제했습니다.")
 
 	b.post(ctx, "/members/search", url.Values{"query": {"user1@moing.test"}})
 	member := b.find(`href="(/members/\d+)"`)

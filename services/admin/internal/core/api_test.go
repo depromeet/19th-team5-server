@@ -21,13 +21,24 @@ func TestRequests(t *testing.T) {
 	}{
 		{
 			name: "Rooms",
-			call: func(ctx context.Context, o *Operator) error { _, err := o.Rooms(ctx, "2026-12-24", ""); return err },
+			call: func(ctx context.Context, o *Operator) error { _, err := o.Rooms(ctx, "2026-12-24"); return err },
 			want: "GET /admin/interview-rooms?date=2026-12-24",
 		},
 		{
 			name: "Room",
 			call: func(ctx context.Context, o *Operator) error { _, err := o.Room(ctx, 7); return err },
 			want: "GET /admin/interview-rooms/7",
+		},
+		{
+			name: "CreateRoom",
+			call: func(ctx context.Context, o *Operator) error {
+				_, err := o.CreateRoom(ctx, RoomInput{
+					Title: "A룸", Type: "PERSONALITY", StartsAt: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), IntervieweeSeats: 2, InterviewerSeats: 1,
+				})
+				return err
+			},
+			want:     "POST /admin/interview-rooms",
+			wantBody: map[string]any{"title": "A룸", "roomType": "PERSONALITY", "startsAt": "2026-12-25T10:00:00Z", "intervieweeSeats": 2.0, "interviewerSeats": 1.0},
 		},
 		{
 			name:     "CancelRoom",
