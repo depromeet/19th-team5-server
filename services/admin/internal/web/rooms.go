@@ -191,6 +191,9 @@ type roomData struct {
 	Now time.Time
 	// Start is nil if the room cannot be started.
 	Start *dialog
+	// Understaffed reports whether the room only lacks the reservations it needs
+	// to start.
+	Understaffed bool
 	// Cancel is nil if the room cannot be canceled.
 	Cancel *roomCancelDialog
 	// Compensate is nil if the room cannot be compensated.
@@ -248,8 +251,12 @@ func (s *server) renderRoom(w http.ResponseWriter, r *http.Request, sess *sessio
 	}
 	d := roomData{RoomDetail: room, Now: time.Now()}
 	onDemand := room.StartsAt.IsZero()
-	if onDemand && room.Status == core.RoomOpen && room.Seats["INTERVIEWEE"].Reserved > 0 && room.Seats["INTERVIEWER"].Reserved > 0 {
-		d.Start = new(newDialog("start", pageURL(r, "/start"), f))
+	if onDemand && room.Status == core.RoomOpen {
+		if room.Seats["INTERVIEWEE"].Reserved > 0 && room.Seats["INTERVIEWER"].Reserved > 0 {
+			d.Start = new(newDialog("start", pageURL(r, "/start"), f))
+		} else {
+			d.Understaffed = true
+		}
 	}
 	if room.Status == core.RoomOpen || room.Status == core.RoomLocked {
 		d.Cancel = &roomCancelDialog{dialog: newDialog("cancel", pageURL(r, "/cancel"), f)}

@@ -1,7 +1,7 @@
 {{define "content"}}{{with .Data}}
 <a class="back num" href="/rooms?date={{date .ListDay}}">{{template "icon" "prev"}}{{day .ListDay}}</a>
 <div class="head"><h1>{{.Title}}</h1>{{if .StartsAt.IsZero}}<span class="tag violet">자유방</span>{{end}}{{template "status" .Status}}
-{{if .Cancel}}<div class="right"><button class="btn dan" command="show-modal" commandfor="cancel">면접방 취소</button>{{if .Start}}<button class="btn pri" command="show-modal" commandfor="start">면접 시작</button>{{end}}</div>{{end}}</div>
+{{if .Cancel}}<div class="right"><button class="btn dan" command="show-modal" commandfor="cancel">면접방 취소</button>{{if .Start}}<button class="btn pri" command="show-modal" commandfor="start">면접 시작</button>{{else if .Understaffed}}<button class="btn pri" disabled aria-describedby="waiting">면접 시작</button>{{end}}</div>{{end}}</div>
 <dl class="facts">
 <div><dt>면접 시각</dt><dd class="num">{{roomMinute .StartsAt}}</dd></div>
 {{if not .OpensAt.IsZero}}<div><dt>공개 시각</dt><dd class="num">{{minute .OpensAt}}{{if .OpensAt.After .Now}} <span class="tag">공개 전</span>{{end}}</dd></div>{{end}}
@@ -10,6 +10,10 @@
 {{if .CancelReason}}<div><dt>취소</dt><dd>{{label .CancelReason}} <span class="mut num">{{minute .CanceledAt}}</span></dd></div>{{end}}
 {{with .Compensation}}<div><dt>장애 보상</dt><dd class="num">{{minute .At}} <span class="mut">{{template "name" .Admin}} #{{.Admin.MemberID}}</span></dd></div>{{end}}
 </dl>
+{{if .Understaffed}}{{$interviewee := (index .Seats "INTERVIEWEE").Reserved}}{{$interviewer := (index .Seats "INTERVIEWER").Reserved}}<div class="call wait" id="waiting">{{template "icon" "people"}}<div>
+{{- if $interviewee}}<b>면접관을 기다리고 있습니다.</b><span>1명이 예약하면 면접을 시작할 수 있습니다.</span>
+{{- else if $interviewer}}<b>면접자를 기다리고 있습니다.</b><span>1명이 예약하면 면접을 시작할 수 있습니다.</span>
+{{- else}}<b>면접자와 면접관을 기다리고 있습니다.</b><span>1명씩 예약하면 면접을 시작할 수 있습니다.</span>{{end}}</div></div>{{end}}
 {{if .Compensate}}<div class="call">{{template "icon" "alert"}}<div><b>참가자 전원이 노쇼 처리되었습니다.</b><span>서버 장애로 입장하지 못했다면 참가자 모두에게 한 번에 보상할 수 있습니다.</span></div><button class="btn" command="show-modal" commandfor="compensate">장애 보상</button></div>{{end}}
 {{if .Participants}}<div class="scroll"><table class="mid">
 <thead><tr><th>참가자</th><th>역할</th><th>상태</th><th>출석 시각</th><th>평가표 제출</th></tr></thead>
