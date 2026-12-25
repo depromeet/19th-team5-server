@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -70,7 +71,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 				if tt.onDemand {
 					startTime = time.Time{}
 				}
-				ir := interviewRoomFactory(demoIDs, &fakeInterviewReporter{}, &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
+				ir := interviewRoomFactory(t.Context(), demoIDs, &fakeInterviewReporter{}, &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
 						{MemberID: "m2", Role: room.RoleInterviewee},
@@ -108,7 +109,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 				}
 				mu.Unlock()
 				if stage != tt.want {
-					t.Errorf("interviewRoomFactory(%q)(_, %q, _): last interview.state stage = %q, want %q", demoIDs, tt.interviewID, stage, tt.want)
+					t.Errorf("interviewRoomFactory(_, %q)(_, %q, _): last interview.state stage = %q, want %q", demoIDs, tt.interviewID, stage, tt.want)
 				}
 			})
 		})
@@ -389,8 +390,12 @@ type outcomeCall struct {
 	At          time.Time
 }
 
-// fakeInterviewReporter records what rooms report and fails every report.
+// fakeInterviewReporter records what rooms report and fails every report,
+// except that FinishInterview and CancelInterview each succeed from call number
+// okFrom on if it is set.
 type fakeInterviewReporter struct {
+	okFrom int
+
 	mu       sync.Mutex
 	finished []outcomeCall
 	canceled []outcomeCall
@@ -408,6 +413,9 @@ func (f *fakeInterviewReporter) FinishInterview(_ context.Context, interviewID s
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.finished = append(f.finished, outcomeCall{InterviewID: interviewID, At: finishTime})
+	if f.okFrom > 0 && len(f.finished) >= f.okFrom {
+		return nil
+	}
 	return errors.New("core unavailable")
 }
 
@@ -415,6 +423,9 @@ func (f *fakeInterviewReporter) CancelInterview(_ context.Context, interviewID, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.canceled = append(f.canceled, outcomeCall{InterviewID: interviewID, Reason: reason, At: cancelTime})
+	if f.okFrom > 0 && len(f.canceled) >= f.okFrom {
+		return nil
+	}
 	return errors.New("core unavailable")
 }
 
@@ -424,8 +435,8 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 			tr   asyncTracker
 			logs strings.Builder
 		)
-		rep := &fakeInterviewReporter{}
-		factory := interviewRoomFactory([]string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
+		rep := &fakeInterviewReporter{okFrom: 2}
+		factory := interviewRoomFactory(t.Context(), []string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
 		open := time.Now()
 		resCancel := room.Reservation{
 			Members: []room.Member{{MemberID: "m1", Role: room.RoleInterviewer}},
@@ -446,11 +457,6 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 		irDemo.Join(ctx, "p1", "m1", string(room.RoleInterviewer))
 		time.Sleep(10 * time.Minute)
 		synctest.Wait()
-
-		wantCanceled := []outcomeCall{{InterviewID: "31", Reason: "INSUFFICIENT_PARTICIPANTS", At: open.Add(10 * time.Minute)}}
-		if diff := cmp.Diff(wantCanceled, rep.canceled); diff != "" {
-			t.Errorf("CancelInterview calls diff (-want +got):\n%s", diff)
-		}
 
 		// A finished interview is reported for a regular room but not for a demo room.
 		start := time.Now()
@@ -477,7 +483,13 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 		time.Sleep(5 * time.Minute)
 		synctest.Wait()
 
-		wantFinished := []outcomeCall{{InterviewID: "32", At: start.Add(5 * time.Minute)}}
+		// The first report of each outcome fails and its retry succeeds.
+		tr.closeAndWait()
+		wantCanceled := slices.Repeat([]outcomeCall{{InterviewID: "31", Reason: "INSUFFICIENT_PARTICIPANTS", At: open.Add(10 * time.Minute)}}, 2)
+		if diff := cmp.Diff(wantCanceled, rep.canceled); diff != "" {
+			t.Errorf("CancelInterview calls diff (-want +got):\n%s", diff)
+		}
+		wantFinished := slices.Repeat([]outcomeCall{{InterviewID: "32", At: start.Add(5 * time.Minute)}}, 2)
 		if diff := cmp.Diff(wantFinished, rep.finished); diff != "" {
 			t.Errorf("FinishInterview calls diff (-want +got):\n%s", diff)
 		}
@@ -486,13 +498,51 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 		}
 
 		// After closeAndWait the tracker drops new work.
-		tr.closeAndWait()
 		var runs int
 		tr.goRun(func() { runs++ })
 		if runs != 0 {
 			t.Errorf("asyncTracker runs after closeAndWait = %d, want 0", runs)
 		}
 	})
+}
+
+func TestInterviewRoomFactoryStopsRetryingReports(t *testing.T) {
+	tests := []struct {
+		name     string
+		shutdown bool
+		want     int
+	}{
+		{name: "attempts_run_out", want: reportAttempts},
+		{name: "shutdown", shutdown: true, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				var tr asyncTracker
+				rep := &fakeInterviewReporter{}
+				factory := interviewRoomFactory(ctx, nil, rep, &tr, slog.New(slog.DiscardHandler))
+				start := time.Now()
+				ir := factory(func(context.Context, string, []byte) {}, nil, "31", room.Reservation{
+					Schedule: room.Schedule{StartTime: start, Duration: 5 * time.Minute},
+				})
+				defer ir.Close()
+				ir.Join(context.WithoutCancel(ctx), "p1", "m1", string(room.RoleInterviewer))
+				time.Sleep(5 * time.Minute)
+				synctest.Wait()
+				if tt.shutdown {
+					cancel()
+				}
+				tr.closeAndWait()
+
+				want := slices.Repeat([]outcomeCall{{InterviewID: "31", At: start.Add(5 * time.Minute)}}, tt.want)
+				if diff := cmp.Diff(want, rep.finished); diff != "" {
+					t.Errorf("FinishInterview calls with shutdown = %t diff (-want +got):\n%s", tt.shutdown, diff)
+				}
+			})
+		})
+	}
 }
 
 func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
@@ -502,7 +552,7 @@ func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
 			logs strings.Builder
 		)
 		rep := &fakeInterviewReporter{}
-		factory := interviewRoomFactory([]string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
+		factory := interviewRoomFactory(t.Context(), []string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
 		res := room.Reservation{
 			Members: []room.Member{
 				{MemberID: "m1", Role: room.RoleInterviewer},

@@ -1916,6 +1916,25 @@ func TestOnDemandRefreshReplacesMembersAndStarts(t *testing.T) {
 			t.Errorf("Reservation() calls after joins = %d, want 1", got)
 		}
 
+		// m1 changed its avatar.
+		store.set(func(s *fakeStore) {
+			s.members = slices.Clone(s.members)
+			s.members[0].Avatar = "9"
+		})
+		time.Sleep(refreshInterval)
+		synctest.Wait()
+		wantParticipants := wireMessage(typeParticipants, participantsPayload{
+			Participants: []participantPayload{
+				{ParticipantID: "p1", Nickname: "Alice", Role: RoleInterviewer, Avatar: "9", State: StateConnected},
+				{ParticipantID: "p2", Nickname: "Bob", Role: RoleInterviewee, Avatar: "girl", State: StateConnected},
+				{ParticipantID: "p3", Role: RoleInterviewee, State: StateConnected},
+			},
+		})
+		msgs := c2.messages()
+		if diff := cmp.Diff(wantParticipants, msgs[len(msgs)-1]); diff != "" {
+			t.Errorf("last message after m1 changed its avatar diff (-want +got):\n%s", diff)
+		}
+
 		// m2 changed its role and m3 canceled.
 		store.set(func(s *fakeStore) {
 			s.members = []Member{{MemberID: "m1", Role: RoleInterviewer}, {MemberID: "m2", Role: RoleInterviewer}}

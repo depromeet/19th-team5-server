@@ -70,8 +70,8 @@ func (c interviewClient) Reservation(ctx context.Context, interviewID string) (r
 	return reservationFromProto(resp)
 }
 
-// RecordAttendance records a participant's first attendance in the waiting
-// room, using the same gRPC status mapping as [interviewClient.Reservation].
+// RecordAttendance records a participant's attendance, using the same gRPC
+// status mapping as [interviewClient.Reservation].
 func (c interviewClient) RecordAttendance(ctx context.Context, interviewID, memberID string, attendTime time.Time) error {
 	_, err := c.core.RecordAttendance(ctx, &interviewpb.RecordAttendanceRequest{
 		Name:       "interviews/" + interviewID,

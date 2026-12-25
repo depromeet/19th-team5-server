@@ -80,8 +80,9 @@ type ReservationStore interface {
 	Reservation(ctx context.Context, interviewID string) (Reservation, error)
 }
 
-// AttendanceRecorder records a participant's attendance in an interview room. It returns [ErrNotOpen] if the interview is already canceled or
-// finished, and [ErrNotFound] if the interview or reservation does not exist.
+// AttendanceRecorder records a participant's attendance in an interview room.
+// It returns [ErrNotOpen] if the interview is already canceled or finished, and
+// [ErrNotFound] if the interview or reservation does not exist.
 // Rooms record attendance concurrently, so implementations must be safe for
 // simultaneous use by multiple goroutines.
 type AttendanceRecorder interface {
@@ -950,18 +951,22 @@ func (r *room) applyRefresh(ctx context.Context, res Reservation, joins []*sessi
 	for _, m := range res.Members {
 		r.members[m.MemberID] = m
 	}
-	var removed bool
+	var changed bool
 	for memberID, p := range r.participants {
 		if m, ok := r.members[memberID]; ok && m.Role == p.member.Role {
+			if m != p.member {
+				p.member = m
+				changed = true
+			}
 			continue
 		}
 		if p.conn != nil {
 			p.conn.close(closeForbidden, "FORBIDDEN")
 		}
 		r.remove(ctx, memberID, p)
-		removed = true
+		changed = true
 	}
-	if removed {
+	if changed {
 		r.broadcastParticipants()
 	}
 	if !r.awaitingStart() {

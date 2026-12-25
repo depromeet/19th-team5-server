@@ -270,8 +270,13 @@ func TestServerShutdownTimeoutForcesCloseNowAndRejectsNewConn(t *testing.T) {
 	// c1 is not reading, so Shutdown with a short timeout falls back to CloseNow.
 	shortCtx, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer cancel()
+	start := time.Now()
 	if err := srv.Shutdown(shortCtx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Shutdown(shortCtx) error = %v, want %v", err, context.DeadlineExceeded)
+	}
+	// The close handshake alone would take 5s to time out.
+	if got := time.Since(start); got > 2*time.Second {
+		t.Errorf("Shutdown(shortCtx) took %v, want at most 2s", got)
 	}
 
 	// Second Shutdown is a no-op.

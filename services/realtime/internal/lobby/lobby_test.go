@@ -278,19 +278,20 @@ func TestHubPresenceDebounce(t *testing.T) {
 			t.Errorf("join() debounced lobby.presence mismatch (-want +got):\n%s", diff)
 		}
 
-		// Join and leave back to 3 within 1s -> count unchanged, no broadcast.
+		// Back to 3 within 1s: the member who was told 4 on joining needs the
+		// broadcast.
 		c4 := &testConn{}
 		s4 := h.join(ctx, Member{MemberID: "4", Nickname: "u4", Avatar: "1"}, c4)
-		h.leave(ctx, s4)
-		c1.popAll(t)
+		h.leave(ctx, s2)
+		c4.popAll(t)
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if got := c1.popAll(t); len(got) != 0 {
-			t.Errorf("join() then leave() with the count unchanged: messages = %v, want none", got)
+		if diff := cmp.Diff(want, c4.popAll(t)); diff != "" {
+			t.Errorf("join() then leave() debounced lobby.presence mismatch (-want +got):\n%s", diff)
 		}
 
 		// Leave reduces count to 2 -> debounced broadcast after 1s.
-		h.leave(ctx, s2)
+		h.leave(ctx, s4)
 		c1.popAll(t)
 		time.Sleep(time.Second)
 		synctest.Wait()

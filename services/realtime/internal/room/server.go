@@ -36,9 +36,8 @@ type Options struct {
 	// room once its reservation is loaded. If nil, interview.* messages are
 	// rejected as unknown-type.
 	NewInterviewRoom InterviewRoomFactory
-	// AttendanceRecorder records a participant's first attendance in an
-	// interview room before room.joined is sent. If nil, attendance recording
-	// is skipped.
+	// AttendanceRecorder records a participant's attendance when they complete
+	// the microphone check. If nil, participants attend without being recorded.
 	AttendanceRecorder AttendanceRecorder
 	// DropoutReporter reports that a participant's grace period expired during
 	// SEATING or INTERVIEWING. If nil, dropout reporting is skipped.
@@ -324,8 +323,10 @@ func (c *wsConn) close(code int, reason string) {
 // closeNow immediately closes the underlying socket without a close handshake.
 func (c *wsConn) closeNow() {
 	c.closeNowOnce.Do(func() {
+		// While close waits for its handshake, CloseNow only waits for close.
+		// Cancelling the read loop's context closes the socket and ends both.
+		c.cancel()
 		// Best-effort immediate close; the underlying connection may already be closed.
 		_ = c.ws.CloseNow()
-		c.cancel()
 	})
 }

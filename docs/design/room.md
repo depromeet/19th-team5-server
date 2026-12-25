@@ -112,7 +112,7 @@ stateDiagram-v2
 | `FAILED_PRECONDITION` (방 취소) | 연결을 모두 `4012`로 닫고 방을 지운다. `CancelInterview`는 보내지 않는다 |
 | 그 밖의 오류 | 방을 유지하고 다음 주기에 다시 부른다 |
 
-- 새 목록에서 빠졌거나 역할이 바뀐 참가자는 `4003`으로 닫고 방에서 뺀다.
+- 새 목록에서 빠졌거나 역할이 바뀐 참가자는 `4003`으로 닫고 방에서 뺀다. 프로필만 바뀐 참가자는 새 값으로 바꾸고 `room.participants`를 다시 보낸다.
 - 목록에 없는 계정의 `room.join`은 보류하고 바로 조회한다. 진행 중인 조회가 있으면 끝난 직후 다시 조회한다. 그 응답에 `start_time`이 있으면 목록이 더 바뀌지 않으므로 다시 조회하지 않고 그 응답으로 처리한다. `room.join` 뒤에 시작한 조회에도 없으면 `4003`, 그 조회가 오류면 `1013`으로 닫는다.
 
 ### 같은 계정의 새 연결
@@ -210,6 +210,7 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 - `ReportDropout(name, member_id, dropout_time)`: 정규방의 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 비동기로 core에 보고한다.
 - `FinishInterview(name, finish_time)`: 비시연방이 정상 종료 또는 면접관 조기 종료로 `FINISHED`에 들어가면 실제 종료 시각을 비동기로 core에 보고한다.
 - `CancelInterview(name, reason, cancel_time)`: 정규방에서 노쇼 판정 인원 미달(`INSUFFICIENT_PARTICIPANTS`)이나 진행 중 한쪽 역할 0명(`ROLE_EMPTY`)으로 방이 취소되면 비동기로 core에 보고한다.
+- `FinishInterview`와 `CancelInterview`는 실패하면 5초 뒤에 다시 보낸다. 모두 5번까지 보내고, 서버가 종료 중이면 다시 보내지 않는다. core는 같은 보고를 여러 번 받아도 한 번만 반영한다.
 
 ## 관련 결정
 

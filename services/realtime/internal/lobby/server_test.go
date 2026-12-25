@@ -415,8 +415,13 @@ func TestServerShutdownTimeoutForcesCloseNow(t *testing.T) {
 	// Do not read from ws so the close handshake stalls and Shutdown hits its deadline.
 	expiredCtx, expiredCancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer expiredCancel()
+	start := time.Now()
 	if err := srv.Shutdown(expiredCtx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Shutdown() error = %v, want %v", err, context.DeadlineExceeded)
+	}
+	// The close handshake alone would take 5s to time out.
+	if got := time.Since(start); got > 2*time.Second {
+		t.Errorf("Shutdown() with an expired context took %v, want at most 2s", got)
 	}
 }
 
