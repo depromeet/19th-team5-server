@@ -1,6 +1,6 @@
 # 면접 진행 설계
 
-담당: happyhun | 최종 갱신: 2026-12-19
+담당: happyhun | 최종 갱신: 2026-12-25
 
 ## 개요
 
@@ -35,10 +35,10 @@
 
 ```mermaid
 stateDiagram-v2
-    [*] --> WAITING : 첫 참가자 입장 (시작 시각 전, 시연방은 항상)
+    [*] --> WAITING : 첫 참가자 입장 (시작 시각 전, 시연방은 항상, 자유방은 시작 전)
     [*] --> SEATING : 첫 참가자 입장 (시작 시각 경과)
     WAITING --> CANCELED : 대기실 오픈+10분 출석 인원 미달 (INT-04)
-    WAITING --> SEATING : 시작 시각 도달 (시연방은 interview.advanceStage)
+    WAITING --> SEATING : 시작 시각 도달 (시연방은 interview.advanceStage, 자유방은 운영자 시작)
     SEATING --> CANCELED : 중도 이탈로 한쪽 역할 0명 (INT-11)
     SEATING --> INTERVIEWING : 출석 면접자 전원 착석 또는 60초 만료
     INTERVIEWING --> CANCELED : 중도 이탈로 한쪽 역할 0명 (INT-11)
@@ -49,7 +49,7 @@ stateDiagram-v2
 
 - 다이어그램은 `FINISHED`·`CANCELED`에서만 끝나는 것으로 그렸지만, 어느 단계에서든 방이 지워지거나 서버가 종료되면 진행 상태가 사라진다("끊김, 퇴장, 방 종료").
 - 서버가 현재 단계(`stage`)와 기준 시각의 단일 진실 원천이다. 클라이언트는 `serverTime`과 로컬 시각의 차이를 보정해 `stageEndTime`까지 남은 시간을 표시한다.
-- 첫 참가자가 입장할 때 시작 시각이 아직 지나지 않았으면 `WAITING`으로 시작하고 시작 시각까지 타이머를 건다. 비시연방이고 `waiting_room_open_time + 10분 < start_time`이면 대기실 오픈+10분에 노쇼 판정 타이머를 함께 건다(`RSV-05`, `INT-04`).
+- 첫 참가자가 입장할 때 시작 시각이 아직 지나지 않았으면 `WAITING`으로 시작하고 시작 시각까지 타이머를 건다. 정규방이고 `waiting_room_open_time + 10분 < start_time`이면 대기실 오픈+10분에 노쇼 판정 타이머를 함께 건다(`RSV-05`, `INT-04`).
 - 노쇼 판정 시점에 마이크 체크를 마쳐 출석한 인원(`INT-01`, `Attend`로 받는다. 대기실 중 일시 퇴장자 포함)이 미달(면접관 0명, 면접자 0명, 또는 1:1)이면 `CANCELED`(`cancelReason: "INSUFFICIENT_PARTICIPANTS"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview`를 보고한다([ADR-0052](../adr/0052-room-waiting-timeline-attendance-and-noshow-cancel.md)). 인원이 충족(1:2, 2:1, 2:2)되면 `SEATING`의 전원 착석 기준을 출석 면접자 수로 갱신한다(`INT-06`).
   - 출석 기록(`RecordAttendance`)이 진행 중이면 판정을 미루고 마지막 결과가 온 뒤에 한다. 판정 직전에 마이크 체크를 마친 참가자를 core와 같게 센다 ([ADR-0055](../adr/0055-reservation-core-confirms-no-show-by-time.md))
 - `WAITING`, `SEATING`, `INTERVIEWING`은 각각 종료 시각(`stageEndTime`)에 도달하면 다음 단계로 자동 전이한다.
@@ -67,7 +67,18 @@ stateDiagram-v2
 - 면접관이 `interview.advanceStage`(`expectedStage: "WAITING"`)를 보내면 바로 `SEATING`으로 넘어간다. 이후 착석 규칙은 같다.
 - `INTERVIEWING`은 시작 시각이 아니라 실제로 `SEATING`에 들어간 시각부터 `duration`을 세어 끝난다.
 - 참가자가 모두 나가 방이 지워지면 진행 상태가 사라지므로, 다시 들어오면 `WAITING`부터 다시 시연할 수 있다.
+- 자유방(아래)이 이 기능을 대신한다. 클라이언트가 자유방으로 옮긴 뒤 지운다([RFC-0005](../rfc/0005-reservation-demo-room.md) 8절).
 - 시연방인지는 core 계약(`GetInterview`)이나 응답 필드로 알리지 않는다. 시연에만 쓰는 임시 규칙이라 계약에 남기지 않고, FE도 같은 방 ID를 설정으로 둔다. 로컬은 시연이 끝나면 설정에서 지우고, 공용 개발 서버는 상시로 둔다([인프라 설계](infra.md) "공용 개발 서버").
+
+### 자유방
+
+자유방(`RSV-12`)은 운영자가 관리자 페이지에서 시작한다. core가 `schedule_type`으로 알리고, 시작했는지는 `start_time`이 있는지로만 판단한다. 시작을 알아내는 방법은 [면접방 설계](room.md) "자유방의 대기실 조회"에 있다.
+
+- `WAITING`에는 타이머를 걸지 않고 `stageEndTime`을 생략한다. 노쇼 판정을 하지 않고, 면접관의 `interview.advanceStage`(`expectedStage: "WAITING"`)는 정규방처럼 거절한다.
+- 시작하면 `SEATING`으로 넘어간다. 그때 방에 있는 면접자(재접속 유예 포함) 전원이 앉으면 `INTERVIEWING`이 된다. 면접자가 없으면 1명을 기준으로 한다.
+- `INTERVIEWING`은 `start_time + duration`에 끝난다. 시작을 늦게 알아도 core가 계산한 종료 시각과 같다.
+- 중도 이탈을 확정하지 않고, 한쪽 역할이 0명이어도 취소하지 않는다.
+- 질문 저장과 종료 보고는 정규방과 같다.
 
 ### 입장·재접속과 스냅샷
 
@@ -130,10 +141,10 @@ sequenceDiagram
 ### 끊김, 퇴장, 방 종료
 
 - WebSocket이 끊겨 유예(`RECONNECTING`)에 들어가도 참가자의 면접 진행·착석 상태는 유지한다. 유예 중에 그 참가자에게 보낼 `interview.state`는 면접방이 버린다.
-- `room.leave`, `WAITING` 5분 유예 만료, 시연방의 5분 유예 만료, 노쇼 내보내기, 출석 기록 실패로 퇴장하면 연결된 멤버 목록에서 제거한다(출석 집합은 유지). `SEATING` 단계에서 착석 집합에 있던 참가자가 퇴장한 경우 착석 집합에서도 제거하고, 집합이 바뀌었으므로 방 전체에 `interview.state`를 브로드캐스트한다. `INTERVIEWING` 이후에는 착석 판정이 끝났으므로 착석 집합을 건드리지 않는다. 그래서 `INTERVIEWING`부터 `seatedParticipantIds`에는 나간 참가자가 남을 수 있고, 그 뒤에 처음 들어온 참가자는 들어가지 않는다.
-- 비시연방에서 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 출석 집합과 연결된 멤버 목록에서 영구 제거한다(`SEATING`일 때만 착석 집합에서도 제거). 남은 출석 참가자 중 면접관 수 또는 면접자 수가 0명이 되면 `CANCELED`(`cancelReason: "ROLE_EMPTY"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview(ROLE_EMPTY)`를 보고한다(`INT-11`, [ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)). 한쪽 역할이 1명 이상 남아 있으면 면접을 계속 진행한다.
+- `room.leave`, `WAITING` 5분 유예 만료, 시연방과 자유방의 5분 유예 만료, 자유방의 예약 취소·역할 변경, 노쇼 내보내기, 출석 기록 실패로 퇴장하면 연결된 멤버 목록에서 제거한다(출석 집합은 유지). `SEATING` 단계에서 착석 집합에 있던 참가자가 퇴장한 경우 착석 집합에서도 제거하고, 집합이 바뀌었으므로 방 전체에 `interview.state`를 브로드캐스트한다. `INTERVIEWING` 이후에는 착석 판정이 끝났으므로 착석 집합을 건드리지 않는다. 그래서 `INTERVIEWING`부터 `seatedParticipantIds`에는 나간 참가자가 남을 수 있고, 그 뒤에 처음 들어온 참가자는 들어가지 않는다.
+- 정규방에서 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 출석 집합과 연결된 멤버 목록에서 영구 제거한다(`SEATING`일 때만 착석 집합에서도 제거). 남은 출석 참가자 중 면접관 수 또는 면접자 수가 0명이 되면 `CANCELED`(`cancelReason: "ROLE_EMPTY"`)로 전이하고 방의 음성 연결을 즉시 닫으며 core에 `CancelInterview(ROLE_EMPTY)`를 보고한다(`INT-11`, [ADR-0053](../adr/0053-room-five-minute-grace-dropout-and-finish.md)). 한쪽 역할이 1명 이상 남아 있으면 면접을 계속 진행한다.
 - 방에 남은 참가자가 없어 방이 실제로 제거되거나 서버가 종료되면 진행 중인 서버 타이머를 즉시 정지한다.
-- 방이 지워지면 어느 단계였든 진행 상태가 사라진다. 다시 들어오면 방을 새로 만들고, 시작 시각을 기준으로 `WAITING`이나 `SEATING`부터 다시 시작한다(시연방은 항상 `WAITING`). 비시연방이 `FINISHED`·`CANCELED` 뒤에 지워졌으면 core가 종료·취소 보고를 받은 상태라 `GetInterview`를 거절하고, 재입장은 `4012`로 닫힌다. 보고가 core에 닿지 못했으면 시각 검사만 남아, 예정 종료 시각 전에 조기 종료한 방의 재입장이 `4012` 대신 `4010`으로 닫힐 수 있다.
+- 방이 지워지면 어느 단계였든 진행 상태가 사라진다. 다시 들어오면 방을 새로 만들고, 시작 시각을 기준으로 `WAITING`이나 `SEATING`부터 다시 시작한다(시연방은 항상 `WAITING`, 자유방은 운영자가 시작했는지에 따른다). 비시연방이 `FINISHED`·`CANCELED` 뒤에 지워졌으면 core가 종료·취소 보고를 받은 상태라 `GetInterview`를 거절하고, 재입장은 `4012`로 닫힌다. 보고가 core에 닿지 못했으면 시각 검사만 남아, 예정 종료 시각 전에 조기 종료한 방의 재입장이 `4012` 대신 `4010`으로 닫힐 수 있다.
 
 ### 면접방과의 경계
 
@@ -141,7 +152,7 @@ sequenceDiagram
 
 | 보내는 쪽 → 받는 쪽 | 내용 |
 | --- | --- |
-| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방 유예 만료), 중도 이탈 확정(`SEATING`·`INTERVIEWING` 5분 유예 만료), 출석(마이크 체크 기록 성공), 출석 기록의 시작과 끝(노쇼 판정 보류·해제), 노쇼 내보내기와 기록 실패의 퇴장, 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
+| 면접방 → 면접 진행 | 그 방의 면접방 ID와 예약(대기실 오픈 시각, 시작 시각, 전체 길이, 참가자 목록). core에서 받은 뒤 면접 진행 방을 만들며 넘기고, 예약 면접자 수는 목록에서 센다. 면접방 ID는 진입점이 시연방인지 가리는 데만 쓴다. 입장·재접속(`room.join`, 참가자 ID·회원 ID·역할), 퇴장(`room.leave`, `WAITING`·시연방·자유방 유예 만료, 자유방의 예약 취소·역할 변경), 중도 이탈 확정(정규방의 `SEATING`·`INTERVIEWING` 5분 유예 만료), 자유방의 시작(시작 시각), 출석(마이크 체크 기록 성공), 출석 기록의 시작과 끝(노쇼 판정 보류·해제), 노쇼 내보내기와 기록 실패의 퇴장, 방 제거·서버 종료, 들어온 `interview.*` 메시지 |
 | 면접 진행 → 면접방 | 참가자 한 명에게 보낼 `interview.*` 메시지, 단계 전이 알림(면접방이 음성 구독 그룹 전환과 `FINISHED`·`CANCELED` 음성 종료에 쓴다) |
 
 ## API
@@ -165,7 +176,7 @@ sequenceDiagram
 | `stage` | string | 현재 서버 단계. `WAITING`, `SEATING`, `INTERVIEWING`, `FINISHED`, `CANCELED` 중 하나. 나중에 값이 늘 수 있으므로 클라이언트는 모르는 값을 받아도 멈추지 않게 처리한다 |
 | `serverTime` | string | 이 스냅샷을 만든 서버 시각. RFC 3339 UTC 문자열이고 소수 초는 밀리초 3자리로 고정한다(예: `2026-12-05T13:01:00.000Z`). ECMAScript `Date.parse`가 표준으로 해석하는 형식이다 |
 | `stageStartTime` | string | 현재 단계가 시작된 시각. `serverTime`과 같은 형식 |
-| `stageEndTime` | string (선택) | 현재 단계가 자동으로 끝나는 시각. `serverTime`과 같은 형식. `FINISHED`, `CANCELED` 단계와 시연방의 `WAITING` 단계에서는 생략한다 |
+| `stageEndTime` | string (선택) | 현재 단계가 자동으로 끝나는 시각. `serverTime`과 같은 형식. `FINISHED`, `CANCELED` 단계와 시연방·자유방의 `WAITING` 단계에서는 생략한다 |
 | `seatedParticipantIds` | array | 착석한 참가자의 `participantId` 목록. 오름차순 정렬. 착석한 참가자가 없으면 빈 배열(`[]`). `SEATING`까지는 지금 상태이고, `INTERVIEWING`부터는 착석 판정이 끝난 시점의 기록이다. `INTERVIEWING`부터 클라이언트는 이 목록과 관계없이 방의 모든 참가자를 자리에 앉힌다 |
 | `targetParticipantId` | string | `interview.askQuestion`: 질문을 받을 면접자의 `participantId`. 필수이며 빈 문자열을 허용하지 않는다 |
 | `text` | string | `interview.askQuestion`: 질문 문구. 필수이며 빈 문자열과 공백만 있는 문자열을 허용하지 않는다. 1~200자(`QST-01`과 같은 기준, 글자 수는 `COM-02`) 검증은 core가 저장할 때 하고, 시연방과 `realtime-dev`는 검증하지 않는다. 메시지 전체가 32768바이트를 넘으면 `interview.error` 없이 연결이 `1009`로 닫히고 질문은 적용되지 않으므로, 면접관 화면이 이보다 짧게 보낸다 |

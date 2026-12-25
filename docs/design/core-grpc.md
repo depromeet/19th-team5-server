@@ -1,10 +1,10 @@
 # core gRPC 서버 설계
 
-담당: 노을 | 최종 갱신: 2026-12-20
+담당: 노을 | 최종 갱신: 2026-12-25
 
 ## 개요
 
-realtime이 방에 처음 입장이 들어올 때 부르는 `InterviewService/GetInterview`를 core가 제공한다. 응답은 대기실 오픈 시각, 면접 시작 시각, 길이, 예약된 참가자(회원 ID, 닉네임, 역할, 아바타, 경력 구분, 참여 횟수)다. 계약(`proto/depromeet/interview/v1/interview.proto`)과 상태 코드 대응은 [ADR-0030](../adr/0030-room-get-interview-over-grpc.md)과 [RFC-0001](../rfc/0001-room-interview-grpc.md)이 정했고, 이 문서는 core 쪽 구현만 다룬다. 계약은 #95에서 `duration` 하나로 정리됐고, 이 문서는 그 계약을 core에 구현한 내용이다.
+realtime이 방에 처음 입장이 들어올 때와 자유방의 대기실에서 부르는 `InterviewService/GetInterview`를 core가 제공한다. 응답은 대기실 오픈 시각, 면접 시작 시각, 길이, 예약된 참가자(회원 ID, 닉네임, 역할, 아바타, 경력 구분, 참여 횟수)다. 계약(`proto/depromeet/interview/v1/interview.proto`)과 상태 코드 대응은 [ADR-0030](../adr/0030-room-get-interview-over-grpc.md)과 [RFC-0001](../rfc/0001-room-interview-grpc.md)이 정했고, 이 문서는 core 쪽 구현만 다룬다. 계약은 #95에서 `duration` 하나로 정리됐고, 이 문서는 그 계약을 core에 구현한 내용이다.
 
 ## 목표와 비목표
 
@@ -56,8 +56,9 @@ sequenceDiagram
 | `Interview` 필드 | 값 |
 | --- | --- |
 | `name` | 요청받은 `interviews/{id}` 그대로 |
-| `waiting_room_open_time` | 예약 시각 `interview_room.starts_at` (대기실 오픈). realtime은 없으면 응답을 거절한다 |
-| `start_time` | 면접 시작 시각 = `interview_room.starts_at + 20분`(대기실 준비 `RoomStatus.PREPARATION_LENGTH`). 예약 시각 `starts_at`은 대기실 오픈이다 |
+| `waiting_room_open_time` | 예약 시각 `interview_room.starts_at` (대기실 오픈). 자유방은 `opens_at`이다. realtime은 없으면 응답을 거절한다 |
+| `schedule_type` | `interview_room.schedule_type`(`REGULAR`, `ON_DEMAND`) |
+| `start_time` | 면접 시작 시각 = `interview_room.starts_at + 20분`(대기실 준비 `RoomStatus.PREPARATION_LENGTH`). 예약 시각 `starts_at`은 대기실 오픈이다. 자유방은 `started_at`이고 시작 전에는 생략한다 |
 | `duration` | `RoomStatus.INTERVIEW_LENGTH`(30분). 조기 종료(INT-08)가 생기면 이 한 곳만 바꾼다 |
 | `participants[].member_id` | `reservation.member_id` 문자열 (WebSocket 티켓 `sub`와 같다) |
 | `participants[].nickname` | `member.nickname` |

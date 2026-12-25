@@ -446,6 +446,48 @@ docker compose up -d --build --wait
   commit;"
   ```
 
+- 자유방(`V27`)이 생긴 DB에서 그 직전 버전(`V26`)으로 되돌릴 때는 realtime을 먼저 이전 버전으로 되돌린 뒤 아래를 실행한다. 이전 core는 `starts_at`이 비어 있는 방과 `ROOM_START` 감사 로그를 읽지 못한다. `flyway_schema_history`는 건드리지 않는다.
+
+  끝나지 않은 자유방은 취소되고, 끝난 자유방은 시각을 채워 정규방처럼 보인다. 이전 스케줄러가 노쇼 경고를 주지 않도록 검사 시각도 채운다. 시작 감사 로그는 따로 보관한다. 되돌린 동안에는 끝난 자유방이 참여 횟수에 들어가고, 평가를 마치면 면접권이 지급된다.
+
+  ```bash
+  docker compose stop core
+  docker compose exec -T postgres psql -U core -d core -v ON_ERROR_STOP=1 -c "
+  begin;
+  update interview_room set canceled_at = now(), cancel_reason = 'OPERATOR'
+  where schedule_type = 'ON_DEMAND' and canceled_at is null and finished_at is null
+    and (started_at is null or started_at + interval '30 minutes' > now());
+  update reservation set status = 'CANCELED', cancel_reason = 'ROOM_CANCELED', updated_at = now()
+  where status in ('RESERVED', 'ATTENDED')
+    and room_id in (select id from interview_room where schedule_type = 'ON_DEMAND' and canceled_at is not null);
+  update reservation set status = 'NO_SHOW', updated_at = now()
+  where status = 'RESERVED' and room_id in (select id from interview_room where schedule_type = 'ON_DEMAND');
+  alter table interview_room drop constraint ck_interview_room_schedule_times;
+  update interview_room set
+    starts_at = coalesce(started_at - interval '20 minutes', opens_at),
+    capacity_checked_at = coalesce(capacity_checked_at, now()),
+    attendance_checked_at = coalesce(attendance_checked_at, now())
+  where schedule_type = 'ON_DEMAND';
+  create table audit_log_room_start as select * from audit_log where action = 'ROOM_START';
+  delete from audit_log where action = 'ROOM_START';
+  commit;"
+  ```
+
+  `V27`이 있는 버전을 다시 올리기 전에 실행한다.
+
+  ```bash
+  docker compose stop core
+  docker compose exec -T postgres psql -U core -d core -v ON_ERROR_STOP=1 -c "
+  begin;
+  update interview_room set starts_at = null where schedule_type = 'ON_DEMAND';
+  alter table interview_room add constraint ck_interview_room_schedule_times check (
+    (schedule_type = 'REGULAR' and starts_at is not null and opens_at < starts_at and started_at is null)
+    or (schedule_type = 'ON_DEMAND' and starts_at is null and (started_at is null or opens_at <= started_at)));
+  insert into audit_log overriding system value select * from audit_log_room_start;
+  drop table audit_log_room_start;
+  commit;"
+  ```
+
 - `.env`만 바꿨으면 `--build` 없이 `docker compose up -d --wait`로 바뀐 서비스만 다시 만든다.
 
 ## 재부팅한 뒤
@@ -456,7 +498,20 @@ docker compose up -d --build --wait
 cd ~/19th-team5-server && docker compose up -d --wait
 ```
 
+## 시연용 자유방
+
+운영자가 관리자 페이지에서 방을 만들고 시작하는 방법이다(`RSV-12`). 설정을 바꾸거나 서버를 다시 띄우지 않고, 평가와 결과까지 확인할 수 있다. FE가 자유방을 표시하기 전에는 만들지 않는다. 이전 FE는 `startsAt`이 `null`인 방을 모른다.
+
+1. 관리자 페이지에 운영자로 로그인해 "면접방 만들기"에서 자유방을 고르고 제목과 정원을 정한다. 만들면 바로 오늘 목록에 나온다.
+2. 참가자가 목록에서 예약하고 대기실에 들어가 마이크 체크를 한다. 서류와 면접권은 없어도 된다.
+3. 면접자와 면접관이 1명 이상씩 예약하면 관리자 페이지의 방 상세에서 "면접 시작"을 누른다. 2초 남짓 뒤에 대기실이 넘어간다.
+4. 30분이 지나거나 면접관이 일찍 끝내면 종료된다. 다시 시연하려면 방을 새로 만든다.
+
+시작하지 않은 방은 자동으로 취소되지 않으므로, 쓰지 않으면 관리자 페이지에서 취소한다.
+
 ## 시연방
+
+FE가 위 자유방으로 옮긴 뒤 없앨 임시 방법이다.
 
 예약 시각을 기다리지 않고 면접관이 대기실에서 바로 면접을 시작하고, 같은 방으로 몇 번이든 다시 시연하는 방법이다([#102](https://github.com/depromeet/19th-team5-server/issues/102)). 면접 진행 규칙은 [면접 진행 설계](docs/design/interview.md) "시연방"에 있다.
 

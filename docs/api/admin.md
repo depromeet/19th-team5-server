@@ -33,7 +33,7 @@
 | `AdminReservationStatus` | `RESERVED`, `ATTENDED`, `NO_SHOW`(노쇼), `DROPPED_OUT`(중도 이탈), `CANCELED` |
 | `CompensationStatus` | `NOT_ELIGIBLE`(보상할 수 없음), `AVAILABLE`(전원 노쇼), `COMPENSATED`(보상함) |
 | `TicketTransactionType` | `CARRYOVER`(이월), `SIGNUP`(가입), `RESERVE`(예약), `REFUND`(환불), `REFUND_REVERSAL`(환불 취소), `REWARD`(평가 보상), `ADMIN_GRANT`(운영자 지급), `ADMIN_REVOKE`(운영자 회수) |
-| `AuditAction` | `ROOM_CREATE`, `ROOM_CANCEL`, `OUTAGE_COMPENSATE`, `TICKET_GRANT`, `TICKET_REVOKE`, `WARNING_CANCEL`, `RESTRICTION_LIFT`, `NOTICE_CREATE`, `NOTICE_UPDATE`, `NOTICE_DELETE`, `CHAT_DELETE` |
+| `AuditAction` | `ROOM_CREATE`, `ROOM_CANCEL`, `ROOM_START`, `OUTAGE_COMPENSATE`, `TICKET_GRANT`, `TICKET_REVOKE`, `WARNING_CANCEL`, `RESTRICTION_LIFT`, `NOTICE_CREATE`, `NOTICE_UPDATE`, `NOTICE_DELETE`, `CHAT_DELETE` |
 
 ### GET /admin/interview-rooms — 면접방 목록
 
@@ -47,7 +47,7 @@
 | `date` | string | | 한국 날짜 `YYYY-MM-DD`. 없으면 오늘 |
 | `status` | string | | `RoomStatus`. 없으면 모두 |
 
-시작 시각 오름차순입니다. 공개 전인 방과 취소된 방도 나옵니다.
+시작 시각 오름차순입니다. 공개 전인 방과 취소된 방도 나옵니다. [자유방](room.md#자유방)은 만든 날의 목록에 나오고, 끝나거나 취소되지 않았으면 오늘 목록에도 나옵니다.
 
 ```json
 {
@@ -55,8 +55,10 @@
     {
       "id": 31,
       "title": "인성면접 A룸",
+      "scheduleType": "REGULAR",
       "startsAt": "2026-12-24T10:00:00Z",
       "opensAt": "2026-12-23T15:00:00Z",
+      "startedAt": null,
       "status": "FINISHED",
       "cancelReason": null,
       "seats": {
@@ -71,6 +73,7 @@
 ```
 
 - `status`: 일찍 끝낸 방은 실제 종료 시각부터 `FINISHED`입니다. 회원용 API는 예정 시각으로 계산해 다를 수 있습니다.
+- `startsAt`, `startedAt`: 자유방은 `startsAt`이 `null`이고, 운영자가 시작한 뒤 `startedAt`에 값이 생깁니다. 정규방의 `startedAt`은 항상 `null`입니다.
 - `cancelReason`: `RoomCancelReason`. 취소되지 않았으면 `null`입니다.
 - `reserved`: 본인이 취소한 예약과 탈퇴 회원은 빼고, 방 취소로 취소된 예약은 셉니다.
 - `noShowCount`: 중도 이탈은 세지 않습니다.
@@ -121,7 +124,8 @@
 | --- | --- | --- | --- |
 | `title` | string | O | 보이는 글자 1~30자 |
 | `roomType` | string | O | `PERSONALITY` |
-| `startsAt` | string | O | 지금보다 뒤이고 **한국 시각 09·10·11·14·15·16·19·20·21시 정각**(고정 편성 9개)만 가능. 그 밖의 시각은 미래여도 400 `INVALID_REQUEST` |
+| `scheduleType` | string | | `REGULAR`(기본값) 또는 `ON_DEMAND`(자유방). `ON_DEMAND`면 `startsAt`, `opensAt`, `roomRequestId`를 보낼 수 없고(400) 만들자마자 공개된다 |
+| `startsAt` | string | 정규방 O | 지금보다 뒤이고 **한국 시각 09·10·11·14·15·16·19·20·21시 정각**(고정 편성 9개)만 가능. 그 밖의 시각은 미래여도 400 `INVALID_REQUEST` |
 | `intervieweeSeats` | number | O | 1~2 |
 | `interviewerSeats` | number | O | 1~2 |
 | `opensAt` | string | | 목록 공개 시각. `startsAt`보다 앞. 지난 시각이면 바로 공개. 없으면 시작 날 한국 시각 00:00 |
@@ -154,9 +158,21 @@
 { "reason": "음성 서버 점검" }
 ```
 
-방은 지우지 않고 `CANCELED`로 바꿉니다. 이미 취소된 방은 409 `ADMIN_ACTION_CONFLICT`, 시작 시각 이후면 409 `RESERVATION_LOCKED`입니다. 그 방의 `RESERVED` 예약은 `CANCELED`(`ROOM_CANCELED`)가 되고 면접자의 면접권은 돌아옵니다. 이미 본인이 취소한 예약은 그대로(`MEMBER`)입니다.
+방은 지우지 않고 `CANCELED`로 바꿉니다. 이미 취소된 방은 409 `ADMIN_ACTION_CONFLICT`, 시작 시각 이후(자유방은 운영자가 시작한 뒤)면 409 `RESERVATION_LOCKED`입니다. 그 방의 `RESERVED` 예약은 `CANCELED`(`ROOM_CANCELED`)가 되고 면접자의 면접권은 돌아옵니다. 이미 본인이 취소한 예약은 그대로(`MEMBER`)입니다. 자유방은 `ATTENDED` 예약도 취소하고 돌려줄 면접권이 없습니다.
 
 **에러**: `INVALID_REQUEST`, `FORBIDDEN`, `NOT_FOUND`, `RESERVATION_LOCKED`, `ADMIN_ACTION_CONFLICT`
+
+### POST /admin/interview-rooms/{roomId}/start — 자유방 시작
+
+| 항목 | 내용 |
+| --- | --- |
+| 권한 | ADMIN |
+| 요청 본문 | 없음 |
+| 응답 | 204 |
+
+자유방의 면접을 시작합니다. 취소되지 않은 예약에 면접자와 면접관이 각 1명 이상 있어야 합니다. 대기실에는 2초 남짓 뒤에 반영됩니다. 정규방, 취소했거나 이미 시작한 방, 예약자가 모자란 방은 409 `ADMIN_ACTION_CONFLICT`입니다.
+
+**에러**: `FORBIDDEN`, `NOT_FOUND`, `ADMIN_ACTION_CONFLICT`
 
 ### POST /admin/interview-rooms/{roomId}/compensate — 장애 보상
 
@@ -169,7 +185,7 @@
 { "reason": "음성 서버 장애로 아무도 입장하지 못함" }
 ```
 
-`compensationStatus`가 `AVAILABLE`인 방에 한 번만 할 수 있습니다(`OPS-02`). 면접자에게 면접권 1장을 지급하고 참가자 모두의 노쇼 경고를 1회 취소합니다. 노쇼 기록은 그대로입니다.
+`compensationStatus`가 `AVAILABLE`인 방에 한 번만 할 수 있습니다(`OPS-02`). 자유방은 대상이 아닙니다. 면접자에게 면접권 1장을 지급하고 참가자 모두의 노쇼 경고를 1회 취소합니다. 노쇼 기록은 그대로입니다.
 
 **에러**: `INVALID_REQUEST`, `FORBIDDEN`, `NOT_FOUND`, `ADMIN_ACTION_CONFLICT`
 
@@ -494,8 +510,8 @@
 
 | 작업 | `field` | 값 |
 | --- | --- | --- |
-| `ROOM_CREATE` | `title`, `roomType`, `startsAt`, `opensAt`, `intervieweeSeats`, `interviewerSeats`, `roomRequestId`(있을 때만) | `before`는 `null` |
-| `ROOM_CANCEL` | `status` | 방 상태 |
+| `ROOM_CREATE` | `title`, `roomType`, `scheduleType`, `startsAt`(정규방만), `opensAt`, `intervieweeSeats`, `interviewerSeats`, `roomRequestId`(있을 때만) | `before`는 `null` |
+| `ROOM_CANCEL`, `ROOM_START` | `status` | 방 상태 |
 | `OUTAGE_COMPENSATE` | `ticketBalance`, `warningCount`, `restrictedUntil` | 숫자, 시각 또는 `null` |
 | `TICKET_GRANT`, `TICKET_REVOKE` | `ticketBalance` | 숫자 |
 | `WARNING_CANCEL`, `RESTRICTION_LIFT` | `warningCount`, `restrictedUntil` | 숫자, 시각 또는 `null` |

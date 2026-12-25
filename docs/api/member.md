@@ -155,7 +155,7 @@
 | --- | --- | --- | --- |
 | `months` | number | | 최근 몇 개월. 1~12, 기본 3. 범위 밖이면 400 `INVALID_REQUEST` |
 
-출석한(`ATTENDED`) 예약만, 방 시작 시각 최신순입니다. 날짜별 묶음은 프론트가 `startsAt`으로 만듭니다.
+출석한(`ATTENDED`) 예약만, 방 시작 시각(자유방은 만든 시각) 최신순입니다. 날짜별 묶음은 프론트가 `startsAt`(자유방은 `startedAt`)으로 만듭니다.
 
 **InterviewRecordResponse**
 
@@ -164,7 +164,9 @@
 | `reservationId` | number | 내 예약 ID. 결과 봉투를 열 때 씁니다 |
 | `role` | string | `INTERVIEWEE` `INTERVIEWER` |
 | `roomTitle` | string | 면접방 이름 |
-| `startsAt` | string | 방 시작 시각 |
+| `scheduleType` | string | `REGULAR`(정규방) 또는 `ON_DEMAND`([자유방](room.md#자유방)) |
+| `startsAt` | string \| null | 방 시작 시각. 자유방은 `null` |
+| `startedAt` | string \| null | 자유방에서 운영자가 면접을 시작한 시각. 정규방은 `null` |
 | `questionCount` | number | 면접 중 받았거나(면접자) 낸(면접관) 실시간 질문 수 |
 | `resultOpen` | boolean | 결과가 열렸는가. 면접관 기록은 항상 `true` |
 | `keywords` | array | 면접자 기록은 내가 받은 키워드, 면접관 기록은 내가 낸 키워드. 많이 나온 순서로 최대 3개, `NONE` 제외. 원소: `code`, `label`, `type`(`GOOD` `IMPROVEMENT`). 면접자 기록이 `resultOpen=false`면 빈 배열 |
@@ -176,7 +178,9 @@
       "reservationId": 501,
       "role": "INTERVIEWEE",
       "roomTitle": "인성면접 A룸",
+      "scheduleType": "REGULAR",
       "startsAt": "2026-11-16T02:00:00Z",
+      "startedAt": null,
       "questionCount": 5,
       "resultOpen": true,
       "keywords": [

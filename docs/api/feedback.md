@@ -82,7 +82,7 @@
 { "submittedCount": 1, "totalCount": 2, "ticketGranted": 0 }
 ```
 
-평가표는 **면접이 끝난 시점부터** 낼 수 있습니다. 정상 종료는 방 시작 + 50분이고, 면접관이 조기 종료(`INT-08`)하면 그 시각부터 열립니다. 그 전과 마감 뒤에는 `EVALUATION_CLOSED`입니다. 방 응답의 `endsAt`은 조기 종료를 반영하지 않으므로 제출 버튼은 이 응답이 아니라 실시간 종료 통지나 `EVALUATION_CLOSED` 처리로 엽니다.
+평가표는 **면접이 끝난 시점부터** 낼 수 있습니다. 정상 종료는 방 시작 + 50분(자유방은 운영자가 시작한 시각 + 30분)이고, 면접관이 조기 종료(`INT-08`)하면 그 시각부터 열립니다. 그 전과 마감 뒤에는 `EVALUATION_CLOSED`입니다. 방 응답의 `endsAt`은 조기 종료를 반영하지 않으므로 제출 버튼은 이 응답이 아니라 실시간 종료 통지나 `EVALUATION_CLOSED` 처리로 엽니다.
 
 제출 뒤에는 고칠 수 없습니다. 마감까지 내지 않은 내용은 자동 제출 없이 폐기됩니다.
 
@@ -110,9 +110,11 @@
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | `room.title` | string | |
-| `room.startsAt` | string | 대기실 오픈(예약 시각) |
-| `room.endedAt` | string | **실제** 면접 종료 시각. 면접관 조기 종료(`INT-08`)를 반영하고 `startsAt`+50분을 넘지 않는다. 종료 통지를 받지 못한 방은 `startsAt`+50분으로 본다(항상 값이 있다) |
-| `room.durationMinutes` | number | 실제 면접 진행 길이(분, 내림). 대기실 20분이 끝난 시각(`startsAt`+20분)부터 `endedAt`까지이고 0 이상이다. 정상 종료는 30 |
+| `room.scheduleType` | string | `REGULAR`(정규방) 또는 `ON_DEMAND`([자유방](room.md#자유방)) |
+| `room.startsAt` | string \| null | 대기실 오픈(예약 시각). 자유방은 `null` |
+| `room.startedAt` | string \| null | 자유방에서 운영자가 면접을 시작한 시각. 정규방은 `null` |
+| `room.endedAt` | string | **실제** 면접 종료 시각. 면접관 조기 종료(`INT-08`)를 반영하고 `startsAt`+50분을 넘지 않는다. 종료 통지를 받지 못한 방은 `startsAt`+50분으로 본다(항상 값이 있다). 자유방은 `startedAt`+30분을 넘지 않는다 |
+| `room.durationMinutes` | number | 실제 면접 진행 길이(분, 내림). 대기실 20분이 끝난 시각(`startsAt`+20분)부터 `endedAt`까지이고 0 이상이다. 자유방은 `startedAt`부터 센다. 정상 종료는 30 |
 | `resultOpenedAt` | string | 결과가 열린 시각(피드백 도착). 면접관 전원이 낸 시각(마지막 제출)과 면접 당일 24시 중 먼저 온 쪽. 열린 응답에만 있으므로 항상 값이 있다 |
 | `interviewers[]` | object[] | 평가표를 **낸** 면접관만. 면접관 번호 순. 한 명도 없으면 빈 배열 |
 | `questions[]` | object[] | 면접 중 실시간으로 받은 질문. 출제 시각 순 |
@@ -141,7 +143,7 @@
 
 ```json
 {
-  "room": { "title": "인성면접 A룸", "startsAt": "2026-12-03T11:00:00Z", "endedAt": "2026-12-03T11:50:00Z", "durationMinutes": 30 },
+  "room": { "title": "인성면접 A룸", "scheduleType": "REGULAR", "startsAt": "2026-12-03T11:00:00Z", "startedAt": null, "endedAt": "2026-12-03T11:50:00Z", "durationMinutes": 30 },
   "resultOpenedAt": "2026-12-03T12:10:00Z",
   "interviewers": [
     {

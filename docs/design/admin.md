@@ -1,6 +1,6 @@
 # 관리자 설계
 
-담당: happyhun | 최종 갱신: 2026-12-24
+담당: happyhun | 최종 갱신: 2026-12-25
 
 ## 개요
 
@@ -44,9 +44,10 @@
 ### 면접방
 
 - **상태**: [ADR-0039](../adr/0039-reservation-derive-room-status-from-time.md)의 계산에 `finished_at`을 더한다. 일찍 끝낸 방은 실제 종료 시각부터 `FINISHED`다. 회원용 계산은 그대로다
+- **자유방**(`RSV-12`): 만든 날의 목록에 나오고, 끝나거나 취소되지 않았으면 오늘 목록에도 나온다. 시작 조건과 처리는 [예약 설계](reservation.md) 「시연용 자유방」에 있다
 - **인원**: 본인이 취소한 예약과 탈퇴 회원을 뺀다. 방 취소로 취소된 예약은 센다
 - **중도 이탈**: DB에서는 `NO_SHOW`이고 `dropped_out_at`으로 노쇼와 나눈다
-- **장애 보상 상태**: 보상 로그가 있으면 `COMPENSATED`, 남은 참가자가 1명 이상이고 모두 노쇼면 `AVAILABLE`, 그 밖은 `NOT_ELIGIBLE`이다. 따로 저장하지 않고 감사 로그로 판정하므로, 바뀐 값이 없는 참가자(경고 0회인 면접관)도 로그를 남긴다
+- **장애 보상 상태**: 보상 로그가 있으면 `COMPENSATED`, 남은 참가자가 1명 이상이고 모두 노쇼면 `AVAILABLE`, 자유방과 그 밖은 `NOT_ELIGIBLE`이다. 따로 저장하지 않고 감사 로그로 판정하므로, 바뀐 값이 없는 참가자(경고 0회인 면접관)도 로그를 남긴다
 - 목록과 상세는 `REPEATABLE READ`로 읽는다. 방과 예약을 따로 읽는 사이 방이 취소되면 서로 다른 시점이 섞이기 때문이다
 
 ### 회원
@@ -97,7 +98,7 @@
 | --- | --- |
 | 면접권 지급·회수, 경고 취소, 제한 해제 | 대상 회원 행 `FOR NO KEY UPDATE` |
 | 장애 보상 | 참가자 회원 행을 ID 순으로 `FOR NO KEY UPDATE`, 그다음 방 행 `FOR UPDATE` |
-| 방 취소 | 방 행 `FOR UPDATE` |
+| 방 취소, 자유방 시작 | 방 행 `FOR UPDATE` |
 | 공지 수정·삭제 | 공지 행 `FOR UPDATE` |
 | 채팅 삭제 | 작성자 회원 행 `FOR SHARE`, 그다음 메시지 행. 탈퇴([ADR-0035](../adr/0035-resume-lock-member-row-before-writing-documents.md))가 사유를 지운 직후에 새 사유가 들어가지 않게 한다 |
 
@@ -111,6 +112,7 @@
 | `GET /api/v1/admin/interview-rooms`, `GET …/{roomId}` | `admin-room:read` |
 | `POST /api/v1/admin/interview-rooms` | `room:create` |
 | `POST /api/v1/admin/interview-rooms/{roomId}/cancel` | `room:cancel` |
+| `POST /api/v1/admin/interview-rooms/{roomId}/start` | `room:start` |
 | `POST /api/v1/admin/interview-rooms/{roomId}/compensate` | `room:compensate` |
 | `POST /api/v1/admin/members/search`, `GET /api/v1/admin/members/{memberId}`, `GET …/reservations`, `GET …/ticket-transactions` | `admin-member:read` |
 | `POST /api/v1/admin/members/{memberId}/adjust-tickets` | `ticket:adjust` |
@@ -152,7 +154,9 @@
 - 색, 글꼴, 로고는 MOING 클라이언트의 디자인 토큰과 파일을 쓴다. 보라색은 주요 버튼과 현재 위치에, 빨간색은 노쇼·이용 제한·되돌릴 수 없는 작업에만 쓴다
 - 할 수 없는 작업은 버튼을 보이지 않는다. 화면 이름과 메뉴는 명사만 쓰고, 화면이 이미 보여 주는 것을 문장으로 설명하지 않는다
 - 면접방 목록은 그날의 방을 모두 받아 상태별 개수를 세고 관리자 서버에서 거른다. 하루에 만드는 방이 9개뿐이라(`RSV-04`) core를 한 번만 부른다
-- 면접방 만들기는 고정 편성 시각(`RSV-04`) 중 예약 마감(`RSV-05`) 전인 것만 받는다. 같은 시각에 방이 있으면 표시만 하고 막지 않는다. 자동 생성은 방이 있는지 보지 않으므로([ADR-0050](../adr/0050-reservation-generate-daily-rooms-with-day-record.md)) 모레 이후에 만든 방은 그날 자동으로 생기는 9개에 더해진다
+- 자유방 만들기는 제목과 정원만 받는다. 제목을 비우면 "시연 면접"으로 만든다
+- 정규방 만들기는 고정 편성 시각(`RSV-04`) 중 예약 마감(`RSV-05`) 전인 것만 받는다. 같은 시각에 방이 있으면 표시만 하고 막지 않는다. 자동 생성은 방이 있는지 보지 않으므로([ADR-0050](../adr/0050-reservation-generate-daily-rooms-with-day-record.md)) 모레 이후에 만든 방은 그날 자동으로 생기는 9개에 더해진다
+- 자유방은 시각 대신 `99:99`와 `자유방` 배지로 보여 준다. "면접 시작" 버튼은 시작할 수 있을 때만 보인다
 - 채팅과 감사 로그는 날짜별로 묶어 보여 준다
 - 어느 화면에서나 `/` 키로 회원을 찾는다
 - 글꼴은 1년 동안 캐시하고, 나머지 정적 파일은 `ETag`로 서버를 다시 켤 때까지 재사용한다
@@ -163,6 +167,7 @@
 ## 관련 결정
 
 - [RFC-0004: 관리자 페이지 도입](../rfc/0004-admin-page.md)
+- [RFC-0005: 시연용 자유방 도입](../rfc/0005-reservation-demo-room.md)
 - [ADR-0065: 관리자 화면은 별도 Go 서버가 HTML로 그리고 core의 REST API만 부른다](../adr/0065-admin-separate-go-server.md)
 - [ADR-0064: 운영자 작업을 감사 로그에 같은 트랜잭션으로 저장한다](../adr/0064-admin-record-audit-log-in-same-transaction.md)
 - [ADR-0063: 면접권 증감을 내역으로 저장하고 잔액은 합으로 계산한다](../adr/0063-reservation-record-ticket-transactions.md)

@@ -1,6 +1,6 @@
 # 평가 설계
 
-담당: 노을 | 최종 갱신: 2026-12-24
+담당: 노을 | 최종 갱신: 2026-12-25
 
 ## 개요
 
@@ -76,7 +76,7 @@ CREATE TABLE evaluation_keyword (
 
 ## 제출 시간
 
-- 낼 수 있는 시간: `endsAt <= now <= deadline` (`endsAt = startsAt + 50분`(realtime이 조기 종료를 알리면 그 시각), 대기실 20분 + 면접 30분, `deadline` = 면접이 끝난 날 한국 시각 23:59:59, 정책 `EVL-01`). 마감 정각까지는 된다. 자정을 걸친 면접은 끝난 날에 마감한다. 권한 규칙 `EVALUATION_SUBMIT`이 이미 이 구간으로 판단한다 ([권한 설계](authz.md))
+- 낼 수 있는 시간: `endsAt <= now <= deadline` (`endsAt = startsAt + 50분`(realtime이 조기 종료를 알리면 그 시각), 대기실 20분 + 면접 30분, `deadline` = 면접이 끝난 날 한국 시각 23:59:59, 정책 `EVL-01`). 마감 정각까지는 된다. 자정을 걸친 면접은 끝난 날에 마감한다. 권한 규칙 `EVALUATION_SUBMIT`이 이미 이 구간으로 판단한다 ([권한 설계](authz.md)). 자유방(`RSV-12`)의 `endsAt`은 `started_at + 30분`이고, 시작 전에는 닫혀 있다
 - 구간 밖(면접 전, 마감 뒤)은 둘 다 409 `EVALUATION_CLOSED`다. 면접 전에 내려는 요청은 정상 화면에서는 나오지 않아 코드를 따로 두지 않았다 (개발 임시값)
 - 조기 종료(INT-08)가 생기면 `endsAt` 계산만 바꾼다
 
@@ -107,7 +107,7 @@ CREATE TABLE evaluation_keyword (
 
 ### 현황 `GET /api/v1/interview-rooms/{roomId}/evaluations`
 
-이 방의 면접관 예약자만 부른다(`evaluation:read`). 시간 제한은 없다. 마감 시각 `deadline`(면접이 끝난 날 한국 시각 23:59:59)과 맡은 면접자 목록(예약 ID, 닉네임, 제출 여부)을 예약 ID 순으로 준다.
+이 방의 면접관 예약자만 부른다(`evaluation:read`). 시간 제한은 없다. 마감 시각 `deadline`(면접이 끝난 날 한국 시각 23:59:59, 시작 전 자유방은 `null`)과 맡은 면접자 목록(예약 ID, 닉네임, 제출 여부)을 예약 ID 순으로 준다.
 
 ### 내가 받은 키워드 (`GET /api/v1/members/me`의 `topKeywords`)
 
@@ -131,9 +131,9 @@ CREATE TABLE evaluation_keyword (
 - **공개 시점(`EVL-03`)**: 아래 둘 중 하나가 되면 연다. 그 전에는 409 `RESULT_NOT_READY`이고, 일부 면접관만 냈어도 열지 않는다(제출 즉시 순차 공개는 폐지했다).
   - 그 방의 **유효한 면접관 전원**이 이 면접자에게 평가표를 냈다. 유효한 면접관은 취소·노쇼·탈퇴가 아닌 면접관 예약이다. 유효한 면접관이 한 명도 없으면 이 조건으로는 열지 않는다
   - 면접이 끝난 날의 다음 날 00:00 KST(`EvaluationPolicy.publicationAt`)가 됐다. 마감(`deadline`, 23:59:59)과 같은 시각으로 늦춰진 방도 있어, 마감 정각까지는 아직 낼 수 있으니 `now > deadline`도 함께 본다
-  열린 뒤에는 평가표가 더 늘지 않아 결과가 바뀌지 않는다. 판정은 `isResultOpenAt(startsAt, now, allInterviewersSubmitted)`이고 별도 상태 컬럼이 없다. 5분 이상 중도 이탈한 면접관은 이탈 기록을 core가 받지 못해 아직 제외하지 못한다(개발 임시값)
+  열린 뒤에는 평가표가 더 늘지 않아 결과가 바뀌지 않는다. 판정은 `isResultOpenAt(endsAt, now, allInterviewersSubmitted)`이고 별도 상태 컬럼이 없다. 5분 이상 중도 이탈한 면접관은 이탈 기록을 core가 받지 못해 아직 제외하지 못한다(개발 임시값)
 - **열린 시각(`resultOpenedAt`)**: 저장한 값이 없고 공개 판정과 같은 규칙으로 계산한다(`EvaluationPolicy.resultOpenedAt`). 필수 면접관(취소·노쇼·탈퇴 제외) 전원이 냈으면 그들의 `evaluation.created_at` 중 마지막과 `publicationAt` 중 이른 쪽, 아니면 `publicationAt`이다. 평가는 마감까지만 낼 수 있어 `publicationAt` 뒤 제출은 없으므로 두 조건 중 먼저 참이 된 쪽이 정해진다. 이미 읽은 평가표를 쓰므로 쿼리가 늘지 않고, 열린 응답에서만 계산해 409와 어긋나지 않는다. 한계: 파생값이라 열린 뒤 필수 면접관이 바뀌면(탈퇴) 달라질 수 있다. 저장 컬럼은 쓰는 지점이 둘(제출, 24시 공개)이라 스케줄러가 필요해 두지 않았다
-- **실제 종료와 길이(`room.endedAt`, `room.durationMinutes`)**: realtime이 `FinishInterview`로 알려 `interview_room.finished_at`(V18)에 남긴 시각을 `EvaluationPolicy.finishedAt`으로 시작 50분(`RSV-05`) 뒤를 넘지 않게 자른 값이 `endedAt`이다. 조기 종료(`INT-08`)가 여기에 반영된다. 통지가 없으면 시작 50분 뒤라 항상 값이 있다. 길이는 `startsAt`+20분(대기실 종료, `RSV-05`)부터 `endedAt`까지의 분(내림)이고, 면접 시작 전에 끝났다고 알려도 0이다. 종료 시각은 평가표를 읽은 뒤 다시 읽어, 방을 처음 읽은 뒤 저장된 조기 종료도 반영한다. 마이그레이션과 realtime 변경은 없다
+- **실제 종료와 길이(`room.endedAt`, `room.durationMinutes`)**: realtime이 `FinishInterview`로 알려 `interview_room.finished_at`(V18)에 남긴 시각을 `EvaluationPolicy.finishedAt`으로 시작 50분(`RSV-05`) 뒤를 넘지 않게 자른 값이 `endedAt`이다. 조기 종료(`INT-08`)가 여기에 반영된다. 통지가 없으면 시작 50분 뒤라 항상 값이 있다. 길이는 `startsAt`+20분(대기실 종료, `RSV-05`)부터 `endedAt`까지의 분(내림)이고, 면접 시작 전에 끝났다고 알려도 0이다. 종료 시각은 평가표를 읽은 뒤 다시 읽어, 방을 처음 읽은 뒤 저장된 조기 종료도 반영한다. 마이그레이션과 realtime 변경은 없다. 자유방은 `started_at`부터 세고 30분을 넘지 않는다
 - **면접관별 평가(`interviewers`)**: 평가표를 낸 면접관만 `interviewerId`(면접관 예약 ID, 좋아요를 보낼 때 가리킨다), `liked`(내가 좋아요를 보냈는가, [좋아요 설계](like.md)), `nickname`, `avatarId`, `keywords`, `comment`로 준다. 키워드는 합산하지 않고 그 면접관이 고른 것만 좋았던 점 먼저, 같은 그룹은 목록 순서로 담는다. 횟수(`count`)는 없다. 한 줄 평이 없으면 `comment`는 null이다
 - **면접관 번호**: 그 방의 면접관 예약을 예약 ID 순으로 센 번호다(취소된 예약은 평가표가 없으면 세지 않는다). 제출 순서와 상관없이 고정이라 먼저 본 번호가 바뀌지 않는다. 탈퇴한 면접관은 `nickname`·`avatarId`가 null이고 평가는 남는다(ACC-13)
 - 평가표를 낸 면접관이 한 명도 없는데 공개 시각이 지났으면 200에 빈 `interviewers`다. 평가가 없었다는 것도 면접자가 알아야 하는 정보다
@@ -147,7 +147,7 @@ CREATE TABLE evaluation_keyword (
 
 검증 순서: 없는 방 404 → 이 방 면접관이 아님 403 → 열람 시간 밖 409 `DOCUMENTS_NOT_OPEN` → 200.
 
-- **시간**: 대기실 오픈(예약 시각) 정각부터 평가 마감 정각까지 닫힌 구간이다(`EvaluationPolicy.isDocumentsOpenAt`). 권한 규칙 `RESUME_READ`와 같은 구간인데, 규칙은 밖을 403으로 막고 명세는 409라서 서비스가 구간을 먼저 보고 409로 바꾼다. 이 방 면접관이 아니면 시간과 상관없이 403이 먼저다
+- **시간**: 대기실 오픈(예약 시각) 정각부터 평가 마감 정각까지 닫힌 구간이다(`EvaluationPolicy.isDocumentsOpenAt`). 권한 규칙 `RESUME_READ`와 같은 구간인데, 규칙은 밖을 403으로 막고 명세는 409라서 서비스가 구간을 먼저 보고 409로 바꾼다. 이 방 면접관이 아니면 시간과 상관없이 403이 먼저다. 자유방은 예약 직후부터 평가 마감까지이고, 시작 전에는 마감이 없다
 - **권한**: 방 면접관 확인은 `evaluation:read`(`ROOM_INTERVIEWER`)로 하고, 면접자마다 `resume:read`를 한 번 더 거친다. 면접자가 한 명도 없어도 면접관이 아닌 사람이 200을 받지 않게 앞의 확인이 필요하다
 - **판정 시각**: 서비스가 요청 처음에 시각을 한 번 읽고, 구간 확인과 권한 검사(`AuthorizationService.check(..., now)`)에 같은 값을 쓴다. 따로 읽으면 마감 정각에 걸린 요청이 403으로 바뀔 수 있다. 평가 제출도 같은 방식이다
 - **대상**: 취소·노쇼가 아니고 탈퇴하지 않은 면접자 예약 전부를 예약 ID 순으로 준다. 평가 대상과 같은 기준이다

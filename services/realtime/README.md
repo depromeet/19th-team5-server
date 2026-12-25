@@ -146,7 +146,7 @@ go run ./cmd/realtime-dev \
 - `-jwks_url`: core JWKS 주소
 - `-ticket_issuer`, `-ticket_audience`: 티켓의 `iss`와, `aud`에 들어 있어야 할 자기 값
 - `-core_grpc_addr`: core gRPC 주소
-- `-demo_interview_ids`: 시연방으로 쓸 면접방 ID 목록, 쉼표로 구분 (선택). 이 방들은 시작 시각과 관계없이 면접관이 대기실에서 면접을 시작한다. 시연 절차는 [DEPLOY.md](../../DEPLOY.md) "시연방"
+- `-demo_interview_ids`: 시연방으로 쓸 면접방 ID 목록, 쉼표로 구분 (선택). 이 방들은 시작 시각과 관계없이 면접관이 대기실에서 면접을 시작한다. 시연 절차는 [DEPLOY.md](../../DEPLOY.md) "시연방". 관리자 페이지에서 만드는 자유방과는 다른 기능이고, 자유방에는 설정이 필요 없다
 - 환경 변수 `REALTIME_CORE_TOKEN`: core gRPC 공유 토큰 (`ps`에 보이지 않게 플래그로 받지 않는다)
 
 로컬 core(`./gradlew bootRun`, 8080)와 붙이는 예. core gRPC 서버는 9090 포트를 쓴다. `<토큰>`은 core에 설정한 gRPC 토큰과 같아야 한다:
@@ -177,7 +177,7 @@ go test -v -tags=e2e ./test/e2e/protocol   # Go 클라이언트
 cd test/e2e/browser && npm run test:stack  # Chrome
 ```
 
-면접·음성 시나리오는 `E2E_DEMO_INTERVIEW_ID`(시연방 ID)가 있어야 돈다. 대상 주소와 환경 변수는 [인프라 설계](../../docs/design/infra.md) "백엔드 전체 스택 E2E 구조"를 본다.
+음성 시나리오는 `E2E_DEMO_INTERVIEW_ID`(시연방 ID)가 있어야 돈다. 대상 주소와 환경 변수는 [인프라 설계](../../docs/design/infra.md) "백엔드 전체 스택 E2E 구조"를 본다.
 
 ### 브라우저 E2E 테스트 (realtime-dev)
 

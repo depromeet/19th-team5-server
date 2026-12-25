@@ -25,9 +25,10 @@
 | `items[].roomId` | number | |
 | `items[].reservationId` | number | 받는 사람의 예약 ID |
 | `items[].roomTitle` | string | |
-| `items[].startsAt` | string | 방 시작 시각 |
+| `items[].scheduleType` | string | `REGULAR`(정규방) 또는 `ON_DEMAND`([자유방](room.md#자유방)) |
+| `items[].startsAt` | string \| null | 방 시작 시각. 자유방은 `null` |
 | `items[].cancelReason` | string \| null | `RoomCancelReason`. 방 취소 알림에만 있다 |
-| `items[].ticketRefunded` | boolean \| null | 면접자의 방 취소 알림에만 있다. 면접권을 돌려받았으면 `true`, 노쇼 등으로 돌려받지 못하면 `false`. 조회 시점의 예약 상태라, 취소 뒤에 중도 이탈이 반영되면 `true`가 `false`로 바뀔 수 있다 |
+| `items[].ticketRefunded` | boolean \| null | 면접자의 방 취소 알림에만 있다. 면접권을 돌려받았으면 `true`, 노쇼 등으로 돌려받지 못하면 `false`. 조회 시점의 예약 상태라, 취소 뒤에 중도 이탈이 반영되면 `true`가 `false`로 바뀔 수 있다. 면접권을 쓰지 않는 자유방은 `null` |
 | `items[].read` | boolean | |
 | `items[].createdAt` | string | |
 
@@ -41,6 +42,7 @@
       "roomId": 12,
       "reservationId": 88,
       "roomTitle": "저녁 인성 면접",
+      "scheduleType": "REGULAR",
       "startsAt": "2026-12-24T11:00:00Z",
       "cancelReason": "UNDERSTAFFED",
       "ticketRefunded": true,
@@ -53,7 +55,7 @@
 
 알림이 없으면 `{"unreadCount": 0, "items": []}`입니다. 화면 문구와 이동할 화면은 `type`으로 정합니다.
 
-**알림 유형** (`NTF-02`). 서버는 1분마다 확인하므로 아래 시점보다 1분 남짓(`RESERVATION_LOCKED`는 2분 남짓) 늦을 수 있습니다. 한 방에서 유형마다 한 번만 받습니다.
+**알림 유형** (`NTF-02`). 서버는 1분마다 확인하므로 아래 시점보다 1분 남짓(`RESERVATION_LOCKED`는 2분 남짓) 늦을 수 있습니다. 한 방에서 유형마다 한 번만 받습니다. 자유방은 `ROOM_CANCELED`와 `RESULT_ARRIVED`만 보냅니다.
 
 | `type` | 만드는 시점 | 받는 사람 |
 | --- | --- | --- |

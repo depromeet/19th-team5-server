@@ -88,9 +88,9 @@
 }
 ```
 
-> **정책과 서버가 다릅니다.** 정책 `QST-01`은 "면접 시작 시각 이후 수정·추가 불가"이지만, 현재 서버는 저장에 시간 제한을 두지 않습니다(예약·방이 취소되기 전까지 저장 가능). 시작 이후 수정 차단은 서버에 반영되기 전까지 화면에서 막아야 합니다.
+면접이 시작되면 저장할 수 없습니다(`QST-01`). 정규방은 방 시작 20분 뒤, 자유방은 운영자가 시작한 때부터 409 `QUESTION_CLOSED`입니다. 자동 저장이 이 오류를 받으면 저장을 멈추고 마감을 안내합니다. 조회는 계속 됩니다.
 
-**에러**: `INVALID_REQUEST`, `FORBIDDEN`, `NOT_FOUND`
+**에러**: `INVALID_REQUEST`, `FORBIDDEN`, `NOT_FOUND`, `QUESTION_CLOSED`
 
 ## GET /members/me/questions — 내 질문 보관함
 
@@ -101,14 +101,15 @@
 
 | 쿼리 | 타입 | 기본 | 설명 |
 | --- | --- | --- | --- |
-| `months` | number | 3 | 1~12. 이 개월 수 안에 시작한 방만 보인다 |
+| `months` | number | 3 | 1~12. 이 개월 수 안에 시작한 방만 보인다. 자유방은 만든 시각으로 본다 |
 
 내가 면접관으로 쓴 질문을 **방별로 묶어 최근 방부터** 줍니다. 같은 방에서 면접자 둘에게 쓴 질문은 한 `questions` 배열에 합쳐지고, 응답에 면접자 식별자가 없어 면접자별로 나눌 수 없습니다. 아직 열리지 않은 방에서 미리 쓴 질문도 포함합니다. 취소된 방, 내가 취소한 예약, 취소하거나 탈퇴한 면접자의 질문은 빠집니다(`QST-03`).
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | `groups[].roomId` | number | |
-| `groups[].startsAt` | string | |
+| `groups[].scheduleType` | string | `REGULAR` 또는 `ON_DEMAND`([자유방](room.md#자유방)) |
+| `groups[].startsAt` | string \| null | 자유방은 `null` |
 | `groups[].questions[]` | `QuestionItem` | 화면 순서대로. 1개 이상 |
 
 ```json
@@ -116,6 +117,7 @@
   "groups": [
     {
       "roomId": 31,
+      "scheduleType": "REGULAR",
       "startsAt": "2026-12-03T11:00:00Z",
       "questions": [
         { "question": "예약 완료율을 어떤 지표로 확인했나요?", "intent": "성과를 판단한 근거를 확인한다", "answerGuide": null }

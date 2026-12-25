@@ -1,6 +1,6 @@
 # 좋아요 설계
 
-담당: 노을 | 최종 갱신: 2026-12-24
+담당: 노을 | 최종 갱신: 2026-12-25
 
 ## 개요
 
@@ -105,7 +105,7 @@ WHERE r.member_id = :memberId AND m.status <> 'WITHDRAWN';
 
 잠금은 걸지 않는다. 좋아요 하나는 행 하나이고 유니크 제약이 같은 요청이 겹쳐도 한 행만 남긴다. 지급이나 합산이 없어 평가 제출처럼 예약 행을 잠글 이유가 없다 ([ADR-0040](../adr/0040-evaluation-lock-interviewer-reservation.md)과 다른 점).
 
-시간 제한은 두지 않는다. 결과 봉투가 열린 뒤에는 언제든 보내고 거둘 수 있다(정책 확정).
+시간 제한은 두지 않는다. 결과 봉투가 열린 뒤에는 언제든 보내고 거둘 수 있다(정책 확정). 받은 좋아요 수에는 자유방(`RSV-12`)에서 받은 것을 넣지 않는다.
 
 ### 거두기 `DELETE /api/v1/reservations/{reservationId}/likes/{interviewerId}`
 
