@@ -2,6 +2,7 @@ package com.depromeet.core.auth
 
 import com.depromeet.core.auth.email.EmailVerificationGuard
 import com.depromeet.core.auth.email.EmailVerificationProperties
+import com.depromeet.core.auth.email.Smtp
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -14,14 +15,16 @@ class EmailVerificationGuardTest {
         profile: String,
         secret: String,
         fixedCode: String = "",
+        smtp: Smtp = Smtp(),
+        from: String = "",
     ) = EmailVerificationGuard(
-        EmailVerificationProperties(codeSecret = secret, fixedCode = fixedCode),
+        EmailVerificationProperties(codeSecret = secret, fixedCode = fixedCode, smtp = smtp, from = from),
         MockEnvironment().apply { setActiveProfiles(profile) },
     )
 
     @Test
     fun `새 비밀값이면 통과한다`() {
-        assertThatCode { guard("prod", "a-new-random-secret").afterPropertiesSet() }.doesNotThrowAnyException()
+        assertThatCode { guard("prod", SECRET, smtp = SMTP, from = FROM).afterPropertiesSet() }.doesNotThrowAnyException()
     }
 
     @Test
@@ -45,5 +48,39 @@ class EmailVerificationGuardTest {
         val message = runCatching { guard("prod", "weak-but-set", "999999").afterPropertiesSet() }.exceptionOrNull()?.message.orEmpty()
 
         assertThat(message).doesNotContain("999999").doesNotContain("weak-but-set")
+    }
+
+    @Test
+    fun `고정 코드와 SMTP를 함께 켜면 거부한다`() {
+        assertThatThrownBy { guard("dev", SECRET, "111111", SMTP, FROM).afterPropertiesSet() }
+            .hasMessageContaining("AUTH_EMAIL_FIXED_CODE")
+    }
+
+    @Test
+    fun `SMTP 호스트만 있고 계정, 비밀번호, 보내는 주소가 빠지면 거부한다`() {
+        assertThatThrownBy { guard("dev", SECRET, smtp = Smtp(host = "smtp.example.com")).afterPropertiesSet() }
+            .hasMessageContaining("AUTH_EMAIL_SMTP_USERNAME")
+            .hasMessageContaining("AUTH_EMAIL_SMTP_PASSWORD")
+            .hasMessageContaining("AUTH_EMAIL_FROM")
+    }
+
+    @Test
+    fun `SMTP도 고정 코드도 없으면 아무도 가입할 수 없어 거부한다`() {
+        assertThatThrownBy { guard("dev", SECRET).afterPropertiesSet() }
+            .hasMessageContaining("AUTH_EMAIL_SMTP_HOST")
+    }
+
+    @Test
+    fun `오류 메시지에 SMTP 비밀번호는 나오지 않는다`() {
+        val message =
+            runCatching { guard("dev", SECRET, "111111", SMTP, FROM).afterPropertiesSet() }.exceptionOrNull()?.message.orEmpty()
+
+        assertThat(message).isNotEmpty().doesNotContain(SMTP.password)
+    }
+
+    private companion object {
+        const val SECRET = "a-new-random-secret"
+        const val FROM = "no-reply@moing.example"
+        val SMTP = Smtp(host = "smtp.example.com", username = "user", password = "smtp-password-value")
     }
 }

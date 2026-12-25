@@ -62,6 +62,16 @@ func httpBaseURL(wsURL string) string {
 	}
 }
 
+// requireSignup skips a test that signs members up when E2E_SKIP_SIGNUP=1.
+// Set it against a server that sends real verification mail: the code is not
+// fixed there, so the test cannot read it (ADR-0062).
+func requireSignup(t *testing.T) {
+	t.Helper()
+	if os.Getenv("E2E_SKIP_SIGNUP") == "1" {
+		t.Skip("E2E_SKIP_SIGNUP=1: the server sends real verification codes")
+	}
+}
+
 // signupMember signs up a member with email and returns its access token.
 func signupMember(ctx context.Context, t *testing.T, coreURL, email string) string {
 	t.Helper()

@@ -14,6 +14,7 @@ import (
 )
 
 func TestAuthAndTicketToRealtime(t *testing.T) {
+	requireSignup(t)
 	ctx := t.Context()
 	coreURL := strings.TrimRight(envOrDefault("E2E_CORE_URL", "http://localhost:8080"), "/")
 	realtimeURL := strings.TrimRight(envOrDefault("E2E_REALTIME_URL", "ws://localhost:8081"), "/")
