@@ -196,20 +196,19 @@ type channel struct {
 }
 
 type hub struct {
-	mu                  sync.Mutex
-	closed              bool
-	nextParticipantSeq  uint64
-	nextChannelID       uint64
-	channels            map[uint64]*channel
-	byMember            map[string]*session
-	newSpaceRoom        SpaceRoomFactory
-	chatStore           ChatStore
-	logger              *slog.Logger
-	presenceInterval    time.Duration
-	presenceTimer       *time.Timer
-	lastBroadcastOnline int
-	chatCancels         map[*context.CancelFunc]struct{}
-	chatWG              sync.WaitGroup
+	mu                 sync.Mutex
+	closed             bool
+	nextParticipantSeq uint64
+	nextChannelID      uint64
+	channels           map[uint64]*channel
+	byMember           map[string]*session
+	newSpaceRoom       SpaceRoomFactory
+	chatStore          ChatStore
+	logger             *slog.Logger
+	presenceInterval   time.Duration
+	presenceTimer      *time.Timer
+	chatCancels        map[*context.CancelFunc]struct{}
+	chatWG             sync.WaitGroup
 }
 
 func newHub(newSpaceRoom SpaceRoomFactory, chatStore ChatStore, presenceInterval time.Duration, logger *slog.Logger) *hub {
@@ -277,9 +276,7 @@ func (h *hub) join(ctx context.Context, member Member, c conn) *session {
 	}
 	online := len(h.byMember)
 	c.send(marshalServerMessage(typePresence, presencePayload{OnlineCount: online}))
-	if online == 1 && h.presenceTimer == nil {
-		h.lastBroadcastOnline = 1
-	} else {
+	if online > 1 {
 		h.schedulePresenceLocked()
 	}
 	return sess
@@ -370,7 +367,6 @@ func (h *hub) leaveLocked(ctx context.Context, sess *session) {
 			h.presenceTimer.Stop()
 			h.presenceTimer = nil
 		}
-		h.lastBroadcastOnline = 0
 		return
 	}
 	h.schedulePresenceLocked()
@@ -418,12 +414,9 @@ func (h *hub) flushPresence() {
 	if h.closed {
 		return
 	}
-	online := len(h.byMember)
-	if online == h.lastBroadcastOnline {
-		return
-	}
-	h.lastBroadcastOnline = online
-	msg := marshalServerMessage(typePresence, presencePayload{OnlineCount: online})
+	// Broadcast even if the count is back to the last broadcast one, because
+	// members who joined in between were told a different count.
+	msg := marshalServerMessage(typePresence, presencePayload{OnlineCount: len(h.byMember)})
 	for _, s := range h.byMember {
 		s.conn.send(msg)
 	}
