@@ -29,6 +29,8 @@ class ErrorCodeSpecTest {
             "VERIFICATION_TOKEN_INVALID" to 400,
             "EMAIL_CODE_COOLDOWN" to 429,
             "EMAIL_CODE_DAILY_LIMIT" to 429,
+            // 요청 제한 (ADR-0011, ADR-0066)
+            "TOO_MANY_REQUESTS" to 429,
             // 가입 동의 (docs/design/auth.md 「가입 동의」)
             "TERMS_VERSION_MISMATCH" to 409,
             // 회원 (docs/design/member.md 「API」)

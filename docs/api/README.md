@@ -124,7 +124,7 @@ Authorization: Bearer eyJhbGciOi...
 }
 ```
 
-`Retry-After`(초) 헤더는 429 중 **인증코드 재발송 쿨타임(`EMAIL_CODE_COOLDOWN`)에만** 옵니다. 일일 한도 초과(`EMAIL_CODE_DAILY_LIMIT`)에는 없으니, 헤더가 없으면 "내일 다시 시도"로 안내합니다. `invalidParams[].reason`은 서버 검증 메시지라 화면 문구로 쓰지 말고 칸 표시에만 씁니다.
+`Retry-After`(초) 헤더는 429 중 **인증코드 재발송 쿨타임(`EMAIL_CODE_COOLDOWN`)과 요청 제한(`TOO_MANY_REQUESTS`)에** 옵니다. 일일 한도 초과(`EMAIL_CODE_DAILY_LIMIT`)에는 없으니, 헤더가 없으면 "내일 다시 시도"로 안내합니다. `invalidParams[].reason`은 서버 검증 메시지라 화면 문구로 쓰지 말고 칸 표시에만 씁니다.
 
 ### 에러 코드 표
 
@@ -156,6 +156,7 @@ Authorization: Bearer eyJhbGciOi...
 | `VERIFICATION_TOKEN_INVALID` | 400 | 가입·재설정 때 인증 토큰이 만료·불일치 | 이메일 인증 단계로 되돌림 |
 | `EMAIL_CODE_COOLDOWN` | 429 | 재발송 쿨타임(60초) 안에 재요청 | `Retry-After`초 동안 재발송 버튼 비활성 |
 | `EMAIL_CODE_DAILY_LIMIT` | 429 | 이메일·용도별 하루 5회 소진 | 내일 다시 시도 안내 |
+| `TOO_MANY_REQUESTS` | 429 | 인증코드 발송 요청이 호출자별 또는 전체 한도를 넘음 | `Retry-After`초 뒤 다시 시도 안내 |
 
 #### 회원
 

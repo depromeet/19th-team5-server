@@ -48,6 +48,9 @@ auth:
   # realtime → core gRPC 공유 토큰(쉼표로 여러 개). 운영은 AUTH_GRPC_TOKENS로 넣고, 비면 모든 호출을 거절한다
   grpc:
     tokens: ${AUTH_GRPC_TOKENS:}
+  # 요청 제한에서 호출자를 구분하는 방법 (ADR-0066). FE 프록시가 같은 값을 X-Origin-Secret 헤더로 보낸다
+  client-ip:
+    origin-secret: ${AUTH_ORIGIN_SECRET:}
   email:
     # 인증코드 HMAC 키. 운영·dev는 AUTH_EMAIL_CODE_SECRET으로 넣는다. 비어 있거나 로컬 기본값이면 local이 아닌 프로필은 기동을 거부한다
     code-secret: ${AUTH_EMAIL_CODE_SECRET:}

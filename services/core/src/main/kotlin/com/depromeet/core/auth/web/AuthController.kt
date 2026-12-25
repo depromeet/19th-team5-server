@@ -2,10 +2,12 @@ package com.depromeet.core.auth.web
 
 import com.depromeet.core.auth.AuthService
 import com.depromeet.core.auth.AuthTokens
+import com.depromeet.core.auth.email.EmailSendLimiter
 import com.depromeet.core.auth.email.EmailVerificationPurpose
 import com.depromeet.core.auth.email.EmailVerificationService
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.global.web.ClientIpResolver
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import jakarta.validation.constraints.AssertTrue
@@ -29,11 +31,15 @@ class AuthController(
     private val authService: AuthService,
     private val emailVerificationService: EmailVerificationService,
     private val refreshTokenCookie: RefreshTokenCookie,
+    private val emailSendLimiter: EmailSendLimiter,
+    private val clientIpResolver: ClientIpResolver,
 ) : AuthApi {
     @PostMapping("/email-verifications")
     override fun sendEmailCode(
         @Valid @RequestBody request: SendEmailCodeRequest,
+        servletRequest: HttpServletRequest,
     ): ResponseEntity<Void> {
+        emailSendLimiter.acquireForCaller(clientIpResolver.resolve(servletRequest))
         emailVerificationService.send(request.email!!, request.purpose!!)
         return ResponseEntity.noContent().build()
     }
@@ -50,7 +56,10 @@ class AuthController(
     override fun signup(
         @Valid @RequestBody request: SignupRequest,
     ): ResponseEntity<TokenResponse> =
-        respond(HttpStatus.CREATED, authService.signup(request.email!!, request.password!!, request.verificationToken!!, request.privacyConsent!!.version!!))
+        respond(
+            HttpStatus.CREATED,
+            authService.signup(request.email!!, request.password!!, request.verificationToken!!, request.privacyConsent!!.version!!),
+        )
 
     /** 새 토큰은 주지 않는다. 현재 브라우저의 리프레시 쿠키도 지우고, 사용자는 다시 로그인한다 */
     @PostMapping("/password-reset")
