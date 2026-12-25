@@ -472,14 +472,23 @@ func TestOnDemandRoom(t *testing.T) {
 		t.Error(err)
 	}
 
-	room := func(status, interviewers string) string {
+	room := func(status, interviewees, interviewers string) string {
 		return `{"id":40,"title":"시연 면접","startsAt":null,"opensAt":"2026-12-24T02:00:00Z","status":"` + status + `",
-			"seats":{"INTERVIEWEE":{"total":2,"reserved":1},"INTERVIEWER":{"total":2,"reserved":` + interviewers + `}},"participants":[
+			"seats":{"INTERVIEWEE":{"total":2,"reserved":` + interviewees + `},"INTERVIEWER":{"total":2,"reserved":` + interviewers + `}},"participants":[
 			{"member":{"memberId":7,"nickname":"모카"},"role":"INTERVIEWEE","status":"ATTENDED"}]}`
 	}
-	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("OPEN", "0"))
+	for _, tt := range []struct{ interviewees, interviewers, want string }{
+		{"0", "0", "면접자와 면접관을 기다리고 있습니다."},
+		{"0", "1", "면접자를 기다리고 있습니다."},
+	} {
+		f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("OPEN", tt.interviewees, tt.interviewers))
+		if err := c.get("/rooms/40").page(http.StatusOK, tt.want); err != nil {
+			t.Errorf("with %s interviewees and %s interviewers: %v", tt.interviewees, tt.interviewers, err)
+		}
+	}
+	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("OPEN", "1", "0"))
 	resp := c.get("/rooms/40")
-	if err := resp.page(http.StatusOK, `href="/rooms?date=2026-12-24"`, "면접 시각 99:99", "예약 1건이 취소되고"); err != nil {
+	if err := resp.page(http.StatusOK, `href="/rooms?date=2026-12-24"`, "면접 시각 99:99", "면접관을 기다리고 있습니다.", "예약 1건이 취소되고"); err != nil {
 		t.Error(err)
 	}
 	for _, text := range []string{`action="/rooms/40/start"`, "환불"} {
@@ -488,7 +497,7 @@ func TestOnDemandRoom(t *testing.T) {
 		}
 	}
 
-	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("OPEN", "1"))
+	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("OPEN", "1", "1"))
 	f.respond("POST /admin/interview-rooms/40/start", http.StatusConflict, `{"detail":"시작할 수 없는 면접방입니다."}`)
 	if err := c.post("/rooms/40/start", nil).page(http.StatusUnprocessableEntity, `<dialog id="start" aria-labelledby="start-title" data-open>`, "시작할 수 없는 면접방입니다."); err != nil {
 		t.Error(err)
@@ -501,7 +510,7 @@ func TestOnDemandRoom(t *testing.T) {
 	if diff := cmp.Diff([]change{start, start}, f.received()); diff != "" {
 		t.Errorf("requests mismatch (-want +got):\n%s", diff)
 	}
-	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("IN_PROGRESS", "1"))
+	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("IN_PROGRESS", "1", "1"))
 	if resp := c.get("/rooms/40"); strings.Contains(resp.html, `action="/rooms/40/start"`) {
 		t.Error("a started room can be started again")
 	}

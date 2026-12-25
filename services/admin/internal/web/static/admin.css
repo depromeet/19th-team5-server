@@ -174,6 +174,9 @@ td.r,th.r{text-align:right}
 .call .btn{margin-left:auto}
 .call b{display:block;margin-bottom:2px;font-weight:600;color:var(--d700)}
 .call span{font-size:13.5px;color:var(--n700)}
+.call.wait{border-color:var(--p100);background:var(--p50)}
+.call.wait>.ic{color:var(--p500)}
+.call.wait b{color:var(--p700)}
 
 /* Member */
 .member{display:grid;grid-template-columns:332px minmax(0,1fr);gap:36px;align-items:start}
