@@ -1,48 +1,49 @@
 {{define "content"}}{{with .Data}}
-<div class="crumb"><a href="/rooms?date={{date .StartsAt}}">면접방 관리</a> › {{.Title}}</div>
-<div class="head"><h1>{{.Title}}</h1>{{template "status" .Status}}{{with .CancelReason}} ({{label .}}){{end}}
-<div class="right">{{if .Cancel}}<button class="btn dan" command="show-modal" commandfor="cancel">면접방 취소</button>
-{{else if .CanceledAt.IsZero}}<span class="meta">예약 시각이 지나 취소할 수 없습니다</span><button class="btn dan" disabled>면접방 취소</button>{{end}}</div></div>
-<dl class="kv">
-<div><dt>시각</dt><dd class="num">{{date .StartsAt}} ({{weekday .StartsAt}}) {{clock .StartsAt}}</dd></div>
-<div><dt>정원</dt><dd>면접자 {{(index .Seats "INTERVIEWEE").Total}}명, 면접관 {{(index .Seats "INTERVIEWER").Total}}명</dd></div>
-<div><dt>취소 시각</dt><dd class="num">{{minute .CanceledAt}}</dd></div>
-<div><dt>취소 사유</dt><dd>{{if .CancelReason}}{{label .CancelReason}}{{else}}-{{end}}</dd></div>
+<a class="back num" href="/rooms?date={{date .StartsAt}}">{{template "icon" "prev"}}{{day .StartsAt}}</a>
+<div class="head"><h1>{{.Title}}</h1>{{template "status" .Status}}
+{{if .Cancel}}<div class="right"><button class="btn dan" command="show-modal" commandfor="cancel">면접방 취소</button></div>{{end}}</div>
+<dl class="facts">
+<div><dt>면접 시각</dt><dd class="num">{{minute .StartsAt}}</dd></div>
+{{if not .OpensAt.IsZero}}<div><dt>공개 시각</dt><dd class="num">{{minute .OpensAt}}{{if .OpensAt.After .Now}} <span class="tag">공개 전</span>{{end}}</dd></div>{{end}}
+{{with index .Seats "INTERVIEWEE"}}<div><dt>면접자</dt><dd class="num">{{.Reserved}}/{{.Total}}명</dd></div>{{end}}
+{{with index .Seats "INTERVIEWER"}}<div><dt>면접관</dt><dd class="num">{{.Reserved}}/{{.Total}}명</dd></div>{{end}}
+{{if .CancelReason}}<div><dt>취소</dt><dd>{{label .CancelReason}} <span class="mut num">{{minute .CanceledAt}}</span></dd></div>{{end}}
+{{with .Compensation}}<div><dt>장애 보상</dt><dd class="num">{{minute .At}} <span class="mut">{{template "name" .Admin}} #{{.Admin.MemberID}}</span></dd></div>{{end}}
 </dl>
-{{with .Compensation}}<div class="box"><b>장애 보상을 했습니다</b><div class="mut num">{{minute .At}} · {{template "name" .Admin}} #{{.Admin.MemberID}}</div></div>{{end}}
-{{if .Compensate}}<div class="alert row"><div><b>참가자가 모두 노쇼로 확정됐습니다</b><div>서버 장애로 입장하지 못한 것이라면 이 방의 참가자를 한 번에 보상하세요.</div></div><button class="btn" command="show-modal" commandfor="compensate">장애 보상</button></div>{{end}}
-<h2 class="sec">참가자</h2>
-{{if .Participants}}<table>
-<thead><tr><th>회원</th><th>이메일</th><th>역할</th><th>예약 상태</th><th>출석 시각</th><th>평가표 제출</th></tr></thead>
+{{if .Compensate}}<div class="call">{{template "icon" "alert"}}<div><b>참가자 전원이 노쇼 처리되었습니다.</b><span>서버 장애로 입장하지 못했다면 참가자 모두에게 한 번에 보상할 수 있습니다.</span></div><button class="btn" command="show-modal" commandfor="compensate">장애 보상</button></div>{{end}}
+{{if .Participants}}<div class="scroll"><table class="mid">
+<thead><tr><th>참가자</th><th>역할</th><th>상태</th><th>출석 시각</th><th>평가표 제출</th></tr></thead>
 <tbody>{{range .Participants}}<tr>
-<td class="nw">{{template "member" .Member}}</td><td>{{.Email}}</td><td>{{label .Role}}</td>
-<td>{{template "status" .Status}}{{with .CancelReason}} ({{label .}}){{end}}</td>
-<td class="num">{{if .AttendedAt.IsZero}}-{{else}}{{clock .AttendedAt}}{{end}}</td>
-<td class="num">{{with .Evaluation}}{{.Submitted}}/{{.Total}}{{else}}-{{end}}</td>
-</tr>{{end}}</tbody></table>
-{{else}}<div class="empty"><b>예약한 회원이 없습니다</b>예약이 들어오면 여기에 나옵니다.</div>{{end}}
+<td>{{template "member" .Member}}<span class="sub">{{.Email}}</span></td><td>{{label .Role}}</td>
+<td class="nw">{{template "status" .Status}}{{with .CancelReason}}<span class="why">{{label .}}</span>{{end}}</td>
+<td class="num">{{if not .AttendedAt.IsZero}}{{clock .AttendedAt}}{{else}}<span class="mut">-</span>{{end}}</td>
+<td class="num">{{with .Evaluation}}{{.Submitted}}/{{.Total}}{{else}}<span class="mut">-</span>{{end}}</td>
+</tr>{{end}}</tbody></table></div>
+{{else}}<div class="empty"><b>예약한 회원이 없습니다</b></div>{{end}}
 
 {{with .Cancel}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}">
-<h2 id="{{.ID}}-title">면접방 취소</h2><div class="body">{{template "dialogError" .}}
-<p><b>{{$.Data.Title}}</b> <span class="mut num">{{minute $.Data.StartsAt}}</span></p>
-<div class="imp dan"><b>취소하면 되돌릴 수 없습니다.</b><ul>
-<li>예약 {{.Reservations}}건이 모두 취소됩니다.</li>
-<li>면접자 {{.Interviewees}}명에게 면접권을 1장씩 돌려줍니다.</li>
-<li>예약자 {{.Reservations}}명에게 취소 알림을 보냅니다.</li></ul></div>
+<div class="dlg-head"><h2 id="{{.ID}}-title">면접방 취소</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}
+<div class="subject">{{$.Data.Title}} <span class="mut num">{{minute $.Data.StartsAt}}</span></div>
+<div class="imp dan"><b>취소한 면접방은 되돌릴 수 없습니다.</b>{{if .Reservations}}<ul>
+<li>예약 {{.Reservations}}건이 취소되고, 참가자에게 취소 알림이 발송됩니다.</li>
+{{if eq .Interviewees 1}}<li>면접자 1명에게 면접권 1장이 환불됩니다.</li>{{else if gt .Interviewees 1}}<li>면접자 {{.Interviewees}}명에게 면접권 1장씩 환불됩니다.</li>{{end}}</ul>{{end}}</div>
 {{template "reason" .}}</div>
 <div class="foot">{{template "close" .}}<button class="btn danfill">면접방 취소</button></div>
 </form></dialog>{{end}}
 
 {{with .Compensate}}<dialog id="{{.ID}}" class="wide" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}">
-<h2 id="{{.ID}}-title">장애 보상</h2><div class="body">{{template "dialogError" .}}
-<p><b>{{$.Data.Title}}</b> <span class="mut num">{{minute $.Data.StartsAt}}</span></p>
+<div class="dlg-head"><h2 id="{{.ID}}-title">장애 보상</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}
+<div class="subject">{{$.Data.Title}} <span class="mut num">{{minute $.Data.StartsAt}}</span></div>
 <table><thead><tr><th>회원</th><th>면접권</th><th>노쇼 경고</th></tr></thead>
 <tbody>{{range .Rows}}<tr>
-<td>{{template "name" .Participant.Member}} <span class="mut num">#{{.Participant.Member.MemberID}}</span> <span class="mut">{{label .Participant.Role}}</span>{{if .Recent}}<br><span class="tag">이 방 이후 보상 {{.Recent}}건</span>{{end}}</td>
-<td class="nw">{{if eq .Participant.Role "INTERVIEWEE"}}{{.Member.TicketBalance}}장 → {{add .Member.TicketBalance 1}}장{{else}}-{{end}}</td>
-<td class="nw">{{if .Member.WarningCount}}{{.Member.WarningCount}}회 → {{add .Member.WarningCount -1}}회{{if .Lifts}}<br>이용 제한 해제{{end}}{{else}}0회 (그대로){{end}}</td>
+<td><b>{{template "name" .Participant.Member}}</b> <span class="mut num">#{{.Participant.Member.MemberID}}</span> <span class="mut">{{label .Participant.Role}}</span>{{if .Recent}}<br><span class="tag red">이 방 이후 보상 {{.Recent}}건</span>{{end}}</td>
+<td class="nw num">{{if eq .Participant.Role "INTERVIEWEE"}}{{.Member.TicketBalance}}장 → {{add .Member.TicketBalance 1}}장{{else}}<span class="mut">-</span>{{end}}</td>
+<td class="nw num">{{if .Member.WarningCount}}{{.Member.WarningCount}}회 → {{add .Member.WarningCount -1}}회{{if .Lifts}}<br><span class="tag green">이용 제한 해제</span>{{end}}{{else}}<span class="mut">0회 (변동 없음)</span>{{end}}</td>
 </tr>{{end}}</tbody></table>
-<p class="mut">이미 회원별로 보상한 방이면 실행하지 마세요. 방마다 한 번만 할 수 있습니다. 노쇼 기록과 참여 횟수는 바뀌지 않습니다.</p>
+<div class="imp{{if .HasRecent}} dan{{end}}">{{if .HasRecent}}<b>중복 보상 여부를 확인해 주세요.</b>{{end}}<ul>
+<li>방당 한 번만 실행할 수 있습니다. 이미 개별 보상한 회원이 있다면 중복 지급되므로 주의해 주세요.</li>
+<li>노쇼 이력과 참여 횟수는 변경되지 않습니다.</li>
+</ul></div>
 {{template "reason" .}}</div>
 <div class="foot">{{template "close" .}}<button class="btn pri">장애 보상</button></div>
 </form></dialog>{{end}}

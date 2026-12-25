@@ -20,6 +20,7 @@ type Status string
 // Statuses that decide what an operator can do.
 const (
 	RoomOpen         Status = "OPEN"
+	RoomCanceled     Status = "CANCELED"
 	RoomLocked       Status = "LOCKED"
 	ReservationMade  Status = "RESERVED"
 	NoShow           Status = "NO_SHOW"
@@ -251,13 +252,12 @@ type TicketAdjustment struct {
 	Reason    string `json:"reason"`
 }
 
-// Rooms returns the rooms of a day in Korea, given as YYYY-MM-DD. An empty
-// status selects every room.
-func (o *Operator) Rooms(ctx context.Context, date, status string) ([]*Room, error) {
+// Rooms returns the rooms of a day in Korea, given as YYYY-MM-DD.
+func (o *Operator) Rooms(ctx context.Context, date string) ([]*Room, error) {
 	var out struct {
 		Items []*Room `json:"items"`
 	}
-	err := o.get(ctx, "/admin/interview-rooms", query(map[string]string{"date": date, "status": status}), &out)
+	err := o.get(ctx, "/admin/interview-rooms", query(map[string]string{"date": date}), &out)
 	return out.Items, err
 }
 
@@ -266,6 +266,27 @@ func (o *Operator) Room(ctx context.Context, id int64) (*RoomDetail, error) {
 	var out RoomDetail
 	err := o.get(ctx, fmt.Sprintf("/admin/interview-rooms/%d", id), nil, &out)
 	return &out, err
+}
+
+// RoomInput holds the values an operator chooses for a new room.
+type RoomInput struct {
+	Title    string    `json:"title"`
+	Type     string    `json:"roomType"`
+	StartsAt time.Time `json:"startsAt"`
+	// OpensAt is when members can see the room. Core opens it at midnight of
+	// the day it starts if this is zero.
+	OpensAt          time.Time `json:"opensAt,omitzero"`
+	IntervieweeSeats int       `json:"intervieweeSeats"`
+	InterviewerSeats int       `json:"interviewerSeats"`
+}
+
+// CreateRoom creates a room and returns its ID.
+func (o *Operator) CreateRoom(ctx context.Context, in RoomInput) (int64, error) {
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	err := o.post(ctx, "/admin/interview-rooms", in, &out)
+	return out.ID, err
 }
 
 // CancelRoom cancels a room that has not started.

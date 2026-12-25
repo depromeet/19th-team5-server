@@ -1,24 +1,27 @@
 {{define "content"}}{{with .Data}}
 <div class="head"><h1>감사 로그</h1></div>
 <form class="filters">
-<div class="fld"><span>기간</span><div class="pair"><input type="date" name="from" aria-label="시작일" value="{{.From}}">~<input type="date" name="to" aria-label="종료일" value="{{.To}}"></div></div>
-<label class="fld">운영자 회원 ID<input name="admin" class="w-s" inputmode="numeric" pattern="[0-9]*" title="숫자만 입력하세요" value="{{.AdminID}}"></label>
-<label class="fld">대상 회원 ID<input name="target" class="w-s" inputmode="numeric" pattern="[0-9]*" title="숫자만 입력하세요" value="{{.MemberID}}"></label>
-<label class="fld">작업 종류<select name="type"><option value="">전체</option>
-{{range .Actions}}<option value="{{.}}"{{if eq . $.Data.Action}} selected{{end}}>{{label .}}</option>{{end}}</select></label>
-<button class="btn">검색</button>
+<div class="pair"><input type="date" name="from" aria-label="시작일" value="{{.From}}">~<input type="date" name="to" aria-label="종료일" value="{{.To}}"></div>
+<select name="type" aria-label="작업"><option value="">모든 작업</option>
+{{range .Actions}}<option value="{{.}}"{{if eq . $.Data.Action}} selected{{end}}>{{label .}}</option>{{end}}</select>
+<input name="target" class="id" inputmode="numeric" pattern="[0-9]*" title="숫자만 입력해 주세요" aria-label="대상 회원 ID" placeholder="대상 회원 ID" value="{{.MemberID}}">
+<input name="admin" class="id" inputmode="numeric" pattern="[0-9]*" title="숫자만 입력해 주세요" aria-label="운영자 ID" placeholder="운영자 ID" value="{{.AdminID}}">
+<button class="btn">검색</button>{{if .Filtered}}<a class="reset" href="/audit-logs">초기화</a>{{end}}
 </form>
 {{if .Error}}{{template "listError" .Error}}
-{{else if .Logs}}<table>
-<thead><tr><th>시각</th><th>운영자</th><th>작업</th><th>대상</th><th>작업 사유</th><th>변경 내용</th></tr></thead>
-<tbody>{{range .Logs}}<tr>
-<td class="num">{{minute .CreatedAt}}</td><td class="nw">{{template "member" .Admin}}</td><td class="nw">{{label .Action}}</td>
-<td>{{with .ChatMessage}}<div><span class="num">{{second .SentAt}}</span> 메시지</div>{{end}}{{with .Notice}}<div>{{.Title}}</div>{{end}}{{with .Member}}<div>{{template "member" .}}</div>{{end}}{{with .Room}}<div><a href="/rooms/{{.ID}}">{{minute .StartsAt}} {{.Title}}</a></div>{{end}}</td>
-<td class="pre">{{if .Reason}}{{.Reason}}{{else if and .Member (withdrawn .Member)}}<span class="mut">없음 (탈퇴한 회원)</span>{{else}}-{{end}}</td>
-<td class="diff">{{if .HasLongChange}}<details><summary>변경 내용 보기</summary>{{template "changes" .Changes}}</details>{{else}}{{template "changes" .Changes}}{{end}}</td>
-</tr>{{end}}</tbody></table>
+{{else if .Logs}}<div class="scroll"><table class="log audit-table">
+<colgroup><col class="a-time"><col class="a-act"><col class="a-target"><col class="a-diff"><col class="a-reason"><col class="a-admin"></colgroup>
+<thead><tr><th>시각</th><th>작업</th><th>대상</th><th>변경</th><th>사유</th><th>운영자</th></tr></thead>
+<tbody>{{range .Logs}}{{with .Day}}<tr class="day"><th colspan="6" scope="colgroup">{{.}}</th></tr>{{end}}<tr>
+<td class="num mut">{{clock .CreatedAt}}</td><td class="nw"><span class="tag{{if destructive .Action}} red{{end}}">{{label .Action}}</span></td>
+<td>{{with .ChatMessage}}<div class="num">{{second .SentAt}} 메시지</div>{{end}}{{with .Notice}}<div>{{.Title}}</div>{{end}}{{with .Member}}<div>{{template "member" .}}</div>{{end}}{{with .Room}}<div><a href="/rooms/{{.ID}}">{{.Title}}</a><span class="sub num">{{minute .StartsAt}}</span></div>{{end}}</td>
+<td class="diff">{{if .HasLongChange}}<details><summary>변경 내용</summary>{{template "changes" .Changes}}</details>{{else}}{{template "changes" .Changes}}{{end}}</td>
+<td class="pre">{{if .Reason}}{{.Reason}}{{else if and .Member (withdrawn .Member)}}<span class="mut">회원 탈퇴로 삭제됨</span>{{end}}</td>
+<td class="nw">{{template "member" .Admin}}</td>
+</tr>{{end}}</tbody></table></div>
 {{template "pager" .Pager}}
-{{else}}<div class="empty"><b>조건에 맞는 기록이 없습니다</b>기간을 넓히거나 회원 ID를 확인하세요.<br><a class="btn" href="/audit-logs">검색 조건 지우기</a></div>{{end}}
+{{else if .Filtered}}<div class="empty"><b>조건에 맞는 감사 로그가 없습니다</b><br><a class="btn" href="/audit-logs">조건 초기화</a></div>
+{{else}}<div class="empty"><b>감사 로그가 없습니다</b></div>{{end}}
 {{end}}{{end}}
 
-{{define "changes"}}{{range .}}<div class="pre"><span class="mut">{{label .Field}}</span> {{change .Field .Before}} → {{change .Field .After}}</div>{{end}}{{end}}
+{{define "changes"}}<div class="diff-list">{{range .}}{{if eq .Field "content"}}<div class="diff-long"><span class="mut">{{label .Field}}</span>{{if ne .Before nil}}<div class="before pre">이전: {{change .Field .Before}}</div>{{end}}{{if ne .After nil}}<div class="pre">{{if ne .Before nil}}변경: {{end}}{{change .Field .After}}</div>{{end}}</div>{{else}}<div class="diff-item pre"><span class="mut">{{label .Field}}</span> {{change .Field .Before}} <span class="diff-arrow">→</span> {{change .Field .After}}</div>{{end}}{{end}}</div>{{end}}

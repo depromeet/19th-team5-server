@@ -241,7 +241,7 @@ func TestLoginRejected(t *testing.T) {
 		},
 		{
 			name: "core_down", route: "POST /auth/login",
-			wantStatus: http.StatusBadGateway, wantOnTheForm: "로그인하지 못했습니다.",
+			wantStatus: http.StatusBadGateway, wantOnTheForm: "로그인에 실패했습니다.",
 		},
 	}
 	for _, tt := range tests {
@@ -289,7 +289,7 @@ func TestSignedOut(t *testing.T) {
 	if err := c.post("/members/7/cancel-warning?tab=tickets", nil).redirect("/login?return=%2Fmembers%2F7%3Ftab%3Dtickets"); err != nil {
 		t.Error(err)
 	}
-	if err := c.get("/login?reason=expired").page(http.StatusOK, "로그인이 만료됐습니다."); err != nil {
+	if err := c.get("/login?reason=expired").page(http.StatusOK, "로그인이 만료되었습니다."); err != nil {
 		t.Error(err)
 	}
 }
@@ -393,21 +393,96 @@ func TestRooms(t *testing.T) {
 	f.respond("GET /admin/interview-rooms", http.StatusOK, `{"items":[
 		{"id":31,"title":"A룸","startsAt":"2026-12-24T02:00:00Z","status":"CANCELED","cancelReason":"UNDERSTAFFED",`+seatsJSON+`,"noShowCount":4,"compensationStatus":"AVAILABLE"},
 		{"id":32,"title":"B룸","startsAt":"2026-12-24T05:00:00Z","opensAt":"2999-01-01T00:00:00Z","status":"OPEN",`+seatsJSON+`,"compensationStatus":"NOT_ELIGIBLE"}]}`)
-	if err := c.get("/rooms?date=2026-12-24").page(http.StatusOK, "11:00 A룸 취소 (인원 미달) 1/2 1/2 4 전원 노쇼", "14:00 B룸 예약 가능 공개 전 1/2 1/2 -", `href="/rooms?date=2026-12-23&amp;status="`, `href="/rooms?date=2026-12-25&amp;status="`); err != nil {
+	if err := c.get("/rooms?date=2026-12-24").page(http.StatusOK, "2026년 12월 24일 목요일", "전체 2 예약 가능 1 취소 1", "11:00 A룸 취소 인원 미달 1/2 1/2 전원 노쇼", "14:00 B룸 예약 가능 공개 전 1/2 1/2", `href="/rooms?date=2026-12-23&amp;status="`, `href="/rooms?date=2026-12-31&amp;status="`); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestCreateRoom(t *testing.T) {
+	f, c := newSignedIn(t)
+	day := today(1)
+	f.respond("GET /admin/interview-rooms", http.StatusOK, `{"items":[
+		{"id":31,"startsAt":"`+day+`T09:00:00+09:00","status":"OPEN",`+seatsJSON+`},
+		{"id":32,"startsAt":"`+day+`T10:00:00+09:00","status":"CANCELED",`+seatsJSON+`}]}`)
+	f.respond("POST /admin/interview-rooms", http.StatusCreated, `{"id":40}`)
+	page := "/rooms?date=" + day
+	if err := c.get(page).page(http.StatusOK, "09:00 방 있음 10:00 11:00", `name="day" min="`, `value="`+day+`" required`, `action="`+page+`"`); err != nil {
+		t.Error(err)
+	}
+
+	form := func(changes ...string) url.Values {
+		v := url.Values{"day": {day}, "hour": {"19"}, "interviewees": {"2"}, "interviewers": {"1"}}
+		for i := 0; i < len(changes); i += 2 {
+			v.Set(changes[i], changes[i+1])
+		}
+		return v
+	}
+	if err := c.post(page, form()).redirect("/rooms/40"); err != nil {
+		t.Error(err)
+	}
+	if err := c.post(page, form("title", " 저녁 방 ", "opensAt", day+"T08:30", "interviewees", "1")).redirect("/rooms/40"); err != nil {
+		t.Error(err)
+	}
+	want := []change{
+		mustChange(t, `POST /admin/interview-rooms {"title":"인성 면접 19:00","roomType":"PERSONALITY","startsAt":"`+day+`T19:00:00+09:00","intervieweeSeats":2,"interviewerSeats":1}`),
+		mustChange(t, `POST /admin/interview-rooms {"title":"저녁 방","roomType":"PERSONALITY","startsAt":"`+day+`T19:00:00+09:00","opensAt":"`+day+`T08:30:00+09:00","intervieweeSeats":1,"interviewerSeats":1}`),
+	}
+	if diff := cmp.Diff(want, f.received()); diff != "" {
+		t.Errorf("requests mismatch (-want +got):\n%s", diff)
+	}
+
+	for _, tt := range []struct {
+		form url.Values
+		want string
+	}{
+		{form("hour", ""), "날짜와 시작 시각을 선택해 주세요."},
+		{form("day", today(-1)), "예약이 마감된 시각입니다."},
+		{form("opensAt", "x"), "공개 시각을 올바르게 입력해 주세요."},
+	} {
+		if err := c.post(page, tt.form).page(http.StatusUnprocessableEntity, tt.want, `<dialog id="new" aria-labelledby="new-title" data-open>`, `name="interviewers" value="1" checked`); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := f.received(); got != nil {
+		t.Errorf("core received %v for rejected input, want nothing", got)
+	}
+}
+
+func TestRoomsByStatus(t *testing.T) {
+	f, c := newSignedIn(t)
+	f.respond("GET /admin/interview-rooms", http.StatusOK, `{"items":[
+		{"id":31,"title":"A룸","status":"FINISHED",`+seatsJSON+`},{"id":32,"title":"B룸","status":"OPEN",`+seatsJSON+`}]}`)
+	resp := c.get("/rooms?date=2026-12-24&status=OPEN")
+	if err := resp.page(http.StatusOK, "전체 2 예약 가능 1 종료 1", "B룸"); err != nil {
+		t.Error(err)
+	}
+	if strings.Contains(resp.html, "A룸") {
+		t.Error("the list has a room with another status")
+	}
+	if err := c.get("/rooms?date=2026-12-24&status=CANCELED").page(http.StatusOK, "취소 0", "취소 상태의 면접방이 없습니다"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestStaticCache(t *testing.T) {
+	_, c := newServer(t)
+	if got := c.get("/static/fonts/pretendardRegular.woff2").header.Get("Cache-Control"); !strings.Contains(got, "immutable") {
+		t.Errorf("Cache-Control of a font = %q, want immutable", got)
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/admin.css", nil)
+	r.Header.Set("If-None-Match", c.get("/static/admin.css").header.Get("ETag"))
+	if got := c.do(r).status; got != http.StatusNotModified {
+		t.Errorf("GET /static/admin.css with its ETag = %d, want 304", got)
 	}
 }
 
 func TestRoomsEmpty(t *testing.T) {
 	f, c := newSignedIn(t)
 	f.respond("GET /admin/interview-rooms", http.StatusOK, `{"items":[]}`)
-	if err := c.get("/rooms").page(http.StatusOK, "이 날짜에는 면접방이 없습니다", `value="`+today(0)+`"`); err != nil {
+	if err := c.get("/rooms").page(http.StatusOK, "이 날짜에 예정된 면접방이 없습니다", `value="`+today(0)+`"`); err != nil {
 		t.Error(err)
 	}
-	if err := c.get("/rooms?date="+today(2)).page(http.StatusOK, "아직 만들어지지 않은 날짜입니다"); err != nil {
-		t.Error(err)
-	}
-	if err := c.get("/rooms?status=OPEN").page(http.StatusOK, "조건에 맞는 면접방이 없습니다"); err != nil {
+	if err := c.get("/rooms?date="+today(2)).page(http.StatusOK, "면접방은 진행 하루 전에 자동으로 생성됩니다."); err != nil {
 		t.Error(err)
 	}
 }
@@ -437,7 +512,7 @@ func TestListErrors(t *testing.T) {
 		}
 	}
 	f.respond("GET /admin/audit-logs", http.StatusBadRequest, "{}")
-	if err := c.get("/audit-logs?from=2026-12-25&to=2026-12-24").page(http.StatusOK, "검색 조건을 확인하세요.", `value="2026-12-25"`); err != nil {
+	if err := c.get("/audit-logs?from=2026-12-25&to=2026-12-24").page(http.StatusOK, "검색 조건을 다시 확인해 주세요.", `value="2026-12-25"`); err != nil {
 		t.Error(err)
 	}
 }
@@ -452,7 +527,7 @@ func TestRoom(t *testing.T) {
 	f, c := newSignedIn(t)
 	f.respond("GET /admin/interview-rooms/31", http.StatusOK, waitingRoom)
 	resp := c.get("/rooms/31")
-	if err := resp.page(http.StatusOK, "2026-12-24 (목) 11:00", "모카 #7 mocha@example.com 면접자 예약", "준 #9 june@example.com 면접자 취소 (본인 취소)", "예약 2건이 모두 취소됩니다.", "면접자 1명에게", `action="/rooms/31/cancel"`); err != nil {
+	if err := resp.page(http.StatusOK, "면접 시각 2026-12-24 11:00", "모카 #7 mocha@example.com 면접자 예약", "준 #9 june@example.com 면접자 취소 본인 취소", "예약 2건이 취소되고", "면접자 1명에게 면접권 1장이 환불됩니다.", `action="/rooms/31/cancel"`); err != nil {
 		t.Error(err)
 	}
 	html := resp.html
@@ -465,8 +540,12 @@ func TestRoomFinished(t *testing.T) {
 	f, c := newSignedIn(t)
 	f.respond("GET /admin/interview-rooms/31", http.StatusOK, `{"id":31,"status":"FINISHED",`+seatsJSON+`,"compensationStatus":"COMPENSATED",
 		"compensation":{"at":"2026-12-24T03:00:00Z","admin":{"memberId":1,"nickname":"운영1"}},"participants":[]}`)
-	if err := c.get("/rooms/31").page(http.StatusOK, "예약 시각이 지나 취소할 수 없습니다", "장애 보상을 했습니다 2026-12-24 12:00 · 운영1 #1", "예약한 회원이 없습니다"); err != nil {
+	resp := c.get("/rooms/31")
+	if err := resp.page(http.StatusOK, "장애 보상 2026-12-24 12:00 운영1 #1", "예약한 회원이 없습니다"); err != nil {
 		t.Error(err)
+	}
+	if strings.Contains(resp.html, "면접방 취소") {
+		t.Error("a finished room can be canceled")
 	}
 }
 
@@ -529,7 +608,7 @@ func TestCompensateRoom(t *testing.T) {
 		{"createdAt":"2026-12-24T03:00:00Z","action":"CHAT_DELETE"},
 		{"createdAt":"2026-12-24T01:00:00Z","action":"WARNING_CANCEL"}]}`)
 	resp := c.get("/rooms/31")
-	if err := resp.page(http.StatusOK, "모카 #7 면접자 이 방 이후 보상 1건 1장 → 2장 2회 → 1회 이용 제한 해제 리오 #8 면접관 이 방 이후 보상 1건 - 0회 (그대로)"); err != nil {
+	if err := resp.page(http.StatusOK, "모카 #7 면접자 이 방 이후 보상 1건 1장 → 2장 2회 → 1회 이용 제한 해제 리오 #8 면접관 이 방 이후 보상 1건 - 0회 (변동 없음)", "중복 보상 여부를 확인해 주세요."); err != nil {
 		t.Error(err)
 	}
 	html := resp.html
@@ -562,7 +641,7 @@ func TestMembers(t *testing.T) {
 	f.respond("POST /admin/members/search", http.StatusOK, `{"items":[
 		{"memberId":1,"nickname":"운영1","email":"admin@example.com","role":"ADMIN","status":"ACTIVE","createdAt":"2026-11-20T00:00:00Z"},
 		{"memberId":12,"nickname":null,"email":"new@example.com","role":"MEMBER","status":"RESTRICTED","createdAt":"2026-12-24T00:00:00Z"}],"nextPageToken":"p2"}`)
-	if err := c.get("/members").page(http.StatusOK, "1 운영1 운영자 admin@example.com 정상 2026-11-20", "12 온보딩 전 new@example.com 이용 제한 2026-12-24"); err != nil {
+	if err := c.get("/members").page(http.StatusOK, "운영1 운영자 admin@example.com 정상 2026-11-20 1", "온보딩 전 new@example.com 이용 제한 2026-12-24 12"); err != nil {
 		t.Error(err)
 	}
 	f.received()
@@ -592,7 +671,10 @@ func TestMembers(t *testing.T) {
 	}
 
 	f.respond("POST /admin/members/search", http.StatusOK, emptyPage)
-	if err := c.get("/members?search=unknown").page(http.StatusOK, "조건에 맞는 회원이 없습니다"); err != nil {
+	if err := c.get("/members?search=unknown").page(http.StatusOK, "등록된 회원이 없습니다"); err != nil {
+		t.Error(err)
+	}
+	if err := c.get("/members?status=RESTRICTED").page(http.StatusOK, "검색 결과가 없습니다"); err != nil {
 		t.Error(err)
 	}
 }
@@ -617,13 +699,13 @@ func TestMemberTabs(t *testing.T) {
 		{"createdAt":"2026-12-24T02:00:00Z","type":"RESERVE","amount":-1,"balance":1,"room":{"id":31,"title":"A룸"}}],"nextPageToken":"p2"}`)
 	f.respond("GET /admin/audit-logs", http.StatusOK, `{"items":[
 		{"createdAt":"2026-12-24T02:00:00Z","admin":{"memberId":1,"nickname":"운영1"},"action":"TICKET_GRANT","reason":"보상"}]}`)
-	if err := c.get("/members/7").page(http.StatusOK, "면접권 잔액 1장", "노쇼 경고 2회", "2026-12-31 11:11까지", "제한 중 → 해제", "2026-12-24 11:00 A룸 면접자 취소 방 취소"); err != nil {
+	if err := c.get("/members/7").page(http.StatusOK, "면접권 1장", "노쇼 경고 2회", "2026-12-31 11:11까지", "제한 해제", "2026-12-24 11:00 A룸 면접자 취소 방 취소"); err != nil {
 		t.Error(err)
 	}
 	if err := c.get("/members/7?tab=tickets").page(http.StatusOK, "2026-12-24 11:00 예약 A룸 -1 1", `href="/members/7?pageToken=p2&amp;tab=tickets"`, `action="/members/7/adjust-tickets?tab=tickets"`); err != nil {
 		t.Error(err)
 	}
-	if err := c.get("/members/7?tab=admin-actions").page(http.StatusOK, "2026-12-24 11:00 운영1 #1 면접권 지급 보상", `href="/audit-logs?from=&amp;to=&amp;target=7"`); err != nil {
+	if err := c.get("/members/7?tab=admin-actions").page(http.StatusOK, "2026-12-24 11:00 면접권 지급 보상 운영1 #1", `href="/audit-logs?from=&amp;to=&amp;target=7"`); err != nil {
 		t.Error(err)
 	}
 
@@ -646,7 +728,7 @@ func TestMemberBeforeOnboarding(t *testing.T) {
 	f.respond("GET /admin/members/7", http.StatusOK, `{"memberId":7,"nickname":null,"status":"ACTIVE"}`)
 	f.respond("GET /admin/members/7/reservations", http.StatusOK, emptyPage)
 	resp := c.get("/members/7")
-	if err := resp.page(http.StatusOK, "<title>온보딩 전", "<b>온보딩 전</b>", "취소할 경고가 없습니다.", "예약 이력이 없습니다"); err != nil {
+	if err := resp.page(http.StatusOK, "<title>온보딩 전", `<h1><span class="mut">온보딩 전</span></h1>`, "예약 이력이 없습니다"); err != nil {
 		t.Error(err)
 	}
 	html := resp.html
@@ -710,7 +792,7 @@ func TestUnansweredChange(t *testing.T) {
 	f.respond("POST /admin/members/7/adjust-tickets", 0, "")
 	form := url.Values{"requestId": {"same-id"}, "type": {"REVOKE"}, "count": {"3"}, "reason": {"회수 <사유>"}}
 	resp := c.post("/members/7/adjust-tickets", form)
-	if err := resp.page(http.StatusUnprocessableEntity, "처리됐는지 확인하지 못했습니다.", `<dialog id="tickets" aria-labelledby="tickets-title" data-open>`, `name="requestId" value="same-id"`, `value="REVOKE" checked`, `value="3"`, "회수 &lt;사유&gt;"); err != nil {
+	if err := resp.page(http.StatusUnprocessableEntity, "처리 결과를 확인하지 못했습니다.", `<dialog id="tickets" aria-labelledby="tickets-title" data-open>`, `name="requestId" value="same-id"`, `value="REVOKE" checked`, `value="3"`, "회수 &lt;사유&gt;"); err != nil {
 		t.Error(err)
 	}
 	html := resp.html
@@ -719,7 +801,7 @@ func TestUnansweredChange(t *testing.T) {
 	}
 
 	f.respond("GET /admin/members/7", 0, "")
-	if err := c.post("/members/7/adjust-tickets", form).page(http.StatusBadGateway, "처리됐는지 확인하지 못했습니다.", `href="/members/7"`); err != nil {
+	if err := c.post("/members/7/adjust-tickets", form).page(http.StatusBadGateway, "처리 결과를 확인하지 못했습니다.", `href="/members/7"`); err != nil {
 		t.Error(err)
 	}
 }
@@ -732,15 +814,14 @@ func TestNotices(t *testing.T) {
 	f, c := newSignedIn(t)
 	f.respond("GET /notices", http.StatusOK, noticesJSON)
 	resp := c.get("/notices")
-	if err := resp.page(http.StatusOK, "지금 로비 배너에 나가는 공지 고정", "고정 배너 노출 중 둘 줄 2026-12-22 09:00 고정"); err != nil {
+	if err := resp.page(http.StatusOK, "고정 고정 로비 배너 둘 줄 2026-12-22 09:00"); err != nil {
 		t.Error(err)
 	}
 	html := resp.html
 	for id, want := range map[string]string{
-		"new":      "저장하면 이 공지가 로비 배너에 나갑니다. 저장하면 로비 배너에는 “고정”가 나갑니다.",
-		"edit-2":   "저장하면 이 공지가 로비 배너에 나갑니다. 저장하면 로비 배너에는 “최신”가 나갑니다.",
-		"delete-2": "삭제하면 배너가 “최신”로 바뀝니다.",
-		"delete-3": "배너는 바뀌지 않습니다.",
+		"new":      "저장 후 로비 배너 이 공지 저장 후 로비 배너 고정",
+		"edit-2":   "저장 후 로비 배너 이 공지 저장 후 로비 배너 최신",
+		"delete-2": "삭제 후 로비 배너는 ‘최신’ 공지로 바뀝니다.",
 	} {
 		_, dialog, _ := strings.Cut(html, `<dialog id="`+id+`"`)
 		dialog, _, _ = strings.Cut(dialog, "</dialog>")
@@ -751,12 +832,12 @@ func TestNotices(t *testing.T) {
 	}
 
 	f.respond("GET /notices", http.StatusInternalServerError, "")
-	if resp := c.get("/notices"); strings.Contains(resp.html, "저장하면") {
+	if resp := c.get("/notices"); strings.Contains(resp.html, "저장 후") {
 		t.Errorf("%s predicts the banner without knowing the notices", resp.request)
 	}
 
 	f.respond("GET /notices", http.StatusOK, `{"items":[]}`)
-	if err := c.get("/notices").page(http.StatusOK, "등록한 공지사항이 없습니다"); err != nil {
+	if err := c.get("/notices").page(http.StatusOK, "등록된 공지사항이 없습니다"); err != nil {
 		t.Error(err)
 	}
 }
@@ -814,7 +895,7 @@ func TestChat(t *testing.T) {
 	f, c := newSignedIn(t)
 	f.respond("POST /admin/chat-messages/search", http.StatusOK, chatJSON)
 	resp := c.get("/chat")
-	if err := resp.page(http.StatusOK, "2026-12-24 14:10:22 모카 #7 mocha@example.com 리오: 원본 (삭제됨) &lt;b&gt;안녕 표시 중 삭제", "<del>원본</del>", `<span class="mut">탈퇴한 사용자</span>`); err != nil {
+	if err := resp.page(http.StatusOK, "2026년 12월 24일 목요일 14:10:22 모카 #7 mocha@example.com 리오: 원본 (삭제됨) &lt;b&gt;안녕", "<del>원본</del>", `<span class="mut">탈퇴한 사용자</span>`); err != nil {
 		t.Error(err)
 	}
 	html := resp.html
@@ -829,7 +910,7 @@ func TestChat(t *testing.T) {
 	}
 
 	f.respond("POST /admin/chat-messages/search", http.StatusOK, emptyPage)
-	if err := c.get("/chat").page(http.StatusOK, "조건에 맞는 메시지가 없습니다"); err != nil {
+	if err := c.get("/chat").page(http.StatusOK, "채팅 내역이 없습니다"); err != nil {
 		t.Error(err)
 	}
 }
@@ -880,11 +961,11 @@ func TestAuditLogs(t *testing.T) {
 		{"createdAt":"2026-12-24T02:00:00Z","admin":{"memberId":1,"nickname":"운영1"},"action":"CHAT_DELETE","member":{"memberId":7,"nickname":"모카"},
 		 "chatMessage":{"sentAt":"2026-12-24T01:00:00Z"},"reason":"비하","changes":[{"field":"deleted","before":false,"after":true}]},
 		{"createdAt":"2026-12-24T01:00:00Z","admin":{"memberId":1,"nickname":"운영1"},"action":"NEW_ACTION","changes":[{"field":"status","before":"OPEN","after":"CANCELED"}]}]}`)
-	if err := c.get("/audit-logs").page(http.StatusOK, "장애 보상 탈퇴한 사용자 #6 2026-12-24 11:00 A룸 없음 (탈퇴한 회원) 면접권 잔액 1장 → 2장 제한 만료 시각 2026-12-31 11:11 → -", "공지사항 수정 점검 - 변경 내용 보기 본문 전 → 후 고정 여부 꺼짐 → 켜짐", "메시지 삭제 2026-12-24 10:00:00 메시지 모카 #7 비하 삭제 여부 표시 중 → 삭제됨", "NEW_ACTION - 상태 예약 가능 → 취소", `value="`+today(-30)+`"`); err != nil {
+	if err := c.get("/audit-logs").page(http.StatusOK, "2026년 12월 24일 목요일 13:00 장애 보상 탈퇴한 사용자 #6 A룸 2026-12-24 11:00 면접권 잔액 1장 → 2장 제한 만료 시각 2026-12-31 11:11 → - 회원 탈퇴로 삭제됨 운영1 #1 12:00 공지사항 수정 점검 변경 내용 본문 이전: 전 변경: 후 고정 여부 미고정 → 고정", "메시지 삭제 2026-12-24 10:00:00 메시지 모카 #7 삭제 여부 표시 중 → 삭제됨 비하", "NEW_ACTION 상태 예약 가능 → 취소", `value="`+today(-30)+`"`); err != nil {
 		t.Error(err)
 	}
 	f.respond("GET /admin/audit-logs", http.StatusOK, emptyPage)
-	if err := c.get("/audit-logs?from=&to=&type=ROOM_CANCEL").page(http.StatusOK, "조건에 맞는 기록이 없습니다", `name="from" aria-label="시작일" value=""`, `value="ROOM_CANCEL" selected`); err != nil {
+	if err := c.get("/audit-logs?from=&to=&type=ROOM_CANCEL").page(http.StatusOK, "조건에 맞는 감사 로그가 없습니다", `name="from" aria-label="시작일" value=""`, `value="ROOM_CANCEL" selected`); err != nil {
 		t.Error(err)
 	}
 }

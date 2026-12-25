@@ -21,10 +21,14 @@ type auditLogsData struct {
 	Error   string
 	Logs    []auditLogRow
 	Pager   pager
+	// Filtered reports whether the operator changed the conditions.
+	Filtered bool
 }
 
 type auditLogRow struct {
 	*core.AuditLog
+	// Day is the heading above the first log of a day, or empty.
+	Day string
 }
 
 // HasLongChange reports whether the changes include the body of a notice.
@@ -42,6 +46,7 @@ func (s *server) listAuditLogs(w http.ResponseWriter, r *http.Request, sess *ses
 		MemberID:  q.Get("target"),
 		PageToken: q.Get("pageToken"),
 		Actions:   auditActions,
+		Filtered:  len(q) > 0,
 	}
 	// An empty date means no limit, so only a missing one gets the default.
 	if !q.Has("from") {
@@ -54,8 +59,9 @@ func (s *server) listAuditLogs(w http.ResponseWriter, r *http.Request, sess *ses
 	if d.Error, err = s.loadError(r.Context(), err); err != nil {
 		return err
 	}
+	heading := dayHeadings()
 	for _, l := range page.Items {
-		d.Logs = append(d.Logs, auditLogRow{l})
+		d.Logs = append(d.Logs, auditLogRow{AuditLog: l, Day: heading(l.CreatedAt)})
 	}
 	d.Pager = newPager(r, page.NextPageToken)
 	s.render(w, sess, http.StatusOK, "auditlogs", view{Title: "감사 로그", Menu: "/audit-logs", Data: d})

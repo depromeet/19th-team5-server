@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"embed"
 	"errors"
 	"log/slog"
@@ -22,9 +23,9 @@ const (
 
 	// nip.io is not a public suffix, so other hosts under it count as the same
 	// site and SameSite cookies do not stop them from framing these pages.
-	contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+	contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
-	unknownOutcome = "처리됐는지 확인하지 못했습니다. 화면을 새로 열어 결과를 확인하세요."
+	unknownOutcome = "처리 결과를 확인하지 못했습니다. 페이지를 새로고침해 반영 여부를 확인해 주세요."
 )
 
 //go:embed static
@@ -47,13 +48,14 @@ func NewHandler(client *core.Client, logger *slog.Logger) http.Handler {
 		mux:      http.NewServeMux(),
 	}
 
-	s.mux.Handle("GET /static/", http.FileServerFS(staticFiles))
+	s.mux.Handle("GET /static/", newStaticHandler())
 	s.mux.Handle("GET /{$}", http.RedirectHandler(homePath, http.StatusSeeOther))
 	s.mux.HandleFunc("GET /login", s.showLogin)
 	s.mux.HandleFunc("POST /login", s.login)
 	s.mux.HandleFunc("POST /logout", s.logout)
 
 	s.page("GET /rooms", s.listRooms)
+	s.page("POST /rooms", s.createRoom)
 	s.page("GET /rooms/{id}", s.showRoom)
 	s.page("POST /rooms/{id}/cancel", s.cancelRoom)
 	s.page("POST /rooms/{id}/compensate", s.compensateRoom)
@@ -77,6 +79,23 @@ func NewHandler(client *core.Client, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 		h.ServeHTTP(w, r)
+	})
+}
+
+// newStaticHandler serves the embedded files. They have no modification time,
+// so an ETag of this process lets browsers keep them until the next restart.
+func newStaticHandler() http.Handler {
+	etag := strconv.Quote(rand.Text())
+	files := http.FileServerFS(staticFiles)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cache := "no-cache"
+		if strings.HasPrefix(r.URL.Path, "/static/fonts/") {
+			// A changed font gets a new name.
+			cache = "public, max-age=31536000, immutable"
+		}
+		w.Header().Set("Cache-Control", cache)
+		w.Header().Set("ETag", etag)
+		files.ServeHTTP(w, r)
 	})
 }
 
@@ -114,21 +133,28 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, sess *session, err
 		s.endSession(w, r, sess)
 		s.redirectToLogin(w, r, "forbidden")
 	case answered && e.Status == http.StatusNotFound:
-		s.render(w, sess, http.StatusNotFound, "message", view{Title: "찾을 수 없습니다", Data: message{
-			Text: "없거나 볼 수 없는 항목입니다. 탈퇴한 회원의 상세는 볼 수 없습니다.",
+		title, text, link := "페이지를 찾을 수 없습니다", "요청한 정보를 찾을 수 없습니다.", "목록으로"
+		switch listPath(r.URL.Path) {
+		case "/rooms":
+			title, text, link = "면접방을 찾을 수 없습니다", "존재하지 않거나 삭제된 면접방입니다.", "면접방 목록으로"
+		case "/members":
+			title, text, link = "회원을 찾을 수 없습니다", "존재하지 않거나 탈퇴한 회원입니다.", "회원 목록으로"
+		}
+		s.render(w, sess, http.StatusNotFound, "message", view{Title: title, Data: message{
+			Text: text,
 			Back: listPath(r.URL.Path),
-			Link: "목록으로",
+			Link: link,
 		}})
 	default:
 		s.logger.ErrorContext(r.Context(), "load page failed", "path", r.URL.Path, "err", err)
-		text := "잠시 뒤 다시 시도하세요."
+		text := "잠시 후 다시 시도해 주세요."
 		if e, ok := errors.AsType[*changeError](err); ok {
 			text = e.message
 		}
 		s.render(w, sess, http.StatusBadGateway, "message", view{Title: "불러오지 못했습니다", Data: message{
 			Text: text,
 			Back: pageURL(r, ""),
-			Link: "다시 불러오기",
+			Link: "다시 시도",
 		}})
 	}
 }
@@ -158,10 +184,10 @@ func (s *server) loadError(ctx context.Context, err error) (string, error) {
 		return "", err
 	}
 	if e, ok := errors.AsType[*core.Error](err); ok && e.Status == http.StatusBadRequest {
-		return "검색 조건을 확인하세요.", nil
+		return "검색 조건을 다시 확인해 주세요.", nil
 	}
 	s.logger.ErrorContext(ctx, "load list failed", "err", err)
-	return "목록을 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.", nil
+	return "목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.", nil
 }
 
 // failure is a rejected or unanswered change. The page is shown again with the
@@ -199,8 +225,8 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request, sess *session, e
 
 func (s *server) showLogin(w http.ResponseWriter, r *http.Request) {
 	notice := map[string]string{
-		"expired":   "로그인이 만료됐습니다. 다시 로그인하면 보던 화면으로 돌아갑니다.",
-		"forbidden": "운영자 권한이 없어 로그아웃했습니다.",
+		"expired":   "로그인이 만료되었습니다. 다시 로그인하면 보던 화면으로 돌아갑니다.",
+		"forbidden": "운영자 권한이 없어 로그아웃되었습니다.",
 	}[r.FormValue("reason")]
 	s.renderLogin(w, http.StatusOK, loginForm{Return: r.FormValue("return"), Notice: notice})
 }
@@ -218,7 +244,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	o, err := s.core.Login(r.Context(), form.Email, r.PostFormValue("password"))
 	if err != nil {
 		status := http.StatusBadGateway
-		form.Error = "로그인하지 못했습니다. 잠시 뒤 다시 시도하세요."
+		form.Error = "로그인에 실패했습니다. 잠시 후 다시 시도해 주세요."
 		if errors.Is(err, core.ErrNotAdmin) {
 			status, form.Error = http.StatusForbidden, "운영자 계정이 아닙니다."
 		} else if e, ok := errors.AsType[*core.Error](err); ok && e.Status < http.StatusInternalServerError {

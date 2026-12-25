@@ -1,27 +1,43 @@
+{{define "seats"}}<span class="seats{{if eq .Reserved 0}} zero{{end}}">{{range $i := .Total}}<i{{if lt $i $.Reserved}} class="on"{{end}}></i>{{end}}<span class="num">{{.Reserved}}/{{.Total}}</span></span>{{end}}
+
 {{define "content"}}{{with .Data}}
-<div class="head"><h1>면접방 관리</h1><div class="right"><span class="meta num">{{clock .Now}} 조회</span><a class="btn" href="/rooms?date={{.Date}}&amp;status={{.Status}}">새로고침</a></div></div>
-<form class="filters" data-autosubmit>
-<div class="fld"><label for="date">날짜</label><div class="pair">
-<a class="btn" href="/rooms?date={{.Prev}}&amp;status={{.Status}}" aria-label="하루 전">‹</a>
-<input type="date" id="date" name="date" value="{{.Date}}" required>
-<a class="btn" href="/rooms?date={{.Next}}&amp;status={{.Status}}" aria-label="하루 뒤">›</a>
-<a class="btn" href="/rooms?date={{.Today}}&amp;status={{.Status}}">오늘</a>
-</div></div>
-<label class="fld">상태<select name="status"><option value="">전체</option>
-{{range $s := statuses}}<option value="{{$s}}"{{if eq $s $.Data.Status}} selected{{end}}>{{label $s}}</option>{{end}}</select></label>
-</form>
+<div class="head"><h1 class="num">{{day .Day}}</h1>
+<form class="jump" data-autosubmit><input type="hidden" name="status" value="{{.Status}}"><span class="btn">{{template "icon" "calendar"}}</span><input type="date" name="date" value="{{date .Day}}" aria-label="날짜 선택" title="날짜 선택" required></form>{{if ne (date .Day) .Today}}<a class="btn" href="/rooms?status={{.Status}}">오늘</a>{{end}}
+<div class="right"><span class="mut num">{{clock .Now}} 기준</span><a class="btn" href="/rooms?date={{date .Day}}&amp;status={{.Status}}">{{template "icon" "refresh"}}새로고침</a><button class="btn pri" command="show-modal" commandfor="new">면접방 만들기</button></div></div>
+<nav class="week" aria-label="날짜">
+<a class="icb" href="/rooms?date={{date (.Day.AddDate 0 0 -7)}}&amp;status={{.Status}}" aria-label="7일 전" title="7일 전">{{template "icon" "prev"}}</a>
+{{range .Week}}<a class="d num{{if eq (date .) $.Data.Today}} today{{end}}" href="/rooms?date={{date .}}&amp;status={{$.Data.Status}}"{{if .Equal $.Data.Day}} aria-current="date"{{end}}>{{if eq (date .) $.Data.Today}}오늘{{else}}{{weekday .}}{{end}}<b>{{.Day}}</b></a>
+{{end}}<a class="icb" href="/rooms?date={{date (.Day.AddDate 0 0 7)}}&amp;status={{.Status}}" aria-label="7일 후" title="7일 후">{{template "icon" "next"}}</a>
+</nav>
 {{if .Error}}{{template "listError" .Error}}
-{{else if .Rooms}}<table>
-<thead><tr><th>시각</th><th>제목</th><th>상태</th><th>면접자</th><th>면접관</th><th>노쇼</th></tr></thead>
-<tbody>{{range .Rooms}}<tr>
-<td class="num">{{clock .StartsAt}}</td>
-<td><a href="/rooms/{{.ID}}">{{.Title}}</a></td>
-<td>{{template "status" .Status}}{{with .CancelReason}} ({{label .}}){{end}}{{if .OpensAt.After $.Data.Now}} <span class="tag">공개 전</span>{{end}}</td>
-{{with index .Seats "INTERVIEWEE"}}<td class="num">{{.Reserved}}/{{.Total}}</td>{{end}}
-{{with index .Seats "INTERVIEWER"}}<td class="num">{{.Reserved}}/{{.Total}}</td>{{end}}
-<td class="nw">{{or .NoShowCount "-"}}{{if eq .CompensationStatus "AVAILABLE"}} <span class="tag">전원 노쇼</span>{{else if eq .CompensationStatus "COMPENSATED"}} <span class="tag">전원 노쇼 · 보상함</span>{{end}}</td>
-</tr>{{end}}</tbody></table>
-{{else}}<div class="empty">{{if .Status}}<b>조건에 맞는 면접방이 없습니다</b>상태 조건을 지우면 이 날짜의 모든 방이 나옵니다.<br><a class="btn" href="/rooms?date={{.Date}}">검색 조건 지우기</a>
-{{else if .NotCreated}}<b>아직 만들어지지 않은 날짜입니다</b>면접방은 내일 것까지만 미리 만들어집니다.
-{{else}}<b>이 날짜에는 면접방이 없습니다</b>다른 날짜를 고르세요.{{end}}</div>{{end}}
+{{else if .Filters}}<nav class="chips" aria-label="상태">
+{{range .Filters}}<a href="/rooms?date={{date $.Data.Day}}&amp;status={{.Status}}"{{if eq .Status $.Data.Status}} aria-current="true"{{end}}>{{if .Status}}{{label .Status}}{{else}}전체{{end}} <span class="num">{{.Count}}</span></a>
+{{end}}</nav>
+{{if .Rooms}}<div class="scroll"><table class="rows mid">
+<thead><tr><th>시각</th><th>면접방</th><th>상태</th><th>면접자</th><th>면접관</th><th>노쇼</th></tr></thead>
+<tbody>{{range .Rooms}}<tr{{if eq .CompensationStatus "AVAILABLE"}} class="alert-row"{{else if or (eq .Status "FINISHED") (eq .Status "CANCELED")}} class="over"{{end}}>
+<td class="num time">{{clock .StartsAt}}</td>
+<td><a class="go" href="/rooms/{{.ID}}">{{.Title}}</a></td>
+<td class="nw">{{template "status" .Status}}{{with .CancelReason}}<span class="why">{{label .}}</span>{{end}}{{if .OpensAt.After $.Data.Now}}<span class="why">공개 전</span>{{end}}</td>
+<td>{{template "seats" (index .Seats "INTERVIEWEE")}}</td>
+<td>{{template "seats" (index .Seats "INTERVIEWER")}}</td>
+<td class="nw">{{if eq .CompensationStatus "AVAILABLE"}}<span class="tag red">전원 노쇼 · 보상 가능</span>{{else if eq .CompensationStatus "COMPENSATED"}}<span class="tag">전원 노쇼 · 보상 완료</span>{{else if .NoShowCount}}<span class="tag red">{{.NoShowCount}}명</span>{{end}}</td>
+</tr>{{end}}</tbody></table></div>
+{{else}}<div class="empty"><b>{{label .Status}} 상태의 면접방이 없습니다</b></div>{{end}}
+{{else if .NotCreated}}<div class="empty"><b>아직 개설된 면접방이 없습니다</b>면접방은 진행 하루 전에 자동으로 생성됩니다.</div>
+{{else}}<div class="empty"><b>이 날짜에 예정된 면접방이 없습니다</b></div>{{end}}
+
+{{with .Create}}<dialog id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} data-open{{end}}><form method="post" action="{{.Action}}" data-slots="{{.PageDate}}">
+<div class="dlg-head"><h2 id="{{.ID}}-title">면접방 만들기</h2>{{template "closeX" .}}</div><div class="body">{{template "dialogError" .}}
+<div class="fld"><label class="lab" for="day">날짜</label><input type="date" id="day" name="day" min="{{.MinDate}}" value="{{.Input.Date}}" required autofocus></div>
+<fieldset class="fld"><legend class="lab">시작 시각 <span>시작 1시간 전까지 선택 가능</span></legend><div class="slots">{{range .Slots}}<label><input type="radio" name="hour" value="{{.Hour}}" required{{if eq .Hour $.Data.Create.Input.Hour}} checked{{end}}><span class="num">{{.Hour}}:00</span>{{if .Taken}}<small>방 있음</small>{{end}}</label>{{end}}</div></fieldset>
+<div class="two">
+<fieldset class="fld"><legend class="lab">면접자</legend><div class="seg"><label><input type="radio" name="interviewees" value="1"{{if eq .Input.Interviewees "1"}} checked{{end}}>1명</label><label><input type="radio" name="interviewees" value="2"{{if eq .Input.Interviewees "2"}} checked{{end}}>2명</label></div></fieldset>
+<fieldset class="fld"><legend class="lab">면접관</legend><div class="seg"><label><input type="radio" name="interviewers" value="1"{{if eq .Input.Interviewers "1"}} checked{{end}}>1명</label><label><input type="radio" name="interviewers" value="2"{{if eq .Input.Interviewers "2"}} checked{{end}}>2명</label></div></fieldset>
+</div>
+<div class="fld"><label class="lab" for="title">제목 <span class="num" data-count="title"></span></label><input id="title" name="title" value="{{.Input.Title}}" data-max="30" placeholder="비워 두면 '인성 면접 HH:00'으로 자동 입력"></div>
+<div class="fld"><label class="lab" for="opens">공개 시각 <span>비워 두면 당일 0시에 공개</span></label><input type="datetime-local" id="opens" name="opensAt" value="{{.Input.OpensAt}}"></div>
+</div>
+<div class="foot">{{template "close" .}}<button class="btn pri">만들기</button></div>
+</form></dialog>{{end}}
 {{end}}{{end}}
