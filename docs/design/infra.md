@@ -162,6 +162,7 @@ flowchart LR
   - 미리 있던 예약은 그대로 쓰고, 테스트가 만든 예약만 끝날 때 취소한다. 시험 계정이 필요하므로 core가 `local` 또는 `dev` 프로필이어야 한다.
   - 서로의 음성을 받으면 고른 ICE 경로(UDP 또는 ICE-TCP와 서버 주소)를 로그(Go)와 annotation(Playwright)으로 남긴다. 서버에서 음성이 어느 경로로 붙는지 확인하는 데 쓴다.
   - 브라우저 테스트는 페이지를 `E2E_APP_ORIGIN`에 띄우고 `/api`를 core로 넘긴다(FE 배포의 rewrite와 같은 동일 출처 호출). WebSocket과 WebRTC는 realtime에 직접 붙는다.
+- 자유방(`protocol`만): 시험 운영자 `admin1`이 자유방을 만든다 → `user2`(면접관)와 `user1`(면접자)이 예약하고 입장 → 마이크 체크와 출석 → 운영자가 시작(`SEATING`) → 착석 → 조기 종료 → 평가 → 결과. 만든 방은 실패하면 취소한다. 성공하면 끝난 방과 감사 로그가 남는다.
 - 수명 주기(둘 다, `E2E_LIFECYCLE`): 실제 시간표를 따르는 방. 블랙박스의 예외로 `docker compose exec postgres psql`로 방을 넣고 시각을 당기므로 로컬 Compose에서만 돈다. `protocol`은 노쇼·인원 미달 취소·중도 이탈·종료 뒤 평가표를 확인하고 약 17분 걸린다(`-timeout 30m`). `browser`는 마이크 체크 뒤 출석 기록만 확인한다. `e2e-*@example.com` 회원과 `[E2E]` 방이 남는다
 - 공용 개발 서버에는 시연방을 상시로 두고, 그 ID를 realtime의 `REALTIME_DEMO_INTERVIEW_IDS`에 넣는다. E2E는 그중 한 방(`E2E_DEMO_INTERVIEW_ID`)을 쓰고, FE 시연은 목록의 방을 모두 쓸 수 있다. 서버 주소와 비밀번호는 공개 레포에 적지 않는다.
 - 테스트가 취소한 예약 행은 시험 계정 것이라 core가 재시작할 때 지워진다. 인증 시나리오가 가입한 `e2e-*@example.com` 회원은 남으므로 공용 서버에서 돌린 뒤에는 지운다.
@@ -206,7 +207,7 @@ flowchart LR
 | WebSocket Origin | `REALTIME_ORIGINS`에 FE 출처(`https://…`)를 넣는다. `://`가 있으면 scheme까지 비교한다 | coder/websocket의 `OriginPatterns` 규칙 |
 | gRPC 토큰 | `REALTIME_CORE_TOKEN`을 기본값 대신 임의의 긴 값으로 준다 | 기본값은 레포에 공개돼 있다 |
 | FE 연동 | FE는 REST를 같은 출처 `/api`로 부르고 Vercel rewrite가 서버로 넘긴다. WebSocket은 서버에 직접 붙는다 | [ADR-0043](../adr/0043-infra-dev-server-compose-behind-caddy.md) |
-| 시연방 | 상시로 두고 FE 시연과 E2E가 같이 쓴다 | 방을 만들 때마다 realtime을 다시 띄워야 한다 |
+| 시연방 | 상시로 두고 FE 시연과 E2E가 같이 쓴다. 클라이언트가 자유방(`RSV-12`)으로 옮기면 없앤다 | 방을 만들 때마다 realtime을 다시 띄워야 한다 |
 
 ### 알려진 한계
 

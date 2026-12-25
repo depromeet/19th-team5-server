@@ -3,6 +3,7 @@ package com.depromeet.core.reservation.service
 import com.depromeet.core.member.domain.MemberStatus
 import com.depromeet.core.member.repository.MemberRepository
 import com.depromeet.core.notification.service.NotificationService
+import com.depromeet.core.reservation.domain.InterviewRoom
 import com.depromeet.core.reservation.domain.NoShowPolicy
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
@@ -36,7 +37,8 @@ enum class LifecycleResult {
  * 출석·중도 이탈·종료·취소는 realtime이 알리고, 대기실에 끝내 들어오지 않은 노쇼는 core가 시각으로 확정한다.
  *
  * - 모든 쓰기는 방 행을 잠근 뒤 한다. 노쇼 경고를 쌓는 트랜잭션은 회원 행을 먼저 잠근다 (ADR-0036)
- * - 노쇼 확정은 [closeDueRooms] 한 곳에서만 한다. 방이 취소됐어도 미출석자는 노쇼다
+ * - 정규방의 노쇼 확정은 [closeDueRooms] 한 곳에서만 한다. 방이 취소됐어도 미출석자는 노쇼다
+ * - 자유방은 끝날 때 경고 없이 노쇼로 남긴다 (RSV-12). 종료 보고가 오면 [finish]에서, 오지 않으면 [closeDueRooms]에서 한다
  */
 @Service
 open class InterviewLifecycleService(
@@ -62,7 +64,8 @@ open class InterviewLifecycleService(
             val room = roomRepository.findByIdForUpdate(roomId)
             val now = clock.instant()
             if (room == null || !room.isOpenedAt(now)) return@inTransaction LifecycleResult.NOT_FOUND
-            if (room.canceledAt != null || room.finishedAt != null || now >= room.startsAt + RoomStatus.SLOT_LENGTH) {
+            val ended = room.scheduledEndsAt?.let { now >= it } == true
+            if (room.canceledAt != null || room.finishedAt != null || ended) {
                 return@inTransaction LifecycleResult.CLOSED
             }
             val reservation =
@@ -123,7 +126,9 @@ open class InterviewLifecycleService(
         inTransaction {
             val room = roomRepository.findByIdForUpdate(roomId) ?: return@inTransaction LifecycleResult.NOT_FOUND
             if (room.canceledAt != null) return@inTransaction LifecycleResult.CLOSED
-            room.finish(finishTime, clock.instant())
+            val now = clock.instant()
+            room.finish(finishTime, now)
+            if (room.isOnDemand) recordNoShows(room, now)
             LifecycleResult.OK
         }
 
@@ -149,7 +154,7 @@ open class InterviewLifecycleService(
      * 확정한 방 수를 준다. 커서는 [RoomCapacityService.checkDueRooms]와 같다.
      */
     fun closeDueRooms(): Int {
-        var closed = 0
+        var closed = closeDueOnDemandRooms()
         var afterStartsAt = Instant.EPOCH
         var afterId = 0L
         while (true) {
@@ -165,6 +170,29 @@ open class InterviewLifecycleService(
             afterStartsAt = rooms.last().startsAt
             afterId = rooms.last().id
         }
+    }
+
+    /** 종료 보고가 오지 않은 자유방. 예정 종료에서 여유를 두고 확정한다 */
+    private fun closeDueOnDemandRooms(): Int {
+        val startedBefore = clock.instant() - RoomStatus.INTERVIEW_LENGTH - NoShowPolicy.RECORD_MARGIN
+        return roomRepository.findOnDemandAwaitingAttendanceCheck(startedBefore).count { roomId ->
+            runCatching {
+                transaction.executeWithoutResult {
+                    recordNoShows(checkNotNull(roomRepository.findByIdForUpdate(roomId)), clock.instant())
+                }
+            }.onFailure { log.error("자유방의 노쇼 확정에 실패했다: roomId={}", roomId, it) }
+                .isSuccess
+        }
+    }
+
+    /** 자유방의 미출석자를 경고 없이 노쇼로 남긴다. 방 행을 잠근 채 부른다 */
+    private fun recordNoShows(
+        room: InterviewRoom,
+        now: Instant,
+    ) {
+        if (room.attendanceCheckedAt != null) return
+        room.markAttendanceChecked(now)
+        reservationRepository.markNoShows(checkNotNull(room.id), now)
     }
 
     /** 한 방의 노쇼를 한 트랜잭션에서 확정한다. 이미 확정한 방이면 아무것도 하지 않는다 */

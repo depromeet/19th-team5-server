@@ -30,7 +30,7 @@ data class AdminReservation(
     val reservationId: Long,
     val roomId: Long,
     val roomTitle: String,
-    val startsAt: Instant,
+    val startsAt: Instant?,
     val role: ReservationRole,
     val status: AdminReservationStatus,
     val cancelReason: ReservationCancelReason?,
@@ -68,7 +68,7 @@ class AdminReservationService(
         memberService.getForAdmin(memberId)
         val before = PageToken.decode(pageToken)
         val rows = reservationRepository.findHistory(memberId, before.at, before.id, PageRequest.of(0, Page.FETCH_SIZE))
-        return Page.of(rows) { PageToken(it.room.startsAt, checkNotNull(it.reservation.id)) }.map { (reservation, room) ->
+        return Page.of(rows) { PageToken(it.room.waitingRoomOpensAt, checkNotNull(it.reservation.id)) }.map { (reservation, room) ->
             AdminReservation(
                 reservationId = checkNotNull(reservation.id),
                 roomId = reservation.roomId,
@@ -113,7 +113,7 @@ class AdminReservationService(
                         type = TicketTransactionType.valueOf(rs.getString("type")),
                         amount = rs.getInt("amount"),
                         balance = rs.getInt("balance"),
-                        room = roomId?.let { AuditedRoom(it, rs.getString("title"), rs.getTimestamp("starts_at").toInstant()) },
+                        room = roomId?.let { AuditedRoom(it, rs.getString("title"), rs.getTimestamp("starts_at")?.toInstant()) },
                     )
                 }.list()
         return Page.of(rows) { PageToken(it.createdAt, it.id) }

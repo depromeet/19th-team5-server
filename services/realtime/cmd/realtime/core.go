@@ -147,8 +147,21 @@ func (c interviewClient) CreateInterviewQuestion(ctx context.Context, interviewI
 // reservationFromProto converts a GetInterview response and rejects one that
 // breaks the contract's validity rules (RFC-0001, RFC-0002).
 func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
-	if err := in.GetStartTime().CheckValid(); err != nil {
-		return room.Reservation{}, fmt.Errorf("invalid start_time: %w", err)
+	var onDemand bool
+	switch in.GetScheduleType() {
+	case interviewpb.Interview_REGULAR:
+	case interviewpb.Interview_ON_DEMAND:
+		onDemand = true
+	default:
+		return room.Reservation{}, fmt.Errorf("invalid schedule_type %v", in.GetScheduleType())
+	}
+	// Core omits start_time only while an on-demand interview has not started.
+	var startTime time.Time
+	if in.GetStartTime() != nil || !onDemand {
+		if err := in.GetStartTime().CheckValid(); err != nil {
+			return room.Reservation{}, fmt.Errorf("invalid start_time: %w", err)
+		}
+		startTime = in.GetStartTime().AsTime()
 	}
 	if err := in.GetDuration().CheckValid(); err != nil {
 		return room.Reservation{}, fmt.Errorf("invalid duration: %w", err)
@@ -157,12 +170,11 @@ func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 	if duration <= 0 {
 		return room.Reservation{}, fmt.Errorf("invalid duration: %v is not positive", duration)
 	}
-	startTime := in.GetStartTime().AsTime()
 	if err := in.GetWaitingRoomOpenTime().CheckValid(); err != nil {
 		return room.Reservation{}, fmt.Errorf("invalid waiting_room_open_time: %w", err)
 	}
 	openTime := in.GetWaitingRoomOpenTime().AsTime()
-	if openTime.After(startTime) {
+	if !startTime.IsZero() && openTime.After(startTime) {
 		return room.Reservation{}, fmt.Errorf("invalid waiting_room_open_time %v: after start_time %v", openTime, startTime)
 	}
 	out := room.Reservation{
@@ -172,6 +184,7 @@ func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 			StartTime:           startTime,
 			Duration:            duration,
 		},
+		OnDemand: onDemand,
 	}
 	for _, p := range in.GetParticipants() {
 		var role room.Role

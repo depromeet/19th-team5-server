@@ -14,7 +14,7 @@
 <thead><tr><th>시각</th><th>작업</th><th>대상</th><th>변경</th><th>사유</th><th>운영자</th></tr></thead>
 <tbody>{{range .Logs}}{{with .Day}}<tr class="day"><th colspan="6" scope="colgroup">{{.}}</th></tr>{{end}}<tr>
 <td class="num mut">{{clock .CreatedAt}}</td><td class="nw"><span class="tag{{if destructive .Action}} red{{end}}">{{label .Action}}</span></td>
-<td>{{with .ChatMessage}}<div class="num">{{second .SentAt}} 메시지</div>{{end}}{{with .Notice}}<div>{{.Title}}</div>{{end}}{{with .Member}}<div>{{template "member" .}}</div>{{end}}{{with .Room}}<div><a href="/rooms/{{.ID}}">{{.Title}}</a><span class="sub num">{{minute .StartsAt}}</span></div>{{end}}</td>
+<td>{{with .ChatMessage}}<div class="num">{{second .SentAt}} 메시지</div>{{end}}{{with .Notice}}<div>{{.Title}}</div>{{end}}{{with .Member}}<div>{{template "member" .}}</div>{{end}}{{with .Room}}<div><a href="/rooms/{{.ID}}">{{.Title}}</a><span class="sub num">{{roomMinute .StartsAt}}</span></div>{{end}}</td>
 <td class="diff">{{if .HasLongChange}}<details><summary>변경 내용</summary>{{template "changes" .Changes}}</details>{{else}}{{template "changes" .Changes}}{{end}}</td>
 <td class="pre">{{if .Reason}}{{.Reason}}{{else if and .Member (withdrawn .Member)}}<span class="mut">회원 탈퇴로 삭제됨</span>{{end}}</td>
 <td class="nw">{{template "member" .Admin}}</td>

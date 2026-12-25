@@ -6,7 +6,10 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
-/** 평가표 입력 규칙과 제출 시간 (docs/design/evaluation.md). 받은 값을 고치지 않고 그대로 검사한다 */
+/**
+ * 평가표 입력 규칙과 제출 시간 (docs/design/evaluation.md). 받은 값을 고치지 않고 그대로 검사한다.
+ * `endsAt`은 모두 예정 종료 시각([InterviewRoom.scheduledEndsAt])이다.
+ */
 object EvaluationPolicy {
     /** 한 줄 평 최대 글자 수 (EVL-03) */
     const val COMMENT_MAX = 100
@@ -17,15 +20,12 @@ object EvaluationPolicy {
     /** 평가 마감은 면접 당일 23:59(한국 시각)다 (EVL-01). 그 분이 끝나는 23:59:59까지 낼 수 있다 */
     val DEADLINE_TIME: LocalTime = LocalTime.of(23, 59, 59)
 
-    fun interviewEndsAt(startsAt: Instant): Instant = startsAt + RoomStatus.SLOT_LENGTH
-
     /**
      * 면접이 끝난 날(한국 시각)의 23:59:59. 자정을 걸친 면접도 끝난 날에 마감해 마감이 면접 종료보다 앞서지 않는다.
-     * 종료가 23:59:59를 넘는 초 미만 값이면(시작이 23:09:59.001~23:09:59.999) 당일 마감이 종료보다 앞서 제출 구간이 비므로,
+     * 종료가 23:59:59를 넘는 초 미만 값이면 당일 마감이 종료보다 앞서 제출 구간이 비므로,
      * 종료의 다음 정각 초까지 마감을 미룬다. 종료가 정확히 23:59:59인 방을 포함해 그 밖의 모든 방은 23:59:59 그대로다
      */
-    fun deadline(startsAt: Instant): Instant {
-        val endsAt = interviewEndsAt(startsAt)
+    fun deadline(endsAt: Instant): Instant {
         val endOfDay =
             endsAt
                 .atZone(InterviewRoomPolicy.ZONE)
@@ -37,8 +37,8 @@ object EvaluationPolicy {
     }
 
     /** 마감 뒤 결과를 여는 시각: 면접이 끝난 날의 다음 날 00:00(한국 시각) (정책 EVL-03 「면접 당일 24시」) */
-    fun publicationAt(startsAt: Instant): Instant =
-        interviewEndsAt(startsAt)
+    fun publicationAt(endsAt: Instant): Instant =
+        endsAt
             .atZone(InterviewRoomPolicy.ZONE)
             .toLocalDate()
             .plusDays(1)
@@ -51,10 +51,10 @@ object EvaluationPolicy {
      * (마감이 늦춰진 방은 마감이 [publicationAt]과 같을 수 있다). 열린 뒤에는 평가가 더 늘지 않는다.
      */
     fun isResultOpenAt(
-        startsAt: Instant,
+        endsAt: Instant,
         now: Instant,
         allInterviewersSubmitted: Boolean,
-    ): Boolean = allInterviewersSubmitted || (now >= publicationAt(startsAt) && now > deadline(startsAt))
+    ): Boolean = allInterviewersSubmitted || (now >= publicationAt(endsAt) && now > deadline(endsAt))
 
     /**
      * 결과 봉투가 열린 시각(피드백 도착). [isResultOpenAt]의 두 조건 중 먼저 참이 된 시점이다.
@@ -63,11 +63,11 @@ object EvaluationPolicy {
      * 호출하는 쪽이 결과가 열린 것을 먼저 확인한다.
      */
     fun resultOpenedAt(
-        startsAt: Instant,
+        endsAt: Instant,
         requiredSubmittedAts: List<Instant>,
         allInterviewersSubmitted: Boolean,
     ): Instant {
-        val publication = publicationAt(startsAt)
+        val publication = publicationAt(endsAt)
         return if (allInterviewersSubmitted &&
             requiredSubmittedAts.isNotEmpty()
         ) {
@@ -77,30 +77,32 @@ object EvaluationPolicy {
         }
     }
 
-    /** 실제 면접 진행 길이(분, 내림). 면접은 대기실 준비가 끝난 시각에 시작하고 [finishedAt] 때 끝난다. 조기 종료로 시작보다 앞서면 0이다 */
+    /** 실제 면접 진행 길이(분, 내림). [interviewStartsAt]에 시작하고 [finishedAt] 때 끝난다. 조기 종료로 시작보다 앞서면 0이다 */
     fun interviewMinutes(
-        startsAt: Instant,
+        interviewStartsAt: Instant,
+        endsAt: Instant,
         finishedAt: Instant?,
-    ): Long = maxOf(0L, Duration.between(startsAt + RoomStatus.PREPARATION_LENGTH, finishedAt(startsAt, finishedAt)).toMinutes())
+    ): Long = maxOf(0L, Duration.between(interviewStartsAt, finishedAt(endsAt, finishedAt)).toMinutes())
 
-    /** 면접관이 면접자 서류를 보는 시간: 대기실 오픈(예약 시각, DOC-05)부터 평가 마감 정각까지. 권한 규칙 `RESUME_READ`와 같은 구간이다 */
+    /** 면접관이 면접자 서류를 보는 시간: 대기실 오픈(DOC-05)부터 평가 마감 정각까지. 시작 전 자유방은 마감이 없다. 권한 규칙 `RESUME_READ`와 같은 구간이다 */
     fun isDocumentsOpenAt(
-        startsAt: Instant,
+        waitingRoomOpensAt: Instant,
+        endsAt: Instant?,
         now: Instant,
-    ): Boolean = now >= startsAt && now <= deadline(startsAt)
+    ): Boolean = now >= waitingRoomOpensAt && (endsAt == null || now <= deadline(endsAt))
 
-    /** 면접이 실제로 끝난 시각. 조기 종료(INT-08)는 앞당길 뿐 뒤로 미루지 않는다. 알림이 없으면 [interviewEndsAt]이다 */
+    /** 면접이 실제로 끝난 시각. 조기 종료(INT-08)는 앞당길 뿐 뒤로 미루지 않는다. 알림이 없으면 예정 종료 시각 [endsAt]이다 */
     fun finishedAt(
-        startsAt: Instant,
+        endsAt: Instant,
         finishedAt: Instant?,
-    ): Instant = minOf(finishedAt ?: interviewEndsAt(startsAt), interviewEndsAt(startsAt))
+    ): Instant = minOf(finishedAt ?: endsAt, endsAt)
 
     /** 면접이 끝난 때부터 마감 정각까지. 권한 규칙 `EVALUATION_SUBMIT`과 같은 구간이다 */
     fun isOpenAt(
-        startsAt: Instant,
+        endsAt: Instant,
         now: Instant,
         finishedAt: Instant? = null,
-    ): Boolean = now >= finishedAt(startsAt, finishedAt) && now <= deadline(startsAt)
+    ): Boolean = now >= finishedAt(endsAt, finishedAt) && now <= deadline(endsAt)
 
     /** 한 줄 평은 한 줄이라 줄바꿈도 막는다. 비어 있거나 공백뿐이면 없는 것으로 본다(호출하는 쪽이 null로 바꾼다) */
     fun isValidComment(raw: String): Boolean = !VisibleText.hasControlChar(raw) && VisibleText.fits(raw, COMMENT_MAX)

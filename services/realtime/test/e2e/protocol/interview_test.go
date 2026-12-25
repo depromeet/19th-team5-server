@@ -190,11 +190,18 @@ type stackClient struct {
 // reservation of role in roomID and returns the access token.
 func loginAndReserve(ctx context.Context, t *testing.T, coreURL string, roomID int64, email, password, role string) string {
 	t.Helper()
+	token := login(ctx, t, coreURL, email, password)
+	reserve(ctx, t, coreURL, token, roomID, role)
+	return token
+}
+
+// login logs in as email with password and returns the access token.
+func login(ctx context.Context, t *testing.T, coreURL, email, password string) string {
+	t.Helper()
 	var tokens struct {
 		AccessToken string `json:"accessToken"`
 	}
 	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/auth/login", "", map[string]string{"email": email, "password": password}, &tokens)
-	reserve(ctx, t, coreURL, tokens.AccessToken, roomID, role)
 	return tokens.AccessToken
 }
 
@@ -215,13 +222,21 @@ func reserve(ctx context.Context, t *testing.T, coreURL, token string, roomID in
 			return
 		}
 	}
+	id := createReservation(ctx, t, coreURL, token, roomID, role)
+	t.Cleanup(func() {
+		doJSON(context.WithoutCancel(ctx), t, http.MethodDelete, coreURL+"/api/v1/reservations/"+strconv.FormatInt(id, 10), token, nil, nil)
+	})
+}
+
+// createReservation reserves a seat of role in roomID and returns the ID of the
+// reservation.
+func createReservation(ctx context.Context, t *testing.T, coreURL, token string, roomID int64, role string) int64 {
+	t.Helper()
 	var created struct {
 		ID int64 `json:"id"`
 	}
 	doJSON(ctx, t, http.MethodPost, coreURL+"/api/v1/reservations", token, map[string]any{"roomId": roomID, "role": role}, &created)
-	t.Cleanup(func() {
-		doJSON(context.WithoutCancel(ctx), t, http.MethodDelete, coreURL+"/api/v1/reservations/"+strconv.FormatInt(created.ID, 10), token, nil, nil)
-	})
+	return created.ID
 }
 
 // joinRoom connects to realtime with a ticket for token and joins the room

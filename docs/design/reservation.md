@@ -1,6 +1,6 @@
 # 예약 설계
 
-담당: 노을 | 최종 갱신: 2026-12-24
+담당: 노을 | 최종 갱신: 2026-12-25
 
 ## 개요
 
@@ -65,6 +65,7 @@ CREATE TABLE interview_room (
 CREATE INDEX idx_interview_room_starts_at ON interview_room (starts_at);
 ```
 
+- 아래는 정규방 기준이다. V27부터 `starts_at`은 `NULL`일 수 있다(「시연용 자유방」)
 - 방 응답의 `endsAt`은 저장하지 않고 `starts_at + 50분`(대기실 20분 + 면접 30분, RSV-05)으로 계산한다. 조기 종료(INT-08)는 realtime이 알리는 `interview_room.finished_at`에 따로 남고(「면접 수명 주기」), 결과 봉투의 `room.endedAt`·`room.durationMinutes`만 이를 반영한다
 - 취소는 `canceled_at`에 시각을 넣는다. 행은 지우지 않는다. 취소된 방의 예약도 내 예약에서 `CANCELED`로 보여야 한다
 - 목록은 하루치 `starts_at` 범위로 찾으므로 `starts_at` 인덱스 하나를 둔다
@@ -669,6 +670,44 @@ realtime이 알리는 사건은 `InterviewLifecycleService`가 방 행을 잠그
 | 운영자가 먼저 등록한 같은 시각 방 | 막지 않고 둘 다 있음 |
 | 8개 스레드 동시 실행 | 18개만 만들어짐 |
 
+## 시연용 자유방 (정책 RSV-12)
+
+운영자가 관리자 페이지에서 만들고 시작하는 방이다. 예약 시각이 없고, 나머지는 이 문서의 정규방 규칙을 따른다. 아래는 다른 점만 적는다.
+
+### 데이터 (Flyway V27)
+
+| 컬럼 | 정규방 | 자유방 |
+| --- | --- | --- |
+| `schedule_type` | `REGULAR` | `ON_DEMAND` |
+| `starts_at` | 예약 시각 | `NULL` |
+| `opens_at` | 공개 시각 | 만든 시각. 바로 공개되고 대기실도 열린다 |
+| `started_at` | `NULL` | 운영자가 시작한 시각. 시작 전 `NULL` |
+
+`ck_interview_room_schedule_times`가 두 방식의 시각이 섞이지 않게 막는다. 부분 인덱스 `idx_interview_room_on_demand`(`starts_at IS NULL`)로 자유방만 찾는다. 정규방의 예약 마감, 인원 검사, 노쇼, 시각 알림 조회는 `starts_at`을 비교하므로 자유방이 빠진다([ADR-0066](../adr/0066-reservation-on-demand-room-without-start-time.md)).
+
+### 상태와 시각
+
+| 상태 | 조건. 위에서부터 먼저 맞는 것 |
+| --- | --- |
+| `CANCELED` | `canceled_at`이 있음 |
+| `OPEN` | `started_at`이 없음 |
+| `FINISHED` | `finished_at`이 있거나 `started_at + 30분`이 지남 |
+| `IN_PROGRESS` | 그 밖 |
+
+- 예정 종료는 `started_at + 30분`이다. 평가 마감과 결과 공개는 정규방처럼 예정 종료로 계산한다
+- 정렬과 기간 조건은 대기실이 열리는 시각(`starts_at`, 자유방은 `opens_at`)을 쓴다. 바뀌지 않는 값이라 페이지를 넘기는 사이 면접이 시작돼도 순서가 그대로다
+
+### 흐름
+
+- **목록**: 오늘을 조회하면 끝나거나 취소되지 않은 자유방을 만든 날과 관계없이 맨 앞에 준다. 다른 날짜에는 주지 않는다
+- **예약**: `OPEN`일 때 받는다. 서류와 면접권을 보지 않고 면접권을 쓰지 않는다. 회원 행을 잠근 뒤 끝나지 않은 다른 자유방의 예약이 있으면 `ALREADY_RESERVED`다
+- **본인 취소와 방 취소**: 방 행을 잠그고 `started_at`이 없을 때만 받는다. `ATTENDED`도 함께 취소하고 환불은 없다
+- **시작**(`POST /api/v1/admin/interview-rooms/{roomId}/start`): 방 행을 잠그고, 탈퇴 회원을 뺀 면접자와 면접관 예약이 각 1건 이상이면 `started_at`과 감사 로그 `ROOM_START`를 저장한다. realtime은 대기실에서 `GetInterview`를 다시 불러 시작을 안다([ADR-0067](../adr/0067-room-poll-on-demand-room-while-waiting.md))
+- **미출석 확정**: `FinishInterview`를 받은 트랜잭션에서 남은 `RESERVED`를 `NO_SHOW`로 바꾸고 `attendance_checked_at`을 남긴다. 보고가 없으면 노쇼 스케줄러가 `started_at + 31분`부터 확정한다. 경고와 방 취소는 없다
+- **제외**: 인원 미달 자동 취소, 면접권 보상, 장애 보상, 참여 횟수, 받은 키워드와 좋아요 집계
+
+테스트는 `OnDemandRoomApiTest`에 있다.
+
 ## 관련 결정
 
 - [ADR-0006: 방 역할은 토큰에 넣지 않고 예약 데이터에서 받는다](../adr/0006-auth-room-role-from-reservation.md)
@@ -678,4 +717,5 @@ realtime이 알리는 사건은 `InterviewLifecycleService`가 방 행을 잠그
 - [ADR-0048: 방의 기준 시각 `starts_at`은 예약 시각(대기실 오픈)이고 방은 50분을 쓴다](../adr/0048-reservation-room-timeline-waiting-20-interview-30.md)
 - [ADR-0049: 인원 미달 방은 스케줄러가 마감 뒤에 한 번 검사해 취소한다](../adr/0049-reservation-cancel-understaffed-rooms-with-scheduler.md)
 - [ADR-0050: 하루 9개 방은 날짜 기록 테이블로 한 번만 만든다](../adr/0050-reservation-generate-daily-rooms-with-day-record.md)
+- [ADR-0066: 자유방은 `starts_at`을 비우고 시작한 시각을 `started_at`에 저장한다](../adr/0066-reservation-on-demand-room-without-start-time.md)
 - [ADR-0063: 면접권 증감을 내역으로 저장하고 잔액은 합으로 계산한다](../adr/0063-reservation-record-ticket-transactions.md)

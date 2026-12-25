@@ -71,8 +71,10 @@ func (f *fakeCore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v1")
 	if r.Method != http.MethodGet && strings.Contains(route, "/admin/") {
 		c := change{Route: route}
-		if err := json.UnmarshalRead(r.Body, &c.Body); err != nil {
-			f.t.Errorf("%s has a malformed body: %v", route, err)
+		if r.ContentLength != 0 {
+			if err := json.UnmarshalRead(r.Body, &c.Body); err != nil {
+				f.t.Errorf("%s has a malformed body: %v", route, err)
+			}
 		}
 		f.requests = append(f.requests, c)
 	}
@@ -445,6 +447,66 @@ func TestCreateRoom(t *testing.T) {
 	}
 	if got := f.received(); got != nil {
 		t.Errorf("core received %v for rejected input, want nothing", got)
+	}
+}
+
+func TestOnDemandRoom(t *testing.T) {
+	f, c := newSignedIn(t)
+	f.respond("POST /admin/interview-rooms", http.StatusCreated, `{"id":40}`)
+	form := url.Values{"schedule": {"ON_DEMAND"}, "interviewees": {"2"}, "interviewers": {"1"}}
+	if err := c.post("/rooms", form).redirect("/rooms/40"); err != nil {
+		t.Error(err)
+	}
+	want := []change{mustChange(t, `POST /admin/interview-rooms {"title":"시연 면접","roomType":"PERSONALITY","scheduleType":"ON_DEMAND","intervieweeSeats":2,"interviewerSeats":1}`)}
+	if diff := cmp.Diff(want, f.received()); diff != "" {
+		t.Errorf("requests mismatch (-want +got):\n%s", diff)
+	}
+	f.respond("POST /admin/interview-rooms", http.StatusBadRequest, `{"detail":"정원을 확인해 주세요."}`)
+	if err := c.post("/rooms", form).page(http.StatusUnprocessableEntity, "정원을 확인해 주세요.", `name="schedule" value="ON_DEMAND" checked`); err != nil {
+		t.Error(err)
+	}
+	f.received()
+
+	f.respond("GET /admin/interview-rooms", http.StatusOK, `{"items":[{"id":40,"title":"시연 면접","startsAt":null,"opensAt":"2026-12-24T02:00:00Z","status":"OPEN",`+seatsJSON+`}]}`)
+	if err := c.get("/rooms").page(http.StatusOK, "99:99 시연 면접 자유방 예약 가능"); err != nil {
+		t.Error(err)
+	}
+
+	room := func(status, interviewers string) string {
+		return `{"id":40,"title":"시연 면접","startsAt":null,"opensAt":"2026-12-24T02:00:00Z","status":"` + status + `",
+			"seats":{"INTERVIEWEE":{"total":2,"reserved":1},"INTERVIEWER":{"total":2,"reserved":` + interviewers + `}},"participants":[
+			{"member":{"memberId":7,"nickname":"모카"},"role":"INTERVIEWEE","status":"ATTENDED"}]}`
+	}
+	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("OPEN", "0"))
+	resp := c.get("/rooms/40")
+	if err := resp.page(http.StatusOK, `href="/rooms?date=2026-12-24"`, "면접 시각 99:99", "예약 1건이 취소되고"); err != nil {
+		t.Error(err)
+	}
+	for _, text := range []string{`action="/rooms/40/start"`, "환불"} {
+		if strings.Contains(resp.html, text) {
+			t.Errorf("the page of a room without an interviewer contains %q", text)
+		}
+	}
+
+	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("OPEN", "1"))
+	f.respond("POST /admin/interview-rooms/40/start", http.StatusConflict, `{"detail":"시작할 수 없는 면접방입니다."}`)
+	if err := c.post("/rooms/40/start", nil).page(http.StatusUnprocessableEntity, `<dialog id="start" aria-labelledby="start-title" data-open>`, "시작할 수 없는 면접방입니다."); err != nil {
+		t.Error(err)
+	}
+	f.respond("POST /admin/interview-rooms/40/start", http.StatusNoContent, "")
+	if err := c.post("/rooms/40/start", nil).redirect("/rooms/40"); err != nil {
+		t.Error(err)
+	}
+	start := change{Route: "POST /admin/interview-rooms/40/start"}
+	if diff := cmp.Diff([]change{start, start}, f.received()); diff != "" {
+		t.Errorf("requests mismatch (-want +got):\n%s", diff)
+	}
+	f.respond("GET /admin/interview-rooms/40", http.StatusOK, room("IN_PROGRESS", "1"))
+	if resp := c.get("/rooms/40"); strings.Contains(resp.html, `action="/rooms/40/start"`) {
+		t.Error("a started room can be started again")
+	}
+	if err := c.post("/rooms/abc/start", nil).page(http.StatusNotFound); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -960,8 +1022,10 @@ func TestAuditLogs(t *testing.T) {
 		 "changes":[{"field":"content","before":"전","after":"후"},{"field":"pinned","before":false,"after":true}]},
 		{"createdAt":"2026-12-24T02:00:00Z","admin":{"memberId":1,"nickname":"운영1"},"action":"CHAT_DELETE","member":{"memberId":7,"nickname":"모카"},
 		 "chatMessage":{"sentAt":"2026-12-24T01:00:00Z"},"reason":"비하","changes":[{"field":"deleted","before":false,"after":true}]},
-		{"createdAt":"2026-12-24T01:00:00Z","admin":{"memberId":1,"nickname":"운영1"},"action":"NEW_ACTION","changes":[{"field":"status","before":"OPEN","after":"CANCELED"}]}]}`)
-	if err := c.get("/audit-logs").page(http.StatusOK, "2026년 12월 24일 목요일 13:00 장애 보상 탈퇴한 사용자 #6 A룸 2026-12-24 11:00 면접권 잔액 1장 → 2장 제한 만료 시각 2026-12-31 11:11 → - 회원 탈퇴로 삭제됨 운영1 #1 12:00 공지사항 수정 점검 변경 내용 본문 이전: 전 변경: 후 고정 여부 미고정 → 고정", "메시지 삭제 2026-12-24 10:00:00 메시지 모카 #7 삭제 여부 표시 중 → 삭제됨 비하", "NEW_ACTION 상태 예약 가능 → 취소", `value="`+today(-30)+`"`); err != nil {
+		{"createdAt":"2026-12-24T01:00:00Z","admin":{"memberId":1,"nickname":"운영1"},"action":"NEW_ACTION","changes":[{"field":"status","before":"OPEN","after":"CANCELED"}]},
+		{"createdAt":"2026-12-24T00:30:00Z","admin":{"memberId":1,"nickname":"운영1"},"action":"ROOM_CREATE","room":{"id":40,"title":"시연 면접","startsAt":null},
+		 "changes":[{"field":"scheduleType","before":null,"after":"ON_DEMAND"}]}]}`)
+	if err := c.get("/audit-logs").page(http.StatusOK, "2026년 12월 24일 목요일 13:00 장애 보상 탈퇴한 사용자 #6 A룸 2026-12-24 11:00 면접권 잔액 1장 → 2장 제한 만료 시각 2026-12-31 11:11 → - 회원 탈퇴로 삭제됨 운영1 #1 12:00 공지사항 수정 점검 변경 내용 본문 이전: 전 변경: 후 고정 여부 미고정 → 고정", "메시지 삭제 2026-12-24 10:00:00 메시지 모카 #7 삭제 여부 표시 중 → 삭제됨 비하", "NEW_ACTION 상태 예약 가능 → 취소", "면접방 등록 시연 면접 99:99 운영 방식 - → 자유방", `value="`+today(-30)+`"`); err != nil {
 		t.Error(err)
 	}
 	f.respond("GET /admin/audit-logs", http.StatusOK, emptyPage)

@@ -22,7 +22,7 @@
 </nav>
 {{if .Reservations}}<div class="scroll"><table class="rows mid">
 <thead><tr><th>면접 시각</th><th>면접방</th><th>역할</th><th>상태</th></tr></thead>
-<tbody>{{range .Reservations}}<tr><td class="num">{{minute .StartsAt}}</td><td><a class="go" href="/rooms/{{.RoomID}}">{{.RoomTitle}}</a></td><td>{{label .Role}}</td><td class="nw">{{template "status" .Status}}{{with .CancelReason}}<span class="why">{{label .}}</span>{{end}}</td></tr>{{end}}</tbody></table></div>
+<tbody>{{range .Reservations}}<tr><td class="num">{{roomMinute .StartsAt}}</td><td><a class="go" href="/rooms/{{.RoomID}}">{{.RoomTitle}}</a></td><td>{{label .Role}}</td><td class="nw">{{template "status" .Status}}{{with .CancelReason}}<span class="why">{{label .}}</span>{{end}}</td></tr>{{end}}</tbody></table></div>
 {{else if .Transactions}}<div class="scroll"><table class="mid">
 <thead><tr><th>시각</th><th>내용</th><th>면접방</th><th class="r">증감</th><th class="r">잔액</th></tr></thead>
 <tbody>{{range .Transactions}}<tr><td class="num">{{minute .CreatedAt}}</td><td>{{label .Type}}</td><td>{{with .Room}}<a href="/rooms/{{.ID}}">{{.Title}}</a>{{else}}<span class="mut">-</span>{{end}}</td><td class="num r{{if gt .Amount 0}} plus{{end}}">{{printf "%+d" .Amount}}</td><td class="num r">{{.Balance}}</td></tr>{{end}}</tbody></table></div>

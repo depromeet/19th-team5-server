@@ -36,9 +36,9 @@ data class InterviewQuestionInput(
  * - 질문은 (내 면접관 예약, 면접자 예약) 쌍에 건다. 면접관마다 같은 면접자에게 각자 목록을 가진다
  * - 저장은 목록 전체를 바꾼다. 내 면접관 예약 행을 먼저 잠가, 같은 면접관의 저장이 서로의 지우기·넣기를 섞지 않게 한다 (ADR-0040과 같은 방식)
  * - 두 탭이 같은 목록을 고치면 나중에 도착한 저장이 이긴다. 버전 비교는 하지 않는다 (#84)
- * - 시간 제한은 없다. 예약만 있으면 취소·방 취소 전까지 쓴다
+ * - 저장은 면접을 시작하는 시각에 마감한다. 조회는 막지 않는다 (QST-01)
  *
- * 검증 순서: 400 → 없는 방·취소된 방 404 → 이 방 면접관이 아님 403 → 맡은 면접자가 아님 404.
+ * 검증 순서: 400 → 없는 방·취소된 방 404 → 이 방 면접관이 아님 403 → 맡은 면접자가 아님 404 → (저장) 면접이 시작됨 409.
  */
 @Service
 class InterviewQuestionService(
@@ -94,8 +94,9 @@ class InterviewQuestionService(
                 val mineId = checkNotNull(mine.id)
                 requireTarget(roomId, mineId, intervieweeId)
 
-                questionRepository.deleteSheet(mineId, intervieweeId)
                 val now = clock.instant()
+                if (room.interviewStartsAt?.let { now >= it } == true) throw BusinessException(ErrorCode.QUESTION_CLOSED)
+                questionRepository.deleteSheet(mineId, intervieweeId)
                 questionRepository.saveAll(
                     normalized.mapIndexed { index, item ->
                         InterviewQuestion(mineId, intervieweeId, index, item.question, item.intent, item.answerGuide, now)
@@ -137,15 +138,7 @@ class InterviewQuestionService(
         roles: Set<MemberRole>,
         room: InterviewRoom,
     ): AuthorizationContext {
-        val id = checkNotNull(room.id)
-        val facts =
-            RoomAuthorizationFacts(
-                roomId = id,
-                reservations = reservationRepository.findRoomFacts(id),
-                startsAt = room.startsAt,
-                interviewEndsAt = EvaluationPolicy.interviewEndsAt(room.startsAt),
-                evaluationDeadline = EvaluationPolicy.deadline(room.startsAt),
-            )
+        val facts = RoomAuthorizationFacts.of(room, reservationRepository.findRoomFacts(checkNotNull(room.id)))
         return AuthorizationContext(memberId, roles, AuthorizationResource.Room(facts))
     }
 }

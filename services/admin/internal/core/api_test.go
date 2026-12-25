@@ -41,6 +41,11 @@ func TestRequests(t *testing.T) {
 			wantBody: map[string]any{"title": "A룸", "roomType": "PERSONALITY", "startsAt": "2026-12-25T10:00:00Z", "intervieweeSeats": 2.0, "interviewerSeats": 1.0},
 		},
 		{
+			name: "StartRoom",
+			call: func(ctx context.Context, o *Operator) error { return o.StartRoom(ctx, 7) },
+			want: "POST /admin/interview-rooms/7/start",
+		},
+		{
 			name:     "CancelRoom",
 			call:     func(ctx context.Context, o *Operator) error { return o.CancelRoom(ctx, 7, "점검") },
 			want:     "POST /admin/interview-rooms/7/cancel",
@@ -154,7 +159,7 @@ func TestRequests(t *testing.T) {
 			var gotBody any
 			f.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 				got = r.Method + " " + r.URL.RequestURI()[len("/api/v1"):]
-				if r.Method != http.MethodGet {
+				if r.ContentLength != 0 {
 					if err := json.UnmarshalRead(r.Body, &gotBody); err != nil {
 						t.Errorf("%s has a malformed body: %v", got, err)
 					}

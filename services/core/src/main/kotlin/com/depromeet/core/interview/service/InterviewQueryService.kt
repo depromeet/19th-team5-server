@@ -3,6 +3,7 @@ package com.depromeet.core.interview.service
 import com.depromeet.core.member.domain.Avatar
 import com.depromeet.core.member.domain.CareerLevel
 import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.service.ParticipationService
@@ -16,8 +17,10 @@ import java.time.Instant
 /** realtime에 줄 면접 정보 (docs/design/core-grpc.md) */
 data class InterviewInfo(
     val roomId: Long,
+    val scheduleType: ScheduleType,
     val waitingRoomOpensAt: Instant,
-    val startsAt: Instant,
+    /** 면접을 시작하는 시각. 시작 전 자유방은 null이다 */
+    val startsAt: Instant?,
     val duration: Duration,
     val participants: List<InterviewParticipant>,
 )
@@ -87,13 +90,12 @@ class InterviewQueryService(
                 )
             }
         return InterviewLookup.Found(
-            InterviewInfo(roomId, room.startsAt, room.startsAt + PREPARATION_LENGTH, INTERVIEW_LENGTH, participants),
+            InterviewInfo(roomId, room.scheduleType, room.waitingRoomOpensAt, room.interviewStartsAt, INTERVIEW_LENGTH, participants),
         )
     }
 
     private companion object {
         val INTERVIEW_LENGTH: Duration = com.depromeet.core.reservation.domain.RoomStatus.INTERVIEW_LENGTH
-        val PREPARATION_LENGTH: Duration = com.depromeet.core.reservation.domain.RoomStatus.PREPARATION_LENGTH
         val log = LoggerFactory.getLogger(InterviewQueryService::class.java)
     }
 }

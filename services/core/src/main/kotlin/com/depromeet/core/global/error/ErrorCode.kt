@@ -46,6 +46,7 @@ enum class ErrorCode(
     ALREADY_RESERVED(HttpStatus.CONFLICT, "이 방이나 시간이 겹치는 방에 이미 예약했습니다."),
     NOT_ENOUGH_TICKETS(HttpStatus.CONFLICT, "면접권이 부족합니다."),
     PROFILE_INCOMPLETE(HttpStatus.CONFLICT, "면접자 예약 전에 경험·자소서·포트폴리오 중 하나를 등록해 주세요."),
+    QUESTION_CLOSED(HttpStatus.CONFLICT, "면접이 시작되어 질문을 고칠 수 없습니다."),
     EVALUATION_CLOSED(HttpStatus.CONFLICT, "평가표를 낼 수 있는 시간이 아닙니다."),
     ALREADY_EVALUATED(HttpStatus.CONFLICT, "이미 평가표를 낸 면접자입니다."),
     RESULT_NOT_READY(HttpStatus.CONFLICT, "아직 결과가 공개되지 않았습니다."),

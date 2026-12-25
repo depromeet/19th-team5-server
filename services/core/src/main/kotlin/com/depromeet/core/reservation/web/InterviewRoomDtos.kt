@@ -3,6 +3,7 @@ package com.depromeet.core.reservation.web
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.domain.RoomType
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.service.RoomView
 import com.fasterxml.jackson.annotation.JsonProperty
 import io.swagger.v3.oas.annotations.media.Schema
@@ -17,8 +18,9 @@ data class CreateInterviewRoomRequest(
     @field:NotNull
     @field:Schema(description = "면접 종류", example = "PERSONALITY")
     val roomType: RoomType?,
-    @field:NotNull
-    @field:Schema(description = "시작 시각. 지금보다 뒤. RFC 3339 UTC", example = "2026-12-03T11:00:00Z")
+    @field:Schema(description = "`ON_DEMAND`(자유방)면 `startsAt`, `opensAt`, `roomRequestId`를 보낼 수 없고 만들자마자 공개된다")
+    val scheduleType: ScheduleType = ScheduleType.REGULAR,
+    @field:Schema(description = "정규방의 시작 시각. 필수이고 지금보다 뒤. RFC 3339 UTC", example = "2026-12-03T11:00:00Z", nullable = true)
     val startsAt: Instant?,
     @field:NotNull
     @field:Schema(description = "면접자 자리. 1~2", example = "2")
@@ -65,14 +67,20 @@ data class InterviewRoomResponse(
     @field:Schema(example = "인성면접 A룸")
     val title: String,
     val roomType: RoomType,
-    @field:Schema(example = "2026-12-03T11:00:00Z")
-    val startsAt: Instant,
-    @field:Schema(description = "시작 시각 + 50분(대기실 20분 + 면접 30분). 조기 종료가 생기면 앞당겨질 수 있다", example = "2026-12-03T11:50:00Z")
-    val endsAt: Instant,
+    @field:Schema(description = "`ON_DEMAND`는 운영자가 직접 시작하는 시연용 자유방이다")
+    val scheduleType: ScheduleType,
+    @field:Schema(description = "자유방은 null", example = "2026-12-03T11:00:00Z", nullable = true)
+    val startsAt: Instant?,
+    @field:Schema(
+        description = "예정 종료 시각. 시작 시각 + 50분(대기실 20분 + 면접 30분). 자유방은 시작하기 전에 null, 시작한 뒤에는 시작한 시각 + 30분",
+        example = "2026-12-03T11:50:00Z",
+        nullable = true,
+    )
+    val endsAt: Instant?,
     @field:Schema(
         description =
             "요청 시각으로 계산한 상태. OPEN(시작 1시간 전까지) → LOCKED(시작까지) → WAITING(대기실 20분) → " +
-                "IN_PROGRESS(면접 30분) → FINISHED. 운영자가 취소하면 CANCELED",
+                "IN_PROGRESS(면접 30분) → FINISHED. 운영자가 취소하면 CANCELED. 자유방은 운영자가 시작할 때까지 OPEN이고 LOCKED와 WAITING이 없다",
     )
     val status: RoomStatus,
     val seats: RoomSeatsResponse,
@@ -86,8 +94,9 @@ data class InterviewRoomResponse(
                 id = checkNotNull(room.id),
                 title = room.title,
                 roomType = room.roomType,
+                scheduleType = room.scheduleType,
                 startsAt = room.startsAt,
-                endsAt = room.startsAt + RoomStatus.SLOT_LENGTH,
+                endsAt = room.scheduledEndsAt,
                 status = view.status,
                 seats =
                     RoomSeatsResponse(

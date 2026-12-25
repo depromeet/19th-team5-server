@@ -52,9 +52,9 @@ class AuditLogApiTest : AdminApiTestBase() {
             jsonPath("$.items[0].room.title") { value("저녁 방") }
             jsonPath("$.items[0].reason") { value(nullValue()) }
             jsonPath("$.items[0].changes[*].field") {
-                value(contains("title", "roomType", "startsAt", "opensAt", "intervieweeSeats", "interviewerSeats"))
+                value(contains("title", "roomType", "scheduleType", "startsAt", "opensAt", "intervieweeSeats", "interviewerSeats"))
             }
-            jsonPath("$.items[0].changes[2].after") { value("2099-12-03T11:00:00Z") }
+            jsonPath("$.items[0].changes[3].after") { value("2099-12-03T11:00:00Z") }
         }
     }
 

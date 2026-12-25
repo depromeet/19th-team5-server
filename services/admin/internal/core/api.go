@@ -23,6 +23,7 @@ const (
 	RoomCanceled     Status = "CANCELED"
 	RoomLocked       Status = "LOCKED"
 	ReservationMade  Status = "RESERVED"
+	Attended         Status = "ATTENDED"
 	NoShow           Status = "NO_SHOW"
 	MemberRestricted Status = "RESTRICTED"
 )
@@ -32,6 +33,9 @@ type InterviewRole string
 
 // Interviewee is the role that spends an interview ticket.
 const Interviewee InterviewRole = "INTERVIEWEE"
+
+// OnDemand is the schedule type of a demo room that an operator starts.
+const OnDemand = "ON_DEMAND"
 
 // CompensationAvailable is the compensation status of a room whose participants
 // can be compensated.
@@ -58,8 +62,9 @@ type Seats struct {
 
 // Room is an interview room in a list.
 type Room struct {
-	ID                 int64            `json:"id"`
-	Title              string           `json:"title"`
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	// StartsAt is zero for an on-demand room.
 	StartsAt           time.Time        `json:"startsAt"`
 	OpensAt            time.Time        `json:"opensAt"`
 	Status             Status           `json:"status"`
@@ -123,8 +128,9 @@ type MemberDetail struct {
 
 // Reservation is a reservation in a member's history.
 type Reservation struct {
-	RoomID       int64         `json:"roomId"`
-	RoomTitle    string        `json:"roomTitle"`
+	RoomID    int64  `json:"roomId"`
+	RoomTitle string `json:"roomTitle"`
+	// StartsAt is zero for an on-demand room.
 	StartsAt     time.Time     `json:"startsAt"`
 	Role         InterviewRole `json:"role"`
 	Status       Status        `json:"status"`
@@ -133,8 +139,9 @@ type Reservation struct {
 
 // RoomRef names a room.
 type RoomRef struct {
-	ID       int64     `json:"id"`
-	Title    string    `json:"title"`
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	// StartsAt is zero for an on-demand room.
 	StartsAt time.Time `json:"startsAt"`
 }
 
@@ -270,9 +277,11 @@ func (o *Operator) Room(ctx context.Context, id int64) (*RoomDetail, error) {
 
 // RoomInput holds the values an operator chooses for a new room.
 type RoomInput struct {
-	Title    string    `json:"title"`
-	Type     string    `json:"roomType"`
-	StartsAt time.Time `json:"startsAt"`
+	Title string `json:"title"`
+	Type  string `json:"roomType"`
+	// ScheduleType is [OnDemand], or empty for a room that starts at StartsAt.
+	ScheduleType string    `json:"scheduleType,omitzero"`
+	StartsAt     time.Time `json:"startsAt,omitzero"`
 	// OpensAt is when members can see the room. Core opens it at midnight of
 	// the day it starts if this is zero.
 	OpensAt          time.Time `json:"opensAt,omitzero"`
@@ -287,6 +296,11 @@ func (o *Operator) CreateRoom(ctx context.Context, in RoomInput) (int64, error) 
 	}
 	err := o.post(ctx, "/admin/interview-rooms", in, &out)
 	return out.ID, err
+}
+
+// StartRoom starts an on-demand room.
+func (o *Operator) StartRoom(ctx context.Context, id int64) error {
+	return o.post(ctx, fmt.Sprintf("/admin/interview-rooms/%d/start", id), nil, nil)
 }
 
 // CancelRoom cancels a room that has not started.

@@ -14,10 +14,10 @@
 | `status` | string | `RESERVED` `ATTENDED` `CANCELED` `NO_SHOW` |
 | `cancelReason` | string \| null | 취소된 예약만. `MEMBER`(본인 취소), `ROOM_CANCELED`(방 취소) |
 | `role` | string | `INTERVIEWEE` `INTERVIEWER` |
-| `room` | object | `id`, `title`, `status`(방 상태, 읽은 시각 기준), `startsAt`, `endsAt`, `intervieweeSeats`·`interviewerSeats`(각 `{total, remaining}`. 역할별 정원과 남은 자리, 채워진 수는 `total - remaining`) |
-| `waitingRoomOpensAt` | string | 대기실이 열리는 시각. **`startsAt`과 같다** |
-| `cancelableUntil` | string | 이 시각 전까지 취소할 수 있다(시작 1시간 전). 그 정각부터는 취소할 수 없다 |
-| `ticketReward` | number | 받을 예정인 면접권. 면접관 1, 면접자 0. 평가표 제출 조건을 마쳐야 실제로 지급한다 |
+| `room` | object | `id`, `title`, `scheduleType`, `status`(방 상태, 읽은 시각 기준), `startsAt`, `endsAt`(자유방에서 `null`인 경우는 [room.md](room.md#interviewroomresponse)), `intervieweeSeats`·`interviewerSeats`(각 `{total, remaining}`. 역할별 정원과 남은 자리, 채워진 수는 `total - remaining`) |
+| `waitingRoomOpensAt` | string | 대기실이 열리는 시각. **`startsAt`과 같다**. 자유방은 만든 시각이라 이미 열려 있다 |
+| `cancelableUntil` | string \| null | 이 시각 전까지 취소할 수 있다(시작 1시간 전). 그 정각부터는 취소할 수 없다. 자유방은 `null`이고 `room.status`가 `OPEN`인 동안 취소할 수 있다 |
+| `ticketReward` | number | 받을 예정인 면접권. 면접관 1, 면접자와 자유방 0. 평가표 제출 조건을 마쳐야 실제로 지급한다 |
 | `createdAt` | string | |
 
 ```json
@@ -29,6 +29,7 @@
   "room": {
     "id": 31,
     "title": "인성면접 A룸",
+    "scheduleType": "REGULAR",
     "status": "OPEN",
     "startsAt": "2026-12-03T11:00:00Z",
     "endsAt": "2026-12-03T11:50:00Z",
@@ -62,6 +63,8 @@
 
 면접자는 면접권 1장을 바로 쓰고, 면접관은 쓰지 않습니다. 시작 1시간 전 정각부터는 예약할 수 없습니다.
 
+[자유방](room.md#자유방)은 운영자가 시작하기 전까지 예약할 수 있고, 면접권과 서류를 확인하지 않습니다. 끝나지 않은 다른 자유방을 예약했으면 `ALREADY_RESERVED`입니다.
+
 여러 조건이 겹치면 **먼저 나온 오류 하나만** 줍니다.
 `400` → `NOT_ONBOARDED` → `MEMBER_RESTRICTED` → `404` → `RESERVATION_LOCKED` → `ALREADY_RESERVED` → `ROOM_FULL` → `PROFILE_INCOMPLETE`(면접자만) → `NOT_ENOUGH_TICKETS`(면접자만)
 
@@ -82,7 +85,7 @@
 | --- | --- | --- | --- |
 | `status` | string | | `RESERVED` `CANCELED` `ATTENDED` `NO_SHOW` 중 하나로 거른다. 없으면 모든 상태 |
 
-방 시작 시각 순, 같으면 예약 `id` 순입니다. 응답에 다른 회원 정보는 없습니다.
+방 시작 시각(자유방은 만든 시각) 순, 같으면 예약 `id` 순입니다. 응답에 다른 회원 정보는 없습니다.
 
 **에러**: `INVALID_REQUEST`, `FORBIDDEN`
 
@@ -111,6 +114,7 @@
 - 면접자 예약을 취소하면 면접권 1장이 돌아옵니다.
 - 이미 취소된 예약도 204입니다(운영자가 방을 먼저 취소한 경우 포함, 환불은 한 번뿐).
 - 시작 1시간 전 정각부터는 409 `RESERVATION_LOCKED`입니다.
+- 자유방은 운영자가 시작하기 전까지 취소할 수 있고(출석한 예약 포함) 돌려줄 면접권이 없습니다. 시작한 뒤에는 409 `RESERVATION_LOCKED`입니다.
 - 같은 방을 다시 예약하면 새 예약 ID가 생깁니다.
 
 **에러**: `FORBIDDEN`, `NOT_FOUND`, `RESERVATION_LOCKED`

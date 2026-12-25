@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation.repository
 
 import com.depromeet.core.reservation.domain.InterviewQuestion
+import com.depromeet.core.reservation.domain.ScheduleType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -9,7 +10,8 @@ import java.time.Instant
 /** 내 질문 보관함의 질문 한 줄 */
 interface ArchivedQuestion {
     val roomId: Long
-    val startsAt: Instant
+    val startsAt: Instant?
+    val scheduleType: ScheduleType
     val intervieweeReservationId: Long
     val question: String
     val intent: String
@@ -35,13 +37,13 @@ interface InterviewQuestionRepository : JpaRepository<InterviewQuestion, Long> {
     ): Int
 
     /**
-     * 내가 면접관으로 쓴 질문 전체. 방 시작이 [since] 이후인 것만, 최근 방부터, 같은 방에서는 면접자 예약 순서, 그 안에서는 화면 순서대로.
+     * 내가 면접관으로 쓴 질문 전체. 방 시작(자유방은 만든 시각)이 [since] 이후인 것만, 최근 방부터, 같은 방에서는 면접자 예약 순서, 그 안에서는 화면 순서대로.
      * 취소된 방·취소한 예약·취소하거나 탈퇴한 면접자의 질문은 뺀다. 질문 쓰기 API가 그 대상을 404로 막는 것과 같은 기준이다.
      */
     @Query(
         value =
             """
-            SELECT r.room_id AS roomId, ir.starts_at AS startsAt, q.interviewee_reservation_id AS intervieweeReservationId,
+            SELECT r.room_id AS roomId, ir.starts_at AS startsAt, ir.schedule_type AS scheduleType, q.interviewee_reservation_id AS intervieweeReservationId,
                    q.question AS question, q.intent AS intent, q.answer_guide AS answerGuide
             FROM interview_question q
             JOIN reservation r ON r.id = q.interviewer_reservation_id
@@ -49,9 +51,9 @@ interface InterviewQuestionRepository : JpaRepository<InterviewQuestion, Long> {
             JOIN reservation t ON t.id = q.interviewee_reservation_id
             JOIN member m ON m.id = t.member_id
             WHERE r.member_id = :memberId AND r.role = 'INTERVIEWER' AND r.status <> 'CANCELED'
-              AND ir.canceled_at IS NULL AND ir.starts_at >= :since
+              AND ir.canceled_at IS NULL AND coalesce(ir.starts_at, ir.opens_at) >= :since
               AND t.status <> 'CANCELED' AND m.status <> 'WITHDRAWN'
-            ORDER BY ir.starts_at DESC, ir.id DESC, q.interviewee_reservation_id, q.position
+            ORDER BY coalesce(ir.starts_at, ir.opens_at) DESC, ir.id DESC, q.interviewee_reservation_id, q.position
             """,
         nativeQuery = true,
     )

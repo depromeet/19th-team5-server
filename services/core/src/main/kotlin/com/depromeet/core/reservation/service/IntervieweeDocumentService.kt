@@ -79,7 +79,14 @@ class IntervieweeDocumentService(
             AuthorizationContext(memberId, roles, AuthorizationResource.Room(facts)),
             now,
         )
-        if (!EvaluationPolicy.isDocumentsOpenAt(room.startsAt, now)) throw BusinessException(ErrorCode.DOCUMENTS_NOT_OPEN)
+        if (!EvaluationPolicy.isDocumentsOpenAt(
+                room.waitingRoomOpensAt,
+                room.scheduledEndsAt,
+                now,
+            )
+        ) {
+            throw BusinessException(ErrorCode.DOCUMENTS_NOT_OPEN)
+        }
 
         val profiles = reservationRepository.findIntervieweeProfiles(checkNotNull(room.id))
         val participations = participationService.ofAll(profiles.map { it.memberId })
@@ -111,7 +118,7 @@ class IntervieweeDocumentService(
      */
     private fun documentOf(
         portfolio: Portfolio,
-        deadline: Instant,
+        deadline: Instant?,
     ): PortfolioDocument? =
         try {
             portfolioService.fileLinkOf(portfolio, deadline)?.let { link ->
@@ -122,14 +129,5 @@ class IntervieweeDocumentService(
             null
         }
 
-    private fun factsOf(room: InterviewRoom): RoomAuthorizationFacts {
-        val id = checkNotNull(room.id)
-        return RoomAuthorizationFacts(
-            roomId = id,
-            reservations = reservationRepository.findRoomFacts(id),
-            startsAt = room.startsAt,
-            interviewEndsAt = EvaluationPolicy.interviewEndsAt(room.startsAt),
-            evaluationDeadline = EvaluationPolicy.deadline(room.startsAt),
-        )
-    }
+    private fun factsOf(room: InterviewRoom) = RoomAuthorizationFacts.of(room, reservationRepository.findRoomFacts(checkNotNull(room.id)))
 }

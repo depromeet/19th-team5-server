@@ -78,7 +78,9 @@ class RoomCapacityService(
                 val room = roomRepository.findByIdForUpdate(roomId) ?: return@execute CapacityCheckResult.SKIPPED
                 val now = clock.instant()
                 if (room.canceledAt != null || room.capacityCheckedAt != null) return@execute CapacityCheckResult.SKIPPED
-                if (now < room.startsAt - RoomStatus.LOCK_BEFORE_START) return@execute CapacityCheckResult.SKIPPED
+                // 자유방은 예약 마감이 없어 인원을 검사하지 않는다 (INT-04)
+                val startsAt = room.startsAt ?: return@execute CapacityCheckResult.SKIPPED
+                if (now < startsAt - RoomStatus.LOCK_BEFORE_START) return@execute CapacityCheckResult.SKIPPED
 
                 val interviewees = reservationRepository.countTaken(roomId, ReservationRole.INTERVIEWEE.name).toInt()
                 val interviewers = reservationRepository.countTaken(roomId, ReservationRole.INTERVIEWER.name).toInt()

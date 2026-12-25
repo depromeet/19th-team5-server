@@ -6,6 +6,7 @@ import com.depromeet.core.notification.service.NotificationList
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.domain.RoomCancelReason
+import com.depromeet.core.reservation.domain.ScheduleType
 import io.swagger.v3.oas.annotations.media.Schema
 import java.time.Instant
 
@@ -20,11 +21,12 @@ data class NotificationResponse(
     val reservationId: Long,
     @field:Schema(example = "저녁 인성 면접")
     val roomTitle: String,
-    @field:Schema(description = "방 시작 시각", example = "2026-12-24T11:00:00Z")
-    val startsAt: Instant,
+    val scheduleType: ScheduleType,
+    @field:Schema(description = "방 시작 시각. 자유방은 null", example = "2026-12-24T11:00:00Z", nullable = true)
+    val startsAt: Instant?,
     @field:Schema(description = "방 취소 알림에만 있다", nullable = true)
     val cancelReason: RoomCancelReason?,
-    @field:Schema(description = "면접자의 방 취소 알림에만 있다. 면접권을 돌려받았는지", nullable = true)
+    @field:Schema(description = "면접자의 방 취소 알림에만 있다. 면접권을 돌려받았는지. 면접권을 쓰지 않는 자유방은 null", nullable = true)
     val ticketRefunded: Boolean?,
     val read: Boolean,
     val createdAt: Instant,
@@ -38,6 +40,7 @@ data class NotificationResponse(
                 roomId = notification.roomId,
                 reservationId = notification.reservationId,
                 roomTitle = item.room.title,
+                scheduleType = item.room.scheduleType,
                 startsAt = item.room.startsAt,
                 cancelReason = item.room.cancelReason.takeIf { notification.type == NotificationType.ROOM_CANCELED },
                 ticketRefunded = ticketRefunded(item),
@@ -49,8 +52,10 @@ data class NotificationResponse(
         /** 저장하지 않고 지금 예약 상태로 정한다. 취소 뒤에 이탈 보고가 오면 환불이 되돌려진다 (INT-11) */
         private fun ticketRefunded(item: NotificationWithRoom): Boolean? =
             item.reservation
-                .takeIf { item.notification.type == NotificationType.ROOM_CANCELED && it.role == ReservationRole.INTERVIEWEE }
-                ?.let { it.status == ReservationStatus.CANCELED }
+                .takeIf {
+                    item.notification.type == NotificationType.ROOM_CANCELED && it.role == ReservationRole.INTERVIEWEE &&
+                        !item.room.isOnDemand
+                }?.let { it.status == ReservationStatus.CANCELED }
     }
 }
 

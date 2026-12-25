@@ -16,8 +16,7 @@ interface NotificationWithRoom {
 
 interface ResultCandidate {
     val reservationId: Long
-    val roomId: Long
-    val startsAt: Instant
+    val room: InterviewRoom
 }
 
 // insert 쿼리는 새로 만든 알림의 회원 ID를 돌려준다. 결과를 받아야 해서 @Modifying을 붙이지 않는다
@@ -123,14 +122,14 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
         startsUntil: Instant,
     ): List<Long>
 
-    /** 시작 시각이 (startsAfter, now]인 방에서 결과 도착 알림이 아직 없는 면접자 예약. 열렸는지는 서비스가 판정한다 */
+    /** 시작 시각(자유방은 운영자가 시작한 시각)이 (startsAfter, now]인 방에서 결과 도착 알림이 아직 없는 면접자 예약. 열렸는지는 서비스가 판정한다 */
     @Query(
         """
-        select v.id as reservationId, v.roomId as roomId, r.startsAt as startsAt
+        select v.id as reservationId, r as room
         from Reservation v
             join InterviewRoom r on r.id = v.roomId
             join Member m on m.id = v.memberId
-        where r.canceledAt is null and r.startsAt > :startsAfter and r.startsAt <= :now
+        where r.canceledAt is null and coalesce(r.startsAt, r.startedAt) > :startsAfter and coalesce(r.startsAt, r.startedAt) <= :now
           and v.role = com.depromeet.core.reservation.domain.ReservationRole.INTERVIEWEE
           and v.status in (
               com.depromeet.core.reservation.domain.ReservationStatus.RESERVED,

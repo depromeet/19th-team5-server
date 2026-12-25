@@ -47,7 +47,7 @@ class NotificationScheduleService(
         val now = clock.instant()
         return repository
             .findResultCandidates(now - RESULT_WINDOW, now)
-            .groupBy { it.roomId }
+            .groupBy { checkNotNull(it.room.id) }
             .entries
             .sumOf { (roomId, candidates) -> createResults(roomId, candidates, now) }
     }
@@ -58,7 +58,7 @@ class NotificationScheduleService(
         now: Instant,
     ): Int =
         runCatching {
-            val opened = candidates.filter { resultService.isResultOpen(it.reservationId, roomId, it.startsAt, now) }
+            val opened = candidates.filter { resultService.isResultOpen(it.reservationId, roomId, it.room.scheduledEndsAt, now) }
             createAndPublish { opened.flatMap { repository.insertResultArrived(it.reservationId, now) } }
         }.onFailure { log.error("방 {}의 결과 도착 알림을 만들지 못했다", roomId, it) }
             .getOrDefault(0)

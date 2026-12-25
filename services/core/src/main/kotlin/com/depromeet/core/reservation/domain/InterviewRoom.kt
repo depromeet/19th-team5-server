@@ -12,6 +12,12 @@ import java.time.Instant
 
 enum class RoomType { PERSONALITY }
 
+/** 방의 운영 방식. [REGULAR]는 예약 시각대로 진행하고, [ON_DEMAND](시연용 자유방)는 운영자가 직접 시작한다 (RSV-12) */
+enum class ScheduleType {
+    REGULAR,
+    ON_DEMAND,
+}
+
 /** 방이 취소된 이유. 운영자 화면과 방 취소 알림이 보여 준다 */
 enum class RoomCancelReason {
     OPERATOR,
@@ -22,13 +28,14 @@ enum class RoomCancelReason {
  * 면접방. 운영자가 등록한다 (docs/design/reservation.md).
  * 상태는 저장하지 않고 [status]로 계산한다. 저장하는 상태는 취소([canceledAt]) 하나다.
  * 입력 규칙은 [InterviewRoomPolicy]가 확인한 뒤에 만든다.
+ * [startsAt] 없이 만든 방은 시연용 자유방이다. 방 종류에 따른 시각 차이는 이 클래스가 흡수한다.
  */
 @Entity
 @Table(name = "interview_room")
 class InterviewRoom(
     title: String,
     roomType: RoomType,
-    startsAt: Instant,
+    startsAt: Instant?,
     opensAt: Instant,
     intervieweeSeats: Int,
     interviewerSeats: Int,
@@ -48,8 +55,19 @@ class InterviewRoom(
     var roomType: RoomType = roomType
         protected set
 
-    @Column(nullable = false)
-    var startsAt: Instant = startsAt
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false)
+    var scheduleType: ScheduleType = if (startsAt == null) ScheduleType.ON_DEMAND else ScheduleType.REGULAR
+        protected set
+
+    /** 예약 시각. 자유방은 null이다 */
+    @Column
+    var startsAt: Instant? = startsAt
+        protected set
+
+    /** 운영자가 자유방의 면접을 시작한 시각. 정규방과 시작 전 자유방은 null이다 */
+    @Column
+    var startedAt: Instant? = null
         protected set
 
     @Column(nullable = false)
@@ -98,7 +116,19 @@ class InterviewRoom(
     var updatedAt: Instant = now
         protected set
 
-    fun status(now: Instant): RoomStatus = RoomStatus.of(startsAt, canceledAt, now)
+    val isOnDemand: Boolean get() = scheduleType == ScheduleType.ON_DEMAND
+
+    /** 대기실이 열리는 시각. 자유방은 만들자마자 열린다. 방을 시각 순으로 늘어놓을 때도 이 값을 쓴다 */
+    val waitingRoomOpensAt: Instant get() = startsAt ?: opensAt
+
+    /** 면접을 시작하는 시각. 시작 전 자유방은 null이다 */
+    val interviewStartsAt: Instant? get() = startsAt?.plus(RoomStatus.PREPARATION_LENGTH) ?: startedAt
+
+    /** 예정 종료 시각. 조기 종료는 반영하지 않는다. 시작 전 자유방은 null이다 */
+    val scheduledEndsAt: Instant? get() = interviewStartsAt?.plus(RoomStatus.INTERVIEW_LENGTH)
+
+    fun status(now: Instant): RoomStatus =
+        startsAt?.let { RoomStatus.of(it, canceledAt, now) } ?: RoomStatus.ofOnDemand(scheduledEndsAt, finishedAt, canceledAt, now)
 
     /** 운영자에게 보여 주는 상태. 일찍 끝난 방은 실제 종료 시각부터 `FINISHED`다 */
     fun statusForAdmin(now: Instant): RoomStatus {
@@ -114,6 +144,12 @@ class InterviewRoom(
             ReservationRole.INTERVIEWEE -> intervieweeSeats.toInt()
             ReservationRole.INTERVIEWER -> interviewerSeats.toInt()
         }
+
+    /** 자유방의 면접을 시작한다. 시작할 수 있는지는 호출하는 쪽이 본다 */
+    fun start(now: Instant) {
+        startedAt = now
+        updatedAt = now
+    }
 
     fun markCapacityChecked(now: Instant) {
         capacityCheckedAt = now

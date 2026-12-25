@@ -39,6 +39,7 @@ enum class Permission(
     ROOM_READ("room:read", AuthorizationRule.AUTHENTICATED),
     ROOM_CREATE("room:create", AuthorizationRule.ADMIN),
     ROOM_CANCEL("room:cancel", AuthorizationRule.ADMIN),
+    ROOM_START("room:start", AuthorizationRule.ADMIN),
     ROOM_REQUEST_CREATE("room-request:create", AuthorizationRule.MEMBER),
     ROOM_REQUEST_LIST("room-request:list", AuthorizationRule.ADMIN),
     ROOM_REQUEST_REVIEW("room-request:review", AuthorizationRule.ADMIN),

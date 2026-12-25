@@ -61,13 +61,23 @@ class AdminInterviewRoomController(
             NewRoom(
                 title = request.title!!,
                 roomType = request.roomType!!,
-                startsAt = request.startsAt!!,
+                startsAt = request.startsAt,
                 opensAt = request.opensAt,
                 intervieweeSeats = request.intervieweeSeats!!,
                 interviewerSeats = request.interviewerSeats!!,
                 roomRequestId = request.roomRequestId,
+                scheduleType = request.scheduleType,
             )
         return InterviewRoomResponse.from(service.create(adminId, room))
+    }
+
+    @PostMapping("/{roomId}/start")
+    override fun start(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable roomId: Long,
+    ): ResponseEntity<Void> {
+        service.start(access.check(jwt, Permission.ROOM_START), roomId)
+        return ResponseEntity.noContent().build()
     }
 
     @PostMapping("/{roomId}/cancel")

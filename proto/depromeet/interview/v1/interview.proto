@@ -63,15 +63,33 @@ message Interview {
   // where `{interview}` is a positive integer of 1 to 19 digits, for example
   // `interviews/31`.
   string name = 1;
-  // When seating begins.
+  // When seating begins. Always set if `schedule_type` is `REGULAR`. Not set
+  // if `schedule_type` is `ON_DEMAND` and the interview has not started.
   google.protobuf.Timestamp start_time = 2;
   // The members reserved for the interview.
   repeated Participant participants = 6;
   // How long the interview lasts, counted from `start_time`. Must be
   // positive.
   google.protobuf.Duration duration = 7;
-  // When the waiting room opens. Must not be after `start_time`.
+  // When the waiting room opens. Must not be after `start_time` if
+  // `start_time` is set.
   google.protobuf.Timestamp waiting_room_open_time = 8;
+
+  // How an interview is scheduled. New values may be added; the realtime
+  // server rejects a response with a value it does not know.
+  enum ScheduleType {
+    // Not set. The realtime server rejects a response with this value.
+    SCHEDULE_TYPE_UNSPECIFIED = 0;
+    // Runs on a fixed timetable.
+    REGULAR = 1;
+    // Starts when an administrator starts it. `start_time` is unknown until
+    // then, and participants can be added, removed, or change roles until
+    // then.
+    ON_DEMAND = 2;
+  }
+
+  // How the interview is scheduled.
+  ScheduleType schedule_type = 9;
 
   // The interview is no longer split into three parts, so the three duration
   // fields were replaced by `duration`. Their numbers and names must not be

@@ -40,6 +40,8 @@ func mustParsePages(names ...string) map[string]*template.Template {
 		"second":      func(t time.Time) string { return formatTime(t, secondLayout) },
 		"clock":       func(t time.Time) string { return formatTime(t, "15:04") },
 		"clockSecond": func(t time.Time) string { return formatTime(t, "15:04:05") },
+		"roomMinute":  func(t time.Time) string { return formatRoomTime(t, minuteLayout) },
+		"roomClock":   func(t time.Time) string { return formatRoomTime(t, "15:04") },
 		"day":         formatDay,
 		"weekday":     func(t time.Time) string { return weekdays[t.In(kst).Weekday()] },
 		"label":       label,
@@ -157,6 +159,14 @@ func formatTime(t time.Time, layout string) string {
 	return t.In(kst).Format(layout)
 }
 
+// formatRoomTime formats when a room starts. An on-demand room has no such time.
+func formatRoomTime(t time.Time, layout string) string {
+	if t.IsZero() {
+		return "99:99"
+	}
+	return formatTime(t, layout)
+}
+
 // formatDay returns the date of t as a heading.
 func formatDay(t time.Time) string {
 	t = t.In(kst)
@@ -184,18 +194,18 @@ var labels = map[string]string{
 	"OPERATOR": "운영자", "UNDERSTAFFED": "인원 미달",
 	"RESERVED": "예약", "ATTENDED": "출석", "NO_SHOW": "노쇼", "DROPPED_OUT": "중도 이탈",
 	"MEMBER": "본인 취소", "ROOM_CANCELED": "방 취소",
-	"INTERVIEWEE": "면접자", "INTERVIEWER": "면접관", "PERSONALITY": "인성 면접",
+	"INTERVIEWEE": "면접자", "INTERVIEWER": "면접관", "PERSONALITY": "인성 면접", "REGULAR": "정규방", "ON_DEMAND": "자유방",
 	"ACTIVE": "정상", "RESTRICTED": "이용 제한",
 
 	"CARRYOVER": "이월", "SIGNUP": "가입", "RESERVE": "예약", "REFUND": "환불", "REFUND_REVERSAL": "환불 취소", "REWARD": "보상",
 	"ADMIN_GRANT": "운영자 지급", "ADMIN_REVOKE": "운영자 회수",
 
-	"ROOM_CANCEL": "면접방 취소", "OUTAGE_COMPENSATE": "장애 보상", "ROOM_CREATE": "면접방 등록",
+	"ROOM_CANCEL": "면접방 취소", "OUTAGE_COMPENSATE": "장애 보상", "ROOM_CREATE": "면접방 등록", "ROOM_START": "면접 시작",
 	"TICKET_GRANT": "면접권 지급", "TICKET_REVOKE": "면접권 회수", "WARNING_CANCEL": "노쇼 경고 취소", "RESTRICTION_LIFT": "이용 제한 해제",
 	"NOTICE_CREATE": "공지사항 등록", "NOTICE_UPDATE": "공지사항 수정", "NOTICE_DELETE": "공지사항 삭제", "CHAT_DELETE": "메시지 삭제",
 
 	"title": "제목", "content": "본문", "pinned": "고정 여부", "deleted": "삭제 여부", "status": "상태",
-	"roomType": "면접 종류", "startsAt": "시작 시각", "opensAt": "공개 시각", "intervieweeSeats": "면접자 정원", "interviewerSeats": "면접관 정원",
+	"roomType": "면접 종류", "scheduleType": "운영 방식", "startsAt": "시작 시각", "opensAt": "공개 시각", "intervieweeSeats": "면접자 정원", "interviewerSeats": "면접관 정원",
 	"roomRequestId": "개설 요청 ID", "ticketBalance": "면접권 잔액", "warningCount": "경고 횟수", "restrictedUntil": "제한 만료 시각",
 }
 
@@ -248,7 +258,7 @@ func changeText(field string, v any) string {
 		return off
 	case string:
 		switch field {
-		case "status", "roomType":
+		case "status", "roomType", "scheduleType":
 			return label(v)
 		case "startsAt", "opensAt", "restrictedUntil":
 			if t, err := time.Parse(time.RFC3339, v); err == nil { // if NO error

@@ -270,12 +270,13 @@ sequenceDiagram
 - 테스트를 통과한 상태면 **`room.joined`를 받을 때마다 다시 보냅니다.** 응답이 없고, 끊긴 동안의 실패는 알 수 없기 때문입니다. 중복 전송은 무시됩니다.
 - 기록에 실패하면 `4012`, `4003`, `1013`으로 닫힙니다. `1013`은 다시 연결해 재전송합니다. 노쇼 판정 시각이 지났으면 재입장이 `4010`으로 닫힙니다.
 - 시연방에서는 무시됩니다.
+- 자유방(`scheduleType: "ON_DEMAND"`, [`RSV-12`](policy.md))에는 10분 제한이 없고, 면접이 끝날 때까지 보낼 수 있습니다.
 
 #### `RoomParticipant`
 
 | 필드 | 타입 | 생략 | 설명 |
 | --- | --- | --- | --- |
-| `participantId` | `string` | 불가 | 방 내부 참가자 ID. 서버 재시작 전까지 재입장해도 동일 (시연방은 방이 완전히 비면 초기화 가능) |
+| `participantId` | `string` | 불가 | 방 내부 참가자 ID. 서버 재시작 전까지 재입장해도 동일 (시연방과 시작 전 자유방은 방이 완전히 비면 초기화 가능) |
 | `nickname` | `string` | 불가 | 표시용 닉네임 |
 | `role` | `string` | 불가 | `"INTERVIEWER"` 또는 `"INTERVIEWEE"` |
 | `avatar` | `string` | 불가 | 아바타 번호 10진 문자열 (`"1"`, `"2"` 등). 면접관은 예약 ID 기준 고정 ([`MEM-05`](policy.md)) |
@@ -338,7 +339,7 @@ sequenceDiagram
 | 타입 | 방향 | 권한 | 수신 대상 | payload | 요약 |
 | --- | --- | --- | --- | --- | --- |
 | `interview.sit` | C → S | `INTERVIEWEE` | - | 없음 | `SEATING` 단계 착석 보고 (중복 무시) |
-| `interview.advanceStage` | C → S | `INTERVIEWER` | - | `{ expectedStage: string }` (필수) | 조기 종료(`INTERVIEWING` → `FINISHED`), 시연방 시작(`WAITING` → `SEATING`) |
+| `interview.advanceStage` | C → S | `INTERVIEWER` | - | `{ expectedStage: string }` (필수) | 조기 종료(`INTERVIEWING` → `FINISHED`), 시연방 시작(`WAITING` → `SEATING`). 자유방은 운영자가 시작한다 |
 | `interview.askQuestion` | C → S | `INTERVIEWER` | - | `{ targetParticipantId, text }` (필수) | `INTERVIEWING` 단계 질문 출제 |
 | `interview.state` | S → C | - | 입장 시 단건<br>변경 시 방 전체 | 아래 스키마 | 현재 진행 상태 스냅샷 |
 | `interview.error` | S → C | - | 본인 단건 | 공통 에러 | 검증·권한·단계·저장 오류 |
@@ -347,7 +348,7 @@ sequenceDiagram
 
 | 메시지 | 필드 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- | --- |
-| `advanceStage` | `expectedStage` | `string` | O | 현재 `stage`와 동일 값 (`"WAITING"`, `"SEATING"`, `"INTERVIEWING"`, `"FINISHED"`, `"CANCELED"`). 일반 방은 `INTERVIEWING → FINISHED`만, 시연방은 `WAITING → SEATING`도 허용 |
+| `advanceStage` | `expectedStage` | `string` | O | 현재 `stage`와 동일 값 (`"WAITING"`, `"SEATING"`, `"INTERVIEWING"`, `"FINISHED"`, `"CANCELED"`). 일반 방과 자유방은 `INTERVIEWING → FINISHED`만, 시연방은 `WAITING → SEATING`도 허용 |
 | `askQuestion` | `targetParticipantId` | `string` | O | 방에 남아 있는(`RECONNECTING` 포함) `INTERVIEWEE`의 `participantId` |
 | `askQuestion` | `text` | `string` | O | 빈 값·공백만 불가. 일반 방은 REST API 서버가 제어문자 불가·보이는 글자 200자 이하(글자당 최대 10 코드 포인트) 검증. 시연방은 빈 값/공백만 검사하고 저장 생략 |
 
@@ -372,7 +373,7 @@ sequenceDiagram
 | `stage` | `string` | 불가 | `"WAITING"`, `"SEATING"`, `"INTERVIEWING"`, `"FINISHED"`, `"CANCELED"` |
 | `serverTime` | `string` | 불가 | 현재 서버 시각 (RFC 3339 UTC 밀리초 3자리 고정, 예: `"2026-12-05T13:01:00.000Z"`) |
 | `stageStartTime` | `string` | 불가 | 현재 단계 시작 시각 (동일 형식) |
-| `stageEndTime` | `string` | 가능 | 현재 단계 종료 시각 (동일 형식). `FINISHED`, `CANCELED`, 시연방 `WAITING`에서는 생략. `SEATING`은 60초 |
+| `stageEndTime` | `string` | 가능 | 현재 단계 종료 시각 (동일 형식). `FINISHED`, `CANCELED`, 시연방·자유방 `WAITING`에서는 생략. `SEATING`은 60초 |
 | `seatedParticipantIds` | `string[]` | 불가 | 착석한 참가자 `participantId` 오름차순 목록 (`INTERVIEWING`부터는 전원 착석 표시) |
 | `autoSeated` | `boolean` | 불가 | 60초 만료로 `INTERVIEWING` 진입 시 `true` (`FINISHED`, `CANCELED`까지 유지) |
 | `currentQuestion` | `CurrentQuestion` | 가능 | 현재 질문이 있을 때만 포함 (`FINISHED`, `CANCELED` 진입 시 생략) |
@@ -414,6 +415,7 @@ sequenceDiagram
 - **남은 시간 계산**: `offset = Date.parse(serverTime) - Date.now()`, `remainingMs = Math.max(0, Date.parse(stageEndTime) - (Date.now() + offset))`
 - **착석과 아바타 분리**: `interview.sit`은 `space.move(pose: "SIT")`와 연동되지 않습니다. 3D 아바타도 앉히려면 `space.move`를 별도로 보내야 합니다(`SEATING` 진입 시 자동 착석되는 면접관도 `seatedParticipantIds`에만 반영).
 - **시연방 구분**: 별도 `isDemo` 플래그는 없으며 `WAITING`에서 `stageEndTime`이 생략됩니다. 시연방은 면접관이 `interview.advanceStage`로 `WAITING → SEATING`을 수동 시작합니다.
+- **자유방**: 운영자가 관리자 페이지에서 시작하면 2초 남짓 뒤에 `SEATING`의 `interview.state`가 옵니다. 그때까지 `WAITING`에 머물고 `stageEndTime`이 없습니다. 방 종류는 REST API의 `scheduleType`으로 구분합니다. 대기실에서 예약이 취소되면 `4003`, 방이 취소되면 `4012`로 닫힙니다.
 - **질문 저장 동시성**: 일반 방에서 이전 질문 저장이 끝나기 전에 새 `askQuestion`을 보내면 `question-pending`이 반환되며, 저장 실패 시 `interview.state`는 바뀌지 않습니다.
 
 #### 에러 (`interview.error`)
@@ -532,8 +534,9 @@ sequenceDiagram
 #### 5분 유예와 노쇼 · 중도 이탈 규칙
 
 - **유예 중**: WebSocket이 끊기면 `state`가 `"RECONNECTING"`으로 바뀌며 5분간 `participantId`, 음성 연결, 아바타 위치가 유지됩니다.
-- **중도 이탈 (`4010 NO_SHOW`)**: 일반 방(시연방 제외)의 `SEATING`/`INTERVIEWING` 중 5분 유예가 끝나면 중도 이탈이 확정되어 재입장이 차단됩니다. `room.leave`로 정상 퇴장해도 `room.participants`에서는 즉시 빠지지만 동일한 5분 이탈 타이머가 돕니다.
+- **중도 이탈 (`4010 NO_SHOW`)**: 일반 방(시연방, 자유방 제외)의 `SEATING`/`INTERVIEWING` 중 5분 유예가 끝나면 중도 이탈이 확정되어 재입장이 차단됩니다. `room.leave`로 정상 퇴장해도 `room.participants`에서는 즉시 빠지지만 동일한 5분 이탈 타이머가 돕니다.
 - **미출석 노쇼 (`4010 NO_SHOW`)**: 대기실 오픈 후 10분까지 마이크 테스트를 마치지 않은 예약자는 접속 중이어도 닫히고, 이후 입장도 차단됩니다.
+- **자유방**: `4010`으로 닫지 않습니다. 5분 유예가 끝나 목록에서 빠져도 면접이 끝날 때까지 다시 들어올 수 있습니다.
 - **종료 후**: `FINISHED`/`CANCELED`에서는 유예가 없어 끊기면 즉시 퇴장합니다.
 
 #### 도메인 간 연동 체크리스트

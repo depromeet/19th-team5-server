@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation.web
 
 import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.service.InterviewRecord
 import io.swagger.v3.oas.annotations.media.Schema
 import java.time.Instant
@@ -12,7 +13,11 @@ data class InterviewRecordResponse(
     val role: ReservationRole,
     @field:Schema(example = "인성면접 A룸")
     val roomTitle: String,
-    val startsAt: Instant,
+    @field:Schema(description = "자유방은 null", nullable = true)
+    val startsAt: Instant?,
+    val scheduleType: ScheduleType,
+    @field:Schema(description = "운영자가 자유방의 면접을 시작한 시각. 정규방은 null", nullable = true)
+    val startedAt: Instant?,
     @field:Schema(description = "면접 중 이 예약이 받았거나 낸 실시간 질문 수", example = "5")
     val questionCount: Int,
     @field:Schema(description = "결과가 열렸는가. 면접자 기록이 false면 키워드는 빈 배열이다. 면접관 기록은 항상 true", example = "true")
@@ -27,6 +32,8 @@ data class InterviewRecordResponse(
                 role = record.role,
                 roomTitle = record.roomTitle,
                 startsAt = record.startsAt,
+                scheduleType = record.scheduleType,
+                startedAt = record.startedAt,
                 questionCount = record.questionCount,
                 resultOpen = record.resultOpen,
                 keywords = record.keywords.map { ResultKeywordResponse(it.name, it.label, it.group.name) },

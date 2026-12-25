@@ -1,5 +1,6 @@
 package com.depromeet.core.reservation.web
 
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.service.FeedbackResult
 import io.swagger.v3.oas.annotations.media.Schema
 import java.time.Instant
@@ -8,7 +9,11 @@ import java.time.Instant
 data class ResultRoomResponse(
     @field:Schema(example = "인성면접 A룸")
     val title: String,
-    val startsAt: Instant,
+    @field:Schema(description = "자유방은 null", nullable = true)
+    val startsAt: Instant?,
+    val scheduleType: ScheduleType,
+    @field:Schema(description = "운영자가 자유방의 면접을 시작한 시각. 정규방은 null", nullable = true)
+    val startedAt: Instant?,
     @field:Schema(description = "실제 면접 종료 시각. 면접관 조기 종료를 반영하고, 종료 통지를 받지 못한 방은 시작 50분 뒤로 본다")
     val endedAt: Instant,
     @field:Schema(description = "실제 면접 진행 길이(분, 내림). 대기실 준비가 끝난 시각부터 종료까지이고 0 이상이다", example = "30")
@@ -68,7 +73,15 @@ data class ResultResponse(
     companion object {
         fun from(result: FeedbackResult): ResultResponse =
             ResultResponse(
-                room = ResultRoomResponse(result.room.title, result.room.startsAt, result.endedAt, result.durationMinutes),
+                room =
+                    ResultRoomResponse(
+                        result.room.title,
+                        result.room.startsAt,
+                        result.room.scheduleType,
+                        result.room.startedAt,
+                        result.endedAt,
+                        result.durationMinutes,
+                    ),
                 resultOpenedAt = result.resultOpenedAt,
                 interviewers =
                     result.interviewers.map { interviewer ->

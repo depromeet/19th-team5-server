@@ -23,7 +23,7 @@ import java.time.Instant
 
 /**
  * 설계: docs/design/question.md. 질문은 (내 면접관 예약, 면접자 예약) 쌍에 걸리고, 저장은 목록 전체를 바꾼다.
- * 시간 제한이 없다는 점은 이미 끝난 방에서 저장해 본다.
+ * 저장은 면접이 시작되면 마감한다 (QST-01).
  */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
@@ -196,14 +196,22 @@ class InterviewQuestionApiTest {
     }
 
     @Test
-    fun `이미 끝난 방에서도 저장하고 조회한다`() {
-        val finished = insertRoom(startsAt = Instant.now().minus(Duration.ofDays(1)))
-        insertReservation(finished, memberId("interviewer@example.com"), "INTERVIEWER")
-        val target = insertReservation(finished, memberId("a@example.com"), "INTERVIEWEE")
+    fun `면접이 시작되면 저장은 409이고 조회는 된다`() {
+        val waiting = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(19)))
+        insertReservation(waiting, memberId("interviewer@example.com"), "INTERVIEWER")
+        val target = insertReservation(waiting, memberId("a@example.com"), "INTERVIEWEE")
+        save(interviewerToken, target, item("시작 전", "의도"), roomId = waiting)
+        jdbc.update("UPDATE interview_room SET starts_at = starts_at - interval '1 minute' WHERE id = ?", waiting)
 
-        save(interviewerToken, target, item("끝난 뒤에도", "의도"), roomId = finished)
-
-        mockMvc.get(path(finished, target)) { bearer(interviewerToken) }.andExpect { jsonPath("$.items[0].question") { value("끝난 뒤에도") } }
+        mockMvc
+            .put(path(waiting, target)) {
+                bearer(interviewerToken)
+                json(body(item("시작 뒤", "의도")))
+            }.andExpect {
+                status { isConflict() }
+                jsonPath("$.code") { value("QUESTION_CLOSED") }
+            }
+        mockMvc.get(path(waiting, target)) { bearer(interviewerToken) }.andExpect { jsonPath("$.items[0].question") { value("시작 전") } }
     }
 
     @Test

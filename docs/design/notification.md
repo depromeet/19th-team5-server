@@ -1,6 +1,6 @@
 # 알림 설계
 
-담당: 노을 | 최종 갱신: 2026-12-24
+담당: 노을 | 최종 갱신: 2026-12-25
 
 ## 개요
 
@@ -61,7 +61,7 @@ core의 `notification` 모듈이 인앱 알림을 만들고, 목록·읽음 API�
 
 ### 시간 알림과 결과 도착: 1분 스케줄러
 
-`NotificationScheduler`가 `notification.interval`(기본 1분)마다 돈다. 「시작」은 `interview_room.starts_at`이다. 모든 유형에서 취소된 방과 탈퇴 회원은 뺀다.
+`NotificationScheduler`가 `notification.interval`(기본 1분)마다 돈다. 「시작」은 `interview_room.starts_at`이다. 자유방(`RSV-12`)은 이 값이 없어 `RESULT_ARRIVED`만 만들고, 후보는 `started_at`으로 찾는다. 모든 유형에서 취소된 방과 탈퇴 회원은 뺀다.
 
 | 유형 | 만드는 구간 | 대상 예약 (`RESERVED`, `ATTENDED`) | 추가 조건 |
 | --- | --- | --- | --- |
