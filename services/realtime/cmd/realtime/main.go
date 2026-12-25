@@ -38,6 +38,14 @@ const coreTokenEnv = "REALTIME_CORE_TOKEN"
 
 const coreCallTimeout = 5 * time.Second
 
+// Outcome reports are retried because core cannot always recover a lost one:
+// an on-demand interview that finished can start over, and members of an
+// interview canceled midway may not get their tickets back.
+const (
+	reportAttempts   = 5
+	reportRetryDelay = 5 * time.Second
+)
+
 type config struct {
 	httpAddr       string
 	voiceUDPAddr   string
@@ -158,6 +166,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	lobbyCore := lobbyClient{core: lobbypb.NewLobbyServiceClient(coreConn)}
 	var coreTracker asyncTracker
 
+	retryCtx, stopRetries := context.WithCancel(ctx)
 	roomSrv := room.NewServer(verifier, interviewCore, room.Options{
 		Logger:             logger,
 		OriginPatterns:     cfg.originPatterns,
@@ -170,7 +179,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
 			return space.NewRoom(send)
 		},
-		NewInterviewRoom: interviewRoomFactory(cfg.demoInterviewIDs, interviewCore, &coreTracker, logger),
+		NewInterviewRoom: interviewRoomFactory(retryCtx, cfg.demoInterviewIDs, interviewCore, &coreTracker, logger),
 	})
 	lobbySrv := lobby.NewServer(verifier, lobbyCore, lobby.Options{
 		Logger:         logger,
@@ -205,6 +214,8 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	case <-ctx.Done():
 		logger.Info("shutting down realtime server")
 	}
+	// The HTTP server may have failed with ctx still active.
+	stopRetries()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -278,13 +289,28 @@ type interviewReporter interface {
 // goroutine tracked by tracker. Questions are saved through reporter before the
 // room shares them. Rooms listed in demoInterviewIDs ignore their
 // start time, wait for an interviewer to start them, and report nothing.
-func interviewRoomFactory(demoInterviewIDs []string, reporter interviewReporter, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
-	report := func(ctx context.Context, interviewID, outcome string, call func(ctx context.Context) error) {
+//
+// A failed report is retried up to reportAttempts calls in total. Retries stop
+// when ctx is done, so that a shutdown does not wait for them.
+func interviewRoomFactory(ctx context.Context, demoInterviewIDs []string, reporter interviewReporter, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
+	report := func(roomCtx context.Context, interviewID, outcome string, call func(ctx context.Context) error) {
 		tracker.goRun(func() {
-			callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), coreCallTimeout)
-			defer cancel()
-			if err := call(callCtx); err != nil {
-				logger.WarnContext(ctx, "report interview outcome failed", "interviewId", interviewID, "outcome", outcome, "err", err)
+			for attempt := 1; ; attempt++ {
+				callCtx, cancel := context.WithTimeout(context.WithoutCancel(roomCtx), coreCallTimeout)
+				err := call(callCtx)
+				cancel()
+				if err == nil { // if NO error
+					return
+				}
+				logger.WarnContext(roomCtx, "report interview outcome failed", "interviewId", interviewID, "outcome", outcome, "attempt", attempt, "err", err)
+				if attempt == reportAttempts {
+					return
+				}
+				select {
+				case <-time.After(reportRetryDelay):
+				case <-ctx.Done():
+					return
+				}
 			}
 		})
 	}

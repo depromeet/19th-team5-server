@@ -210,6 +210,7 @@ RFC 6455 7.4.2절은 4000~4999를 애플리케이션끼리 미리 정해 쓰는 
 - `ReportDropout(name, member_id, dropout_time)`: 정규방의 `SEATING`·`INTERVIEWING` 중 5분 유예가 만료되어 중도 이탈이 확정되면 비동기로 core에 보고한다.
 - `FinishInterview(name, finish_time)`: 비시연방이 정상 종료 또는 면접관 조기 종료로 `FINISHED`에 들어가면 실제 종료 시각을 비동기로 core에 보고한다.
 - `CancelInterview(name, reason, cancel_time)`: 정규방에서 노쇼 판정 인원 미달(`INSUFFICIENT_PARTICIPANTS`)이나 진행 중 한쪽 역할 0명(`ROLE_EMPTY`)으로 방이 취소되면 비동기로 core에 보고한다.
+- `FinishInterview`와 `CancelInterview`는 실패하면 5초 뒤에 다시 보낸다. 모두 5번까지 보내고, 서버가 종료 중이면 다시 보내지 않는다. core는 같은 보고를 여러 번 받아도 한 번만 반영한다.
 
 ## 관련 결정
 
