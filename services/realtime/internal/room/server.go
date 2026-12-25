@@ -324,8 +324,10 @@ func (c *wsConn) close(code int, reason string) {
 // closeNow immediately closes the underlying socket without a close handshake.
 func (c *wsConn) closeNow() {
 	c.closeNowOnce.Do(func() {
+		// While close waits for its handshake, CloseNow only waits for close.
+		// Cancelling the read loop's context closes the socket and ends both.
+		c.cancel()
 		// Best-effort immediate close; the underlying connection may already be closed.
 		_ = c.ws.CloseNow()
-		c.cancel()
 	})
 }
