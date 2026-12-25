@@ -6,6 +6,7 @@ import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.reservation.domain.EvaluationKeyword
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.repository.AskedQuestionRepository
 import com.depromeet.core.reservation.repository.EvaluationRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
@@ -20,7 +21,9 @@ data class InterviewRecord(
     val reservationId: Long,
     val role: ReservationRole,
     val roomTitle: String,
-    val startsAt: Instant,
+    val startsAt: Instant?,
+    val scheduleType: ScheduleType,
+    val startedAt: Instant?,
     val questionCount: Int,
     /** 결과가 열렸는가. 면접관 기록은 내가 쓴 평가라 항상 true다 */
     val resultOpen: Boolean,
@@ -51,8 +54,8 @@ class InterviewRecordService(
         val attended =
             reservationRepository
                 .findAllWithRoom(memberId, listOf(ReservationStatus.ATTENDED))
-                .filter { it.room.startsAt >= since }
-                .sortedWith(compareByDescending<ReservationWithRoom> { it.room.startsAt }.thenByDescending { it.reservation.id })
+                .filter { it.room.waitingRoomOpensAt >= since }
+                .sortedWith(compareByDescending<ReservationWithRoom> { it.room.waitingRoomOpensAt }.thenByDescending { it.reservation.id })
         if (attended.isEmpty()) return emptyList()
 
         val ids = attended.map { checkNotNull(it.reservation.id) }
@@ -77,7 +80,7 @@ class InterviewRecordService(
             val open =
                 !isInterviewee ||
                     resultService.isOpen(
-                        found.room.startsAt,
+                        found.room.scheduledEndsAt,
                         now,
                         interviewersByRoom[reservation.roomId].orEmpty(),
                         rows.map { it.interviewerReservationId }.toSet(),
@@ -87,6 +90,8 @@ class InterviewRecordService(
                 role = reservation.role,
                 roomTitle = found.room.title,
                 startsAt = found.room.startsAt,
+                scheduleType = found.room.scheduleType,
+                startedAt = found.room.startedAt,
                 questionCount = questionCounts[id] ?: 0,
                 resultOpen = open,
                 keywords = if (open) topKeywords(rows.map { EvaluationKeyword.valueOf(it.code) }) else emptyList(),

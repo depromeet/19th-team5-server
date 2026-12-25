@@ -135,7 +135,7 @@ class ReservationPerformanceTest
                     fun checkTime() {
                         val from = System.nanoTime()
                         val length = RoomStatus.INTERVIEW_LENGTH
-                        val clash = reservations.existsOverlapping(memberId, room.startsAt - length, room.startsAt + length)
+                        val clash = reservations.existsOverlapping(memberId, room.startsAt!! - length, room.startsAt!! + length)
                         s.overlap = System.nanoTime() - from
                         if (clash) throw BusinessException(ErrorCode.ALREADY_RESERVED)
                     }

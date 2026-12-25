@@ -20,6 +20,7 @@ import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.domain.RoomCancelReason
 import com.depromeet.core.reservation.domain.RoomStatus
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.domain.TicketTransactionType
 import com.depromeet.core.reservation.repository.EvaluationRepository
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
@@ -50,7 +51,11 @@ data class AdminSeats(
 data class AdminRoom(
     val id: Long,
     val title: String,
-    val startsAt: Instant,
+    val scheduleType: ScheduleType,
+    /** 자유방은 null이다 */
+    val startsAt: Instant?,
+    /** 자유방의 면접을 시작한 시각 */
+    val startedAt: Instant?,
     val opensAt: Instant,
     val status: RoomStatus,
     val cancelReason: RoomCancelReason?,
@@ -97,15 +102,23 @@ class AdminInterviewRoomService(
     private val auditLogService: AuditLogService,
     private val clock: Clock,
 ) {
-    /** [date]는 한국 날짜, 없으면 오늘 */
+    /** [date]는 한국 날짜, 없으면 오늘. 오늘 목록에는 다른 날 만든 자유방도 끝나거나 취소될 때까지 나온다 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun list(
         date: LocalDate?,
         status: RoomStatus?,
     ): List<AdminRoom> {
         val now = clock.instant()
-        val (from, to) = InterviewRoomPolicy.dayRange(date ?: InterviewRoomPolicy.today(now))
-        val rooms = roomRepository.findAllOfDay(from, to).filter { status == null || it.statusForAdmin(now) == status }
+        val today = InterviewRoomPolicy.today(now)
+        val (from, to) = InterviewRoomPolicy.dayRange(date ?: today)
+        val ofDay = roomRepository.findAllOfDay(from, to)
+        val carriedOver =
+            if (date == null || date == today) {
+                roomRepository.findOnDemandCandidates().filter { it.opensAt < from && it.status(now) != RoomStatus.FINISHED }
+            } else {
+                emptyList()
+            }
+        val rooms = (carriedOver + ofDay).filter { status == null || it.statusForAdmin(now) == status }
         val roomIds = rooms.map { checkNotNull(it.id) }
         val participants = reservationRepository.findAllWithMember(roomIds).groupBy { it.reservation.roomId }
         val compensations = auditLogService.compensationsOf(roomIds)
@@ -137,10 +150,10 @@ class AdminInterviewRoomService(
     ) {
         AuditReasonPolicy.requireValid(reason)
         reservationRepository.findMemberIds(roomId).forEach { memberRepository.findByIdForReservation(it) }
-        roomRepository.findByIdForUpdate(roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
+        val room = roomRepository.findByIdForUpdate(roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
         val now = clock.instant()
         val participants = reservationRepository.findAllWithMember(listOf(roomId)).filter(::counted)
-        when (compensationStatusOf(participants, auditLogService.compensationsOf(listOf(roomId))[roomId])) {
+        when (compensationStatusOf(room, participants, auditLogService.compensationsOf(listOf(roomId))[roomId])) {
             CompensationStatus.COMPENSATED -> throw adminActionConflict("이미 장애 보상을 한 방입니다.")
             CompensationStatus.NOT_ELIGIBLE -> throw adminActionConflict("참가자 전원이 노쇼인 방만 보상할 수 있습니다.")
             CompensationStatus.AVAILABLE -> Unit
@@ -170,7 +183,9 @@ class AdminInterviewRoomService(
         return AdminRoom(
             id = checkNotNull(room.id),
             title = room.title,
+            scheduleType = room.scheduleType,
             startsAt = room.startsAt,
+            startedAt = room.startedAt,
             opensAt = room.opensAt,
             status = room.statusForAdmin(now),
             cancelReason = room.cancelReason,
@@ -179,7 +194,7 @@ class AdminInterviewRoomService(
                     AdminSeats(room.seatsOf(role), participants.count { it.reservation.role == role })
                 },
             noShowCount = participants.count(::noShow),
-            compensationStatus = compensationStatusOf(participants, compensation),
+            compensationStatus = compensationStatusOf(room, participants, compensation),
         )
     }
 
@@ -188,13 +203,15 @@ class AdminInterviewRoomService(
 
     private fun noShow(row: ReservationWithMember): Boolean = AdminReservationStatus.of(row.reservation) == AdminReservationStatus.NO_SHOW
 
+    /** 자유방은 노쇼에 경고가 없고 면접권도 쓰지 않아 보상할 것이 없다 */
     private fun compensationStatusOf(
+        room: InterviewRoom,
         participants: List<ReservationWithMember>,
         compensation: RoomCompensation?,
     ): CompensationStatus =
         when {
             compensation != null -> CompensationStatus.COMPENSATED
-            participants.isNotEmpty() && participants.all(::noShow) -> CompensationStatus.AVAILABLE
+            !room.isOnDemand && participants.isNotEmpty() && participants.all(::noShow) -> CompensationStatus.AVAILABLE
             else -> CompensationStatus.NOT_ELIGIBLE
         }
 

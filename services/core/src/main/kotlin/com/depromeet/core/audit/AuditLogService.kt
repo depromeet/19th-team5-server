@@ -165,7 +165,11 @@ class AuditLogService(
             admin = rs.member("admin"),
             action = AuditAction.valueOf(rs.getString("action")),
             member = rs.longOrNull("member_id")?.let { rs.member("member") },
-            room = rs.longOrNull("room_id")?.let { AuditedRoom(it, rs.getString("room_title"), rs.instant("room_starts_at")) },
+            room =
+                rs
+                    .longOrNull(
+                        "room_id",
+                    )?.let { AuditedRoom(it, rs.getString("room_title"), rs.getTimestamp("room_starts_at")?.toInstant()) },
             notice = rs.longOrNull("notice_id")?.let { AuditedNotice(it, rs.getString("notice_title")) },
             chatMessage = rs.longOrNull("chat_message_id")?.let { AuditedChatMessage(it, rs.instant("chat_sent_at")) },
             reason = rs.getString("reason"),

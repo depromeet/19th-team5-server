@@ -13,6 +13,7 @@ import java.util.UUID
 enum class AuditAction {
     ROOM_CANCEL,
     ROOM_CREATE,
+    ROOM_START,
     OUTAGE_COMPENSATE,
     TICKET_GRANT,
     TICKET_REVOKE,
@@ -57,7 +58,8 @@ data class AuditEntry(
 data class AuditedRoom(
     val id: Long,
     val title: String,
-    val startsAt: Instant,
+    /** 자유방은 null이다 */
+    val startsAt: Instant?,
 )
 
 data class AuditedNotice(

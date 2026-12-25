@@ -20,6 +20,7 @@ import com.depromeet.core.interview.service.InterviewQueryService
 import com.depromeet.core.member.domain.CareerLevel
 import com.depromeet.core.reservation.domain.InterviewQuestionPolicy
 import com.depromeet.core.reservation.domain.ReservationRole
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.service.AskedQuestionService
 import com.depromeet.core.reservation.service.CreateQuestionResult
 import com.depromeet.core.reservation.service.InterviewLifecycleService
@@ -244,8 +245,21 @@ class InterviewGrpcService(
                     .newBuilder()
                     .setSeconds(info.waitingRoomOpensAt.epochSecond)
                     .setNanos(info.waitingRoomOpensAt.nano),
-            ).setStartTime(Timestamp.newBuilder().setSeconds(info.startsAt.epochSecond).setNanos(info.startsAt.nano))
-            .setDuration(Duration.newBuilder().setSeconds(info.duration.seconds).setNanos(info.duration.nano))
+            ).setScheduleType(
+                when (info.scheduleType) {
+                    ScheduleType.REGULAR -> Interview.ScheduleType.REGULAR
+                    ScheduleType.ON_DEMAND -> Interview.ScheduleType.ON_DEMAND
+                },
+            ).apply {
+                info.startsAt?.let {
+                    startTime =
+                        Timestamp
+                            .newBuilder()
+                            .setSeconds(it.epochSecond)
+                            .setNanos(it.nano)
+                            .build()
+                }
+            }.setDuration(Duration.newBuilder().setSeconds(info.duration.seconds).setNanos(info.duration.nano))
             .addAllParticipants(
                 info.participants.map {
                     Participant

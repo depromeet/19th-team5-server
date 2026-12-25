@@ -3,6 +3,7 @@ package com.depromeet.core.reservation.service
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
 import com.depromeet.core.member.service.MemberService
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.repository.InterviewQuestionRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -20,7 +21,8 @@ data class ArchivedQuestionItem(
 /** 보관함의 한 묶음: 한 방에서 내가 쓴 질문들. 면접자는 구분하지 않는다 */
 data class QuestionArchiveGroup(
     val roomId: Long,
-    val startsAt: Instant,
+    val startsAt: Instant?,
+    val scheduleType: ScheduleType,
     val questions: List<ArchivedQuestionItem>,
 )
 
@@ -55,6 +57,7 @@ class QuestionArchiveService(
                 QuestionArchiveGroup(
                     roomId = first.roomId,
                     startsAt = first.startsAt,
+                    scheduleType = first.scheduleType,
                     questions = rows.map { ArchivedQuestionItem(it.question, it.intent, it.answerGuide) },
                 )
             }

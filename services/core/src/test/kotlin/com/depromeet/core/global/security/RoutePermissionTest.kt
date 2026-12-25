@@ -131,6 +131,7 @@ class RoutePermissionTest {
                 "GET /api/v1/admin/interview-rooms" to "admin-room:read",
                 "GET /api/v1/admin/interview-rooms/{roomId}" to "admin-room:read",
                 "POST /api/v1/admin/interview-rooms/{roomId}/cancel" to "room:cancel",
+                "POST /api/v1/admin/interview-rooms/{roomId}/start" to "room:start",
                 "POST /api/v1/admin/interview-rooms/{roomId}/compensate" to "room:compensate",
                 "POST /api/v1/admin/members/search" to "admin-member:read",
                 "GET /api/v1/admin/members/{memberId}" to "admin-member:read",

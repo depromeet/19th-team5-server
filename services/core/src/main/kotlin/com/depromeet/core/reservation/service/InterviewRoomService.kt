@@ -16,6 +16,7 @@ import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.RoomCancelReason
 import com.depromeet.core.reservation.domain.RoomStatus
 import com.depromeet.core.reservation.domain.RoomType
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.repository.InterviewRoomRepository
 import com.depromeet.core.reservation.repository.ReservationRepository
 import com.depromeet.core.reservation.repository.RoomRequestRepository
@@ -27,16 +28,17 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.math.max
 
-/** 방 등록 요청. 값은 아직 검사하지 않았다 */
+/** 방 등록 요청. 값은 아직 검사하지 않았다. 자유방은 시각과 개설 요청이 없다 */
 data class NewRoom(
     val title: String,
     val roomType: RoomType,
-    val startsAt: Instant,
+    val startsAt: Instant?,
     val opensAt: Instant?,
     val intervieweeSeats: Int,
     val interviewerSeats: Int,
     /** 개설 요청으로 만드는 방이면 그 요청. 방이 만들어지면 요청은 `OPENED`가 된다 */
     val roomRequestId: Long? = null,
+    val scheduleType: ScheduleType = ScheduleType.REGULAR,
 )
 
 /** 방과 그 방의 지금 상태, 역할별 남은 자리, 부른 회원의 취소되지 않은 예약 ID(없으면 null) */
@@ -74,16 +76,12 @@ class InterviewRoomService(
         request: NewRoom,
     ): RoomView {
         val now = clock.instant()
-        val startsAt = InterviewRoomPolicy.toStoredPrecision(request.startsAt)
-        val opensAt = InterviewRoomPolicy.toStoredPrecision(request.opensAt ?: InterviewRoomPolicy.defaultOpensAt(startsAt))
         val valid =
-            InterviewRoomPolicy.isFixedSlot(startsAt) &&
-                InterviewRoomPolicy.isValidTitle(request.title) &&
+            InterviewRoomPolicy.isValidTitle(request.title) &&
                 InterviewRoomPolicy.isValidSeats(request.intervieweeSeats) &&
-                InterviewRoomPolicy.isValidSeats(request.interviewerSeats) &&
-                InterviewRoomPolicy.isValidStart(startsAt, now) &&
-                InterviewRoomPolicy.isValidOpensAt(opensAt, startsAt)
+                InterviewRoomPolicy.isValidSeats(request.interviewerSeats)
         if (!valid) throw BusinessException(ErrorCode.INVALID_REQUEST)
+        val (startsAt, opensAt) = timesOf(request, now)
 
         return checkNotNull(
             transaction.execute {
@@ -114,6 +112,7 @@ class InterviewRoomService(
                         AuditChange.changed(
                             AuditChange("title", null, room.title),
                             AuditChange("roomType", null, room.roomType),
+                            AuditChange("scheduleType", null, room.scheduleType),
                             AuditChange("startsAt", null, room.startsAt),
                             AuditChange("opensAt", null, room.opensAt),
                             AuditChange("intervieweeSeats", null, room.intervieweeSeats),
@@ -129,9 +128,62 @@ class InterviewRoomService(
         )
     }
 
+    /** 검사한 시작 시각과 공개 시각. 자유방은 시작 시각이 없고 만드는 지금 공개한다 */
+    private fun timesOf(
+        request: NewRoom,
+        now: Instant,
+    ): Pair<Instant?, Instant> {
+        if (request.scheduleType == ScheduleType.ON_DEMAND) {
+            if (request.startsAt != null || request.opensAt != null || request.roomRequestId != null) {
+                throw BusinessException(ErrorCode.INVALID_REQUEST)
+            }
+            return null to InterviewRoomPolicy.toStoredPrecision(now)
+        }
+        val startsAt = InterviewRoomPolicy.toStoredPrecision(request.startsAt ?: throw BusinessException(ErrorCode.INVALID_REQUEST))
+        val opensAt = InterviewRoomPolicy.toStoredPrecision(request.opensAt ?: InterviewRoomPolicy.defaultOpensAt(startsAt))
+        val valid =
+            InterviewRoomPolicy.isFixedSlot(startsAt) &&
+                InterviewRoomPolicy.isValidStart(startsAt, now) &&
+                InterviewRoomPolicy.isValidOpensAt(opensAt, startsAt)
+        if (!valid) throw BusinessException(ErrorCode.INVALID_REQUEST)
+        return startsAt to opensAt
+    }
+
+    /**
+     * 자유방의 면접을 시작한다. realtime은 대기실에서 `GetInterview`로 시작을 안다.
+     * 예약과 취소도 방 행을 잠그므로 인원을 센 뒤 시작하기 전에 바뀌지 않는다.
+     */
+    fun start(
+        adminId: Long,
+        roomId: Long,
+    ) {
+        transaction.executeWithoutResult {
+            val room = repository.findByIdForUpdate(roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
+            if (!room.isOnDemand) throw adminActionConflict("정규방은 직접 시작할 수 없습니다.")
+            if (room.canceledAt != null) throw adminActionConflict("이미 취소된 방입니다.")
+            if (room.startedAt != null) throw adminActionConflict("이미 시작한 방입니다.")
+            if (ReservationRole.entries.any { reservationRepository.countTaken(roomId, it.name) == 0L }) {
+                throw adminActionConflict("면접자와 면접관이 1명 이상씩 예약해야 시작할 수 있습니다.")
+            }
+            val now = InterviewRoomPolicy.toStoredPrecision(clock.instant())
+            val before = room.statusForAdmin(now)
+            room.start(now)
+            auditLogService.record(
+                AuditEntry(
+                    adminId,
+                    AuditAction.ROOM_START,
+                    listOf(AuditChange("status", before, room.statusForAdmin(now))),
+                    roomId = roomId,
+                ),
+                now,
+            )
+        }
+    }
+
     /**
      * 방 행을 잠그고 취소한다. 이미 취소된 방과 시작한 방은 409.
      * 같은 트랜잭션에서 그 방의 `RESERVED` 예약을 모두 `ROOM_CANCELED`로 바꾼다. 면접자는 환불 내역도 함께 남는다.
+     * 자유방은 출석한 예약도 취소하고 환불 내역이 없다.
      */
     fun cancel(
         adminId: Long,
@@ -143,10 +195,14 @@ class InterviewRoomService(
             val room = repository.findByIdForUpdate(roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
             val now = clock.instant()
             if (room.canceledAt != null) throw adminActionConflict("이미 취소된 방입니다.")
-            if (now >= room.startsAt) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
+            if (now >= (room.startsAt ?: room.startedAt ?: Instant.MAX)) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
             val before = room.statusForAdmin(now)
             room.cancel(RoomCancelReason.OPERATOR, now)
-            reservationRepository.cancelAllOfRoom(roomId, now)
+            if (room.isOnDemand) {
+                reservationRepository.cancelAllOfOnDemandRoom(roomId, now)
+            } else {
+                reservationRepository.cancelAllOfRoom(roomId, now)
+            }
             notificationService.notifyRoomCanceled(roomId, now)
             auditLogService.record(
                 AuditEntry(
@@ -161,15 +217,22 @@ class InterviewRoomService(
         }
     }
 
-    /** [date]는 한국 날짜, 없으면 오늘. 공개됐고 취소되지 않은 방을 준다. 정원이 찬 방과 예약 마감이 지난 방도 준다(RSV-06). 예약 가능 여부는 `status`와 남은 자리로 본다 */
+    /** [date]는 한국 날짜, 없으면 오늘. 공개됐고 취소되지 않은 방을 준다. 정원이 찬 방과 예약 마감이 지난 방도 준다(RSV-06). 예약 가능 여부는 `status`와 남은 자리로 본다. 오늘 목록은 끝나지 않은 자유방으로 시작한다(RSV-06) */
     fun list(
         memberId: Long,
         date: LocalDate?,
     ): List<RoomView> {
         memberService.getActive(memberId)
         val now = clock.instant()
-        val (from, to) = InterviewRoomPolicy.dayRange(date ?: InterviewRoomPolicy.today(now))
-        val rooms = repository.findListed(from, to, now)
+        val today = InterviewRoomPolicy.today(now)
+        val (from, to) = InterviewRoomPolicy.dayRange(date ?: today)
+        val onDemand =
+            if (date == null || date == today) {
+                repository.findOnDemandCandidates().filter { it.status(now) != RoomStatus.FINISHED }
+            } else {
+                emptyList()
+            }
+        val rooms = onDemand + repository.findListed(from, to, now)
         if (rooms.isEmpty()) return emptyList()
         val taken = takenBy(rooms)
         val mine = myReservationIds(memberId, rooms)

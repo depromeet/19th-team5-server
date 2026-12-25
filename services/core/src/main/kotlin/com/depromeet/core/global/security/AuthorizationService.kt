@@ -85,8 +85,8 @@ class AuthorizationService(
         val room = resource.room ?: return false
         return isDocumentViewer(room, context.subjectId) &&
             hasReservationRole(room, resource.targetMemberId, ReservationRole.INTERVIEWEE) &&
-            !now.isBefore(room.startsAt) &&
-            !now.isAfter(room.evaluationDeadline)
+            !now.isBefore(room.waitingRoomOpensAt) &&
+            (room.evaluationDeadline == null || !now.isAfter(room.evaluationDeadline))
     }
 
     /** 서류를 보는 면접관. 중도 이탈해도 평가 마감까지 유지한다 (DOC-05). 이 예외는 서류 열람에만 쓴다 */
@@ -109,8 +109,8 @@ class AuthorizationService(
     ): Boolean {
         val room = roomFacts(context) ?: return false
         return isRoomParticipant(room, context.subjectId) &&
-            !now.isBefore(room.startsAt) &&
-            !now.isAfter(room.interviewEndsAt)
+            !now.isBefore(room.waitingRoomOpensAt) &&
+            (room.interviewEndsAt == null || !now.isAfter(room.interviewEndsAt))
     }
 
     private fun canSubmitEvaluation(
@@ -118,10 +118,12 @@ class AuthorizationService(
         now: Instant,
     ): Boolean {
         val action = roomAction(context) ?: return false
+        val endsAt = action.facts.interviewEndsAt ?: return false
+        val deadline = action.facts.evaluationDeadline ?: return false
         return hasReservationRole(action.facts, context.subjectId, ReservationRole.INTERVIEWER) &&
             hasReservationRole(action.facts, action.targetMemberId, ReservationRole.INTERVIEWEE) &&
-            !now.isBefore(action.facts.interviewEndsAt) &&
-            !now.isAfter(action.facts.evaluationDeadline)
+            !now.isBefore(endsAt) &&
+            !now.isAfter(deadline)
     }
 
     private fun isSelf(context: AuthorizationContext): Boolean = isOwner(context.subjectId, context.resource.ownerId())

@@ -92,23 +92,13 @@ class LikeService(
             Permission.LIKE_GIVE,
             AuthorizationContext(memberId, roles, AuthorizationResource.RoomAction(facts, target.memberId)),
         )
-        if (!resultService.isResultOpen(reservationId, mine.roomId, room.startsAt, clock.instant())) {
+        if (!resultService.isResultOpen(reservationId, mine.roomId, room.scheduledEndsAt, clock.instant())) {
             throw BusinessException(ErrorCode.RESULT_NOT_READY)
         }
         return target
     }
 
-    /** 권한 판단에 넘기는 방 참가 사실. 시각은 방 시작 시각에서 구한다 */
-    private fun factsOf(room: InterviewRoom): RoomAuthorizationFacts {
-        val id = checkNotNull(room.id)
-        return RoomAuthorizationFacts(
-            roomId = id,
-            reservations = reservationRepository.findRoomFacts(id),
-            startsAt = room.startsAt,
-            interviewEndsAt = EvaluationPolicy.interviewEndsAt(room.startsAt),
-            evaluationDeadline = EvaluationPolicy.deadline(room.startsAt),
-        )
-    }
+    private fun factsOf(room: InterviewRoom) = RoomAuthorizationFacts.of(room, reservationRepository.findRoomFacts(checkNotNull(room.id)))
 
     private companion object {
         val LIKEABLE_STATUSES = setOf(ReservationStatus.RESERVED, ReservationStatus.ATTENDED)

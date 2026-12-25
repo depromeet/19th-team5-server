@@ -102,7 +102,7 @@ class ResultService(
                 val evaluations = evaluationRepository.findAllByIntervieweeReservationIdOrderByInterviewerReservationId(reservationId)
                 val byInterviewer = evaluations.associateBy { it.interviewerReservationId }
                 val interviewers = evaluationRepository.findRoomInterviewers(reservation.roomId)
-                if (!isOpen(found.room.startsAt, now, interviewers, byInterviewer.keys)) {
+                if (!isOpen(found.room.scheduledEndsAt, now, interviewers, byInterviewer.keys)) {
                     throw BusinessException(ErrorCode.RESULT_NOT_READY)
                 }
                 val liked = likeRepository.findGivenInterviewerIds(reservationId).toSet()
@@ -111,11 +111,18 @@ class ResultService(
                         .findAllByIntervieweeReservationIdOrderByAskedAtAscIdAsc(reservationId)
                         .map { ResultQuestion(checkNotNull(it.id), it.text, it.askedAt) }
                 val finishedAt = roomRepository.findFinishedAt(reservation.roomId)
+                val endsAt = checkNotNull(found.room.scheduledEndsAt)
                 FeedbackResult(
                     room = found.room,
-                    endedAt = EvaluationPolicy.finishedAt(found.room.startsAt, finishedAt),
-                    durationMinutes = EvaluationPolicy.interviewMinutes(found.room.startsAt, finishedAt).toInt(),
-                    resultOpenedAt = openedAt(found.room.startsAt, interviewers, byInterviewer.mapValues { it.value.createdAt }),
+                    endedAt = EvaluationPolicy.finishedAt(endsAt, finishedAt),
+                    durationMinutes =
+                        EvaluationPolicy
+                            .interviewMinutes(
+                                checkNotNull(found.room.interviewStartsAt),
+                                endsAt,
+                                finishedAt,
+                            ).toInt(),
+                    resultOpenedAt = openedAt(endsAt, interviewers, byInterviewer.mapValues { it.value.createdAt }),
                     interviewers =
                         interviewers
                             .filter { it.status != ReservationStatus.CANCELED.name || it.reservationId in byInterviewer }
@@ -146,7 +153,7 @@ class ResultService(
     fun isResultOpen(
         intervieweeReservationId: Long,
         roomId: Long,
-        startsAt: Instant,
+        endsAt: Instant?,
         now: Instant,
     ): Boolean =
         checkNotNull(
@@ -156,26 +163,26 @@ class ResultService(
                         .findAllByIntervieweeReservationIdOrderByInterviewerReservationId(intervieweeReservationId)
                         .map { it.interviewerReservationId }
                         .toSet()
-                isOpen(startsAt, now, evaluationRepository.findRoomInterviewers(roomId), evaluatedBy)
+                isOpen(endsAt, now, evaluationRepository.findRoomInterviewers(roomId), evaluatedBy)
             },
         )
 
-    /** 결과 봉투와 면접 기록이 같은 공개 판정을 쓴다 */
+    /** 결과 봉투와 면접 기록이 같은 공개 판정을 쓴다. [endsAt]은 예정 종료 시각이고, 시작 전 자유방은 null이라 닫혀 있다 */
     fun isOpen(
-        startsAt: Instant,
+        endsAt: Instant?,
         now: Instant,
         interviewers: List<RoomInterviewer>,
         evaluatedBy: Set<Long>,
-    ): Boolean = EvaluationPolicy.isResultOpenAt(startsAt, now, allSubmitted(interviewers, evaluatedBy))
+    ): Boolean = endsAt != null && EvaluationPolicy.isResultOpenAt(endsAt, now, allSubmitted(interviewers, evaluatedBy))
 
     /** 결과가 열린 시각. [isOpen]이 참일 때만 부른다. [submittedAt]은 면접관 예약 ID별 평가표 제출 시각이다 */
     private fun openedAt(
-        startsAt: Instant,
+        endsAt: Instant,
         interviewers: List<RoomInterviewer>,
         submittedAt: Map<Long, Instant>,
     ): Instant =
         EvaluationPolicy.resultOpenedAt(
-            startsAt,
+            endsAt,
             required(interviewers).mapNotNull { submittedAt[it.reservationId] },
             allSubmitted(interviewers, submittedAt.keys),
         )

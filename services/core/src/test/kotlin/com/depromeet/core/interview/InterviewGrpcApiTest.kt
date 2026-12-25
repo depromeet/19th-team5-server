@@ -106,6 +106,25 @@ class InterviewGrpcApiTest {
         assertThat(get("interviews/$room", token = "old-token").name).isEqualTo("interviews/$room")
     }
 
+    // ---------- 운영 방식 ----------
+
+    @Test
+    fun `자유방은 시작하기 전에 start_time이 없고 시작하면 그 시각을 준다`() {
+        val regular = insertRoom()
+        val room = insertRoom()
+        jdbc.update("UPDATE interview_room SET schedule_type = 'ON_DEMAND', starts_at = NULL WHERE id = ?", room)
+
+        assertThat(get("interviews/$regular").scheduleType).isEqualTo(Interview.ScheduleType.REGULAR)
+        val before = get("interviews/$room")
+        assertThat(before.scheduleType).isEqualTo(Interview.ScheduleType.ON_DEMAND)
+        assertThat(before.hasStartTime()).isFalse()
+        assertThat(before.hasWaitingRoomOpenTime()).isTrue()
+
+        val startedAt = Instant.ofEpochSecond(Instant.now().epochSecond)
+        jdbc.update("UPDATE interview_room SET started_at = ? WHERE id = ?", Timestamp.from(startedAt), room)
+        assertThat(get("interviews/$room").startTime.seconds).isEqualTo(startedAt.epochSecond)
+    }
+
     // ---------- 이름 ----------
 
     @Test

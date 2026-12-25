@@ -4,6 +4,7 @@ import com.depromeet.core.reservation.domain.ReservationCancelReason
 import com.depromeet.core.reservation.domain.ReservationRole
 import com.depromeet.core.reservation.domain.ReservationStatus
 import com.depromeet.core.reservation.domain.RoomStatus
+import com.depromeet.core.reservation.domain.ScheduleType
 import com.depromeet.core.reservation.service.ReservationDetail
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotNull
@@ -26,10 +27,15 @@ data class ReservationRoomResponse(
     @field:Schema(example = "인성면접 A룸")
     val title: String,
     val status: RoomStatus,
-    @field:Schema(example = "2026-12-03T11:00:00Z")
-    val startsAt: Instant,
-    @field:Schema(description = "시작 시각 + 50분(대기실 20분 + 면접 30분)", example = "2026-12-03T11:50:00Z")
-    val endsAt: Instant,
+    val scheduleType: ScheduleType,
+    @field:Schema(description = "자유방은 null", example = "2026-12-03T11:00:00Z", nullable = true)
+    val startsAt: Instant?,
+    @field:Schema(
+        description = "예정 종료 시각. 시작 시각 + 50분(대기실 20분 + 면접 30분). 자유방은 시작하기 전에 null, 시작한 뒤에는 시작한 시각 + 30분",
+        example = "2026-12-03T11:50:00Z",
+        nullable = true,
+    )
+    val endsAt: Instant?,
     @field:Schema(description = "면접자 자리. `total`은 정원, `remaining`은 남은 자리. 채워진 수는 `total - remaining`")
     val intervieweeSeats: SeatsResponse,
     @field:Schema(description = "면접관 자리. 형식은 `intervieweeSeats`와 같다")
@@ -45,11 +51,15 @@ data class ReservationResponse(
     val cancelReason: ReservationCancelReason?,
     val role: ReservationRole,
     val room: ReservationRoomResponse,
-    @field:Schema(description = "대기실이 열리는 시각. 시작 시각과 같다", example = "2026-12-03T11:00:00Z")
+    @field:Schema(description = "대기실이 열리는 시각. 시작 시각과 같다. 자유방은 만든 시각이라 이미 열려 있다", example = "2026-12-03T11:00:00Z")
     val waitingRoomOpensAt: Instant,
-    @field:Schema(description = "이 시각 전까지 취소할 수 있다. 시작 1시간 전. 그 시각 정각부터는 취소할 수 없다", example = "2026-12-03T10:00:00Z")
-    val cancelableUntil: Instant,
-    @field:Schema(description = "받을 예정인 면접권. 면접관 1, 면접자 0. 평가표 제출 조건을 마쳐야 실제로 지급한다", example = "0")
+    @field:Schema(
+        description = "이 시각 전까지 취소할 수 있다. 시작 1시간 전. 그 시각 정각부터는 취소할 수 없다. 자유방은 null이고 방 `status`가 `OPEN`인 동안 취소할 수 있다",
+        example = "2026-12-03T10:00:00Z",
+        nullable = true,
+    )
+    val cancelableUntil: Instant?,
+    @field:Schema(description = "받을 예정인 면접권. 면접관 1, 면접자와 자유방 0. 평가표 제출 조건을 마쳐야 실제로 지급한다", example = "0")
     val ticketReward: Int,
     @field:Schema(example = "2026-12-01T12:00:00Z")
     val createdAt: Instant,
@@ -68,14 +78,15 @@ data class ReservationResponse(
                         id = checkNotNull(room.id),
                         title = room.title,
                         status = detail.roomStatus,
+                        scheduleType = room.scheduleType,
                         startsAt = room.startsAt,
-                        endsAt = room.startsAt + RoomStatus.SLOT_LENGTH,
+                        endsAt = room.scheduledEndsAt,
                         intervieweeSeats = SeatsResponse(room.seatsOf(ReservationRole.INTERVIEWEE), detail.intervieweeSeatsLeft),
                         interviewerSeats = SeatsResponse(room.seatsOf(ReservationRole.INTERVIEWER), detail.interviewerSeatsLeft),
                     ),
-                waitingRoomOpensAt = room.startsAt,
-                cancelableUntil = room.startsAt - RoomStatus.LOCK_BEFORE_START,
-                ticketReward = if (reservation.role == ReservationRole.INTERVIEWER) 1 else 0,
+                waitingRoomOpensAt = room.waitingRoomOpensAt,
+                cancelableUntil = room.startsAt?.minus(RoomStatus.LOCK_BEFORE_START),
+                ticketReward = if (reservation.role == ReservationRole.INTERVIEWER && !room.isOnDemand) 1 else 0,
                 createdAt = reservation.createdAt,
             )
         }

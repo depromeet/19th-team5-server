@@ -58,6 +58,7 @@ class ReservationService(
      * 검증 순서(명세): 온보딩 전 409 → 이용 제한 403 → 없는·공개 전 방 404 → 마감 409 `RESERVATION_LOCKED`
      * → 겹침 409 `ALREADY_RESERVED` → 자리 409 `ROOM_FULL` → (면접자) 서류 409 → (면접자) 면접권 409.
      * 여러 조건이 겹쳐도 먼저 나온 하나만 준다.
+     * 자유방은 겹침 대신 끝나지 않은 다른 자유방 예약이 있는지 보고, 서류와 면접권은 보지 않는다 (RSV-12).
      */
     fun create(
         memberId: Long,
@@ -78,14 +79,16 @@ class ReservationService(
                 val roomStatus = room.status(now)
                 if (roomStatus != RoomStatus.OPEN) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
 
-                val length = RoomStatus.SLOT_LENGTH
-                if (reservationRepository.existsOverlapping(memberId, room.startsAt - length, room.startsAt + length)) {
-                    throw BusinessException(ErrorCode.ALREADY_RESERVED)
-                }
+                val overlapping =
+                    room.startsAt?.let {
+                        reservationRepository.existsOverlapping(memberId, it - RoomStatus.SLOT_LENGTH, it + RoomStatus.SLOT_LENGTH)
+                    } ?: reservationRepository.existsUnfinishedOnDemand(memberId, now - RoomStatus.INTERVIEW_LENGTH)
+                if (overlapping) throw BusinessException(ErrorCode.ALREADY_RESERVED)
                 if (reservationRepository.countTaken(roomId, role.name) >= room.seatsOf(role)) {
                     throw BusinessException(ErrorCode.ROOM_FULL)
                 }
-                if (role == ReservationRole.INTERVIEWEE) {
+                val usesTicket = role == ReservationRole.INTERVIEWEE && !room.isOnDemand
+                if (usesTicket) {
                     if (!experienceService.hasAny(memberId) && !coverLetterService.hasAny(memberId) && !portfolioService.hasAny(memberId)) {
                         throw BusinessException(
                             ErrorCode.PROFILE_INCOMPLETE,
@@ -96,7 +99,7 @@ class ReservationService(
                 }
 
                 val reservation = reservationRepository.save(Reservation(roomId, memberId, role, now))
-                if (role == ReservationRole.INTERVIEWEE) {
+                if (usesTicket) {
                     reservationRepository.addTicketTransaction(
                         memberId,
                         TicketTransactionType.RESERVE.name,
@@ -109,7 +112,7 @@ class ReservationService(
             },
         )
 
-    /** 내 예약. 방 시작 시각 순, 같으면 예약 id 순. [status]가 없으면 모든 상태 */
+    /** 내 예약. 방 시작 시각(자유방은 만든 시각) 순, 같으면 예약 id 순. [status]가 없으면 모든 상태 */
     fun list(
         memberId: Long,
         status: ReservationStatus?,
@@ -124,7 +127,7 @@ class ReservationService(
                 .associate { (it.roomId to it.role) to it.taken }
         return found
             .map { f -> detailOf(f.reservation, f.room, f.room.status(now)) { taken[checkNotNull(f.room.id) to it.name] ?: 0L } }
-            .sortedWith(compareBy({ it.room.startsAt }, { it.reservation.id }))
+            .sortedWith(compareBy({ it.room.waitingRoomOpensAt }, { it.reservation.id }))
     }
 
     /** 남의 예약과 없는 예약은 같은 404 */
@@ -143,6 +146,7 @@ class ReservationService(
     /**
      * 취소. 이미 취소된 예약은 아무것도 하지 않고 성공한다(운영자가 방을 먼저 취소한 경우 포함).
      * 시작 1시간 전 정각부터와 `RESERVED`가 아닌 예약은 409 `RESERVATION_LOCKED`다.
+     * 자유방은 운영자가 시작하기 전까지 출석한 예약도 취소할 수 있다.
      * 면접자 예약이면 `CANCELED`가 되는 것과 함께 면접권 1장의 환불 내역이 남는다 (ADR-0063).
      */
     fun cancel(
@@ -158,7 +162,12 @@ class ReservationService(
             // 검사가 인원을 센 뒤에 커밋되는 취소가 없다. 잠금을 못 얻어 늦어진 취소는 마감 뒤이므로 409가 된다 (ADR-0049)
             val room = roomRepository.findByIdForUpdate(reservation.roomId) ?: throw BusinessException(ErrorCode.NOT_FOUND)
             val now = clock.instant()
-            val locked = now >= room.startsAt - RoomStatus.LOCK_BEFORE_START || reservation.status != ReservationStatus.RESERVED
+            if (room.isOnDemand) {
+                if (room.startedAt != null) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
+                reservationRepository.cancelOnDemandByMember(checkNotNull(reservation.id), now)
+                return@executeWithoutResult
+            }
+            val locked = now >= room.startsAt!! - RoomStatus.LOCK_BEFORE_START || reservation.status != ReservationStatus.RESERVED
             if (locked) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
             // 0행이면 위 확인 뒤에 운영자가 방을 취소한 것이다. 이미 취소된 것이므로 성공이다
             reservationRepository.cancelByMember(checkNotNull(reservation.id), now)

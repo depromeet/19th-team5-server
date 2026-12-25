@@ -21,10 +21,25 @@ enum class ReservationStatus {
 data class RoomAuthorizationFacts(
     val roomId: Long,
     val reservations: List<RoomReservationFact>,
-    val startsAt: Instant,
-    val interviewEndsAt: Instant,
-    val evaluationDeadline: Instant,
-)
+    val waitingRoomOpensAt: Instant,
+    /** 조기 종료를 반영한 종료 시각. 시작 전 자유방은 null이다 */
+    val interviewEndsAt: Instant?,
+    /** 시작 전 자유방은 null이다 */
+    val evaluationDeadline: Instant?,
+) {
+    companion object {
+        fun of(
+            room: InterviewRoom,
+            reservations: List<RoomReservationFact>,
+        ) = RoomAuthorizationFacts(
+            roomId = checkNotNull(room.id),
+            reservations = reservations,
+            waitingRoomOpensAt = room.waitingRoomOpensAt,
+            interviewEndsAt = room.scheduledEndsAt?.let { EvaluationPolicy.finishedAt(it, room.finishedAt) },
+            evaluationDeadline = room.scheduledEndsAt?.let(EvaluationPolicy::deadline),
+        )
+    }
+}
 
 /** 서류를 볼 면접자 한 명: 면접자 예약 ID와 그 회원의 공개 정보 */
 data class IntervieweeProfile(

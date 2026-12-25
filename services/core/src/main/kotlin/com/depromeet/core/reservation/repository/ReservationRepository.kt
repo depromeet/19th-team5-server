@@ -89,19 +89,19 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
     )
     fun findAllWithMember(roomIds: Collection<Long>): List<ReservationWithMember>
 
-    /** 운영자가 보는 회원의 예약 이력. 시작 시각 최신순이고 `(시작 시각, 예약 ID)`가 커서보다 작은 것만 준다 */
+    /** 운영자가 보는 회원의 예약 이력. 시작 시각(자유방은 만든 시각) 최신순이고 `(시각, 예약 ID)`가 커서보다 작은 것만 준다 */
     @Query(
         """
         select new com.depromeet.core.reservation.repository.ReservationWithRoom(v, r)
         from Reservation v, InterviewRoom r
         where r.id = v.roomId and v.memberId = :memberId
-          and (r.startsAt < :beforeStartsAt or (r.startsAt = :beforeStartsAt and v.id < :beforeId))
-        order by r.startsAt desc, v.id desc
+          and (coalesce(r.startsAt, r.opensAt) < :before or (coalesce(r.startsAt, r.opensAt) = :before and v.id < :beforeId))
+        order by coalesce(r.startsAt, r.opensAt) desc, v.id desc
         """,
     )
     fun findHistory(
         memberId: Long,
-        beforeStartsAt: Instant,
+        before: Instant,
         beforeId: Long,
         pageable: Pageable,
     ): List<ReservationWithRoom>
@@ -151,6 +151,21 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         memberId: Long,
         from: Instant,
         to: Instant,
+    ): Boolean
+
+    /** 취소되지도 끝나지도 않은 자유방에 이 회원의 취소되지 않은 예약이 있는지. [startedAfter] 이전에 시작한 방은 끝났다 (RSV-09) */
+    @Query(
+        """
+        select count(v) > 0 from Reservation v, InterviewRoom r
+        where r.id = v.roomId and v.memberId = :memberId
+          and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED
+          and r.startsAt is null and r.canceledAt is null and r.finishedAt is null
+          and (r.startedAt is null or r.startedAt > :startedAfter)
+        """,
+    )
+    fun existsUnfinishedOnDemand(
+        memberId: Long,
+        startedAfter: Instant,
     ): Boolean
 
     /**
@@ -322,6 +337,36 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
         now: Instant,
     )
 
+    /** 자유방의 본인 취소. 출석한 예약도 취소하고, 면접권을 쓰지 않았으므로 환불 내역이 없다. 방 행을 잠근 채 부른다 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        """
+        update Reservation v
+        set v.status = com.depromeet.core.reservation.domain.ReservationStatus.CANCELED,
+            v.cancelReason = com.depromeet.core.reservation.domain.ReservationCancelReason.MEMBER, v.updatedAt = :now
+        where v.id = :id and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED
+        """,
+    )
+    fun cancelOnDemandByMember(
+        id: Long,
+        now: Instant,
+    ): Int
+
+    /** 자유방의 방 취소. 나머지는 [cancelOnDemandByMember]와 같다 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        """
+        update Reservation v
+        set v.status = com.depromeet.core.reservation.domain.ReservationStatus.CANCELED,
+            v.cancelReason = com.depromeet.core.reservation.domain.ReservationCancelReason.ROOM_CANCELED, v.updatedAt = :now
+        where v.roomId = :roomId and v.status <> com.depromeet.core.reservation.domain.ReservationStatus.CANCELED
+        """,
+    )
+    fun cancelAllOfOnDemandRoom(
+        roomId: Long,
+        now: Instant,
+    ): Int
+
     /** 그 방의 취소되지 않은 예약자 회원 ID (ID 순). 노쇼 확정이 방 행보다 먼저 이 순서로 회원 행을 잠근다 */
     @Query(
         """
@@ -436,7 +481,7 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
 
     /**
      * 면접자·면접관 참여 횟수 (정책 MEM-08). [statuses] 상태이고 시작 시각이 [startedBefore] 이하인(끝난) 방의 예약을
-     * 회원과 역할별로 센다. 기록이 없는 회원·역할은 결과에 없다.
+     * 회원과 역할별로 센다. 시작 시각이 없는 자유방은 빠진다. 기록이 없는 회원·역할은 결과에 없다.
      */
     @Query(
         """

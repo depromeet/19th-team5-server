@@ -43,5 +43,19 @@ enum class RoomStatus {
                 now < startsAt + SLOT_LENGTH -> IN_PROGRESS
                 else -> FINISHED
             }
+
+        /** 시연용 자유방. 운영자가 시작하기 전에는 [endsAt]이 null이다. 조기 종료하면 바로 끝난 방이다 */
+        fun ofOnDemand(
+            endsAt: Instant?,
+            finishedAt: Instant?,
+            canceledAt: Instant?,
+            now: Instant,
+        ): RoomStatus =
+            when {
+                canceledAt != null -> CANCELED
+                endsAt == null -> OPEN
+                finishedAt != null || now >= endsAt -> FINISHED
+                else -> IN_PROGRESS
+            }
     }
 }

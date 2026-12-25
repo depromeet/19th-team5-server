@@ -31,7 +31,8 @@ data class EvaluationInterviewee(
 )
 
 data class EvaluationStatus(
-    val deadline: Instant,
+    /** 시작 전 자유방은 null이다 */
+    val deadline: Instant?,
     val interviewees: List<EvaluationInterviewee>,
 )
 
@@ -73,7 +74,7 @@ class EvaluationService(
         authorizationService.check(Permission.EVALUATION_READ, context(memberId, roles, AuthorizationResource.Room(factsOf(room))))
         val mine = checkNotNull(reservationRepository.findActiveReservation(roomId, memberId)) { "면접관 예약이 없다" }
         return EvaluationStatus(
-            deadline = EvaluationPolicy.deadline(room.startsAt),
+            deadline = room.scheduledEndsAt?.let(EvaluationPolicy::deadline),
             interviewees =
                 evaluationRepository.findTargets(roomId, checkNotNull(mine.id)).map {
                     EvaluationInterviewee(it.id, checkNotNull(it.nickname), it.submitted)
@@ -107,7 +108,8 @@ class EvaluationService(
                 val target = targets.firstOrNull { it.id == input.intervieweeId } ?: throw BusinessException(ErrorCode.NOT_FOUND)
 
                 val now = clock.instant()
-                if (!EvaluationPolicy.isOpenAt(room.startsAt, now, room.finishedAt)) throw BusinessException(ErrorCode.EVALUATION_CLOSED)
+                val open = room.scheduledEndsAt?.let { EvaluationPolicy.isOpenAt(it, now, room.finishedAt) } == true
+                if (!open) throw BusinessException(ErrorCode.EVALUATION_CLOSED)
                 authorizationService.check(
                     Permission.EVALUATION_SUBMIT,
                     context(memberId, roles, AuthorizationResource.RoomAction(facts, target.memberId)),
@@ -118,7 +120,8 @@ class EvaluationService(
                 evaluationRepository.save(Evaluation(mineId, target.id, input.keywords(), comment, now))
 
                 val submitted = targets.count { it.submitted } + 1
-                val granted = submitted == targets.size && reservationRepository.grantReward(mineId, now) == 1
+                // 자유방은 면접권을 주지 않는다 (TKT-03)
+                val granted = submitted == targets.size && !room.isOnDemand && reservationRepository.grantReward(mineId, now) == 1
                 EvaluationSubmitResult(submitted, targets.size, if (granted) 1 else 0)
             },
         )
@@ -127,17 +130,7 @@ class EvaluationService(
     private fun findRoom(roomId: Long): InterviewRoom =
         roomRepository.findById(roomId).orElseThrow { BusinessException(ErrorCode.NOT_FOUND) }
 
-    /** 권한 판단에 넘기는 방 참가 사실. 시각은 방 시작 시각에서 구한다 */
-    private fun factsOf(room: InterviewRoom): RoomAuthorizationFacts {
-        val id = checkNotNull(room.id)
-        return RoomAuthorizationFacts(
-            roomId = id,
-            reservations = reservationRepository.findRoomFacts(id),
-            startsAt = room.startsAt,
-            interviewEndsAt = EvaluationPolicy.finishedAt(room.startsAt, room.finishedAt),
-            evaluationDeadline = EvaluationPolicy.deadline(room.startsAt),
-        )
-    }
+    private fun factsOf(room: InterviewRoom) = RoomAuthorizationFacts.of(room, reservationRepository.findRoomFacts(checkNotNull(room.id)))
 
     private fun context(
         memberId: Long,

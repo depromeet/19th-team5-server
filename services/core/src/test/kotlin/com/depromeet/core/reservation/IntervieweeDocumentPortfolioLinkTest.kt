@@ -84,6 +84,16 @@ class IntervieweeDocumentPortfolioLinkTest {
         assertThat(storage.objects).hasSize(1)
     }
 
+    @Test
+    fun `시작 전 자유방은 마감이 없어도 읽기 링크를 준다`() {
+        jdbc.update("UPDATE interview_room SET schedule_type = 'ON_DEMAND', starts_at = NULL WHERE id = ?", room)
+        portfolio(memberId("a@example.com"), "포트폴리오.pdf", "portfolios/on-demand.pdf", Instant.now())
+
+        mockMvc
+            .get("/api/v1/interview-rooms/$room/interviewees") { header(HttpHeaders.AUTHORIZATION, "Bearer $interviewerToken") }
+            .andExpect { jsonPath("$.items[0].portfolios.length()") { value(1) } }
+    }
+
     private fun portfolio(
         memberId: Long,
         fileName: String,

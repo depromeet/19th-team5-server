@@ -35,8 +35,19 @@ interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
         now: Instant,
     ): List<InterviewRoom>
 
-    /** 운영자 목록: 하루 범위 안의 방 전부. 공개 전 방과 취소된 방도 준다 */
-    @Query("select r from InterviewRoom r where r.startsAt >= :from and r.startsAt < :to order by r.startsAt, r.id")
+    /** 취소되지 않았고 조기 종료하지 않은 자유방 (만든 순). 시간이 다 돼 끝난 방은 호출하는 쪽이 상태로 거른다 */
+    @Query("select r from InterviewRoom r where r.startsAt is null and r.canceledAt is null and r.finishedAt is null order by r.id")
+    fun findOnDemandCandidates(): List<InterviewRoom>
+
+    /** 운영자 목록: 하루 범위 안의 방 전부. 공개 전 방과 취소된 방도 준다. 자유방은 만든 날에 넣는다 */
+    @Query(
+        """
+        select r from InterviewRoom r
+        where (r.startsAt >= :from and r.startsAt < :to)
+          or (r.startsAt is null and r.opensAt >= :from and r.opensAt < :to)
+        order by coalesce(r.startsAt, r.opensAt), r.id
+        """,
+    )
     fun findAllOfDay(
         from: Instant,
         to: Instant,
@@ -82,6 +93,16 @@ interface InterviewRoomRepository : JpaRepository<InterviewRoom, Long> {
         afterId: Long,
         pageable: Pageable,
     ): List<AwaitingRoom>
+
+    /** 종료 보고 없이 [startedBefore] 이전에 시작한, 노쇼를 확정하지 않은 자유방. 커서 없이 모두 준다 */
+    @Query(
+        """
+        select r.id from InterviewRoom r
+        where r.startsAt is null and r.startedAt <= :startedBefore and r.attendanceCheckedAt is null
+        order by r.id
+        """,
+    )
+    fun findOnDemandAwaitingAttendanceCheck(startedBefore: Instant): List<Long>
 
     /** [findAwaitingCapacityCheck]와 [findAwaitingAttendanceCheck]의 한 줄 */
     interface AwaitingRoom {
