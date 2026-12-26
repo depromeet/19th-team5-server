@@ -47,7 +47,7 @@ class InterviewQuestionConcurrencyTest {
                     "(title, room_type, starts_at, opens_at, interviewee_seats, interviewer_seats, created_at, updated_at) " +
                     "VALUES ('A룸', 'PERSONALITY', ?, ?, 2, 2, now(), now()) RETURNING id",
                 Long::class.java,
-                Timestamp.from(Instant.now().plus(Duration.ofMinutes(30))),
+                Timestamp.from(Instant.now().minus(Duration.ofMinutes(5))),
                 Timestamp.from(Instant.now().minus(Duration.ofDays(1))),
             )!!
         val interviewerMember = jdbc.queryForObject("SELECT id FROM member WHERE email = 'interviewer@example.com'", Long::class.java)!!

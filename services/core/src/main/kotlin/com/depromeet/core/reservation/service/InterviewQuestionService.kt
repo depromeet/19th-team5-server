@@ -36,9 +36,9 @@ data class InterviewQuestionInput(
  * - 질문은 (내 면접관 예약, 면접자 예약) 쌍에 건다. 면접관마다 같은 면접자에게 각자 목록을 가진다
  * - 저장은 목록 전체를 바꾼다. 내 면접관 예약 행을 먼저 잠가, 같은 면접관의 저장이 서로의 지우기·넣기를 섞지 않게 한다 (ADR-0040과 같은 방식)
  * - 두 탭이 같은 목록을 고치면 나중에 도착한 저장이 이긴다. 버전 비교는 하지 않는다 (#84)
- * - 저장은 면접을 시작하는 시각에 마감한다. 조회는 막지 않는다 (QST-01)
+ * - 저장은 대기실이 열린 때부터 면접을 시작하기 전까지 받는다. 조회는 막지 않는다 (QST-01). 자유방은 만들자마자 대기실이 열린다
  *
- * 검증 순서: 400 → 없는 방·취소된 방 404 → 이 방 면접관이 아님 403 → 맡은 면접자가 아님 404 → (저장) 면접이 시작됨 409.
+ * 검증 순서: 400 → 없는 방·취소된 방 404 → 이 방 면접관이 아님 403 → 맡은 면접자가 아님 404 → (저장) 대기실이 열리기 전이거나 면접이 시작됨 409.
  */
 @Service
 class InterviewQuestionService(
@@ -81,6 +81,7 @@ class InterviewQuestionService(
         intervieweeId: Long,
         items: List<InterviewQuestionInput>,
     ): List<InterviewQuestion> {
+        if (items.size > InterviewQuestionPolicy.COUNT_MAX) throw BusinessException(ErrorCode.INVALID_REQUEST)
         val normalized = items.map(::validated)
         memberService.getActive(memberId)
         return checkNotNull(
@@ -95,6 +96,7 @@ class InterviewQuestionService(
                 requireTarget(roomId, mineId, intervieweeId)
 
                 val now = clock.instant()
+                if (now < room.waitingRoomOpensAt) throw BusinessException(ErrorCode.QUESTION_NOT_OPEN)
                 if (room.interviewStartsAt?.let { now >= it } == true) throw BusinessException(ErrorCode.QUESTION_CLOSED)
                 questionRepository.deleteSheet(mineId, intervieweeId)
                 questionRepository.saveAll(

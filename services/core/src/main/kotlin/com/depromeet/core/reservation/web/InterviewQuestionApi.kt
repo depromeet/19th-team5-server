@@ -4,6 +4,7 @@ import com.depromeet.core.global.error.ErrorCode.FORBIDDEN
 import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
 import com.depromeet.core.global.error.ErrorCode.NOT_FOUND
 import com.depromeet.core.global.error.ErrorCode.QUESTION_CLOSED
+import com.depromeet.core.global.error.ErrorCode.QUESTION_NOT_OPEN
 import com.depromeet.core.global.openapi.ApiErrorCodes
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -30,11 +31,11 @@ interface InterviewQuestionApi {
         summary = "면접자별 준비 질문 저장",
         description =
             "질문 목록 전체를 받아 통째로 바꾼다. 같은 내용을 다시 보내도 결과가 같고, 빈 배열은 목록을 비운다. " +
-                "질문과 의도는 필수(각 200글자), 모범 답변 방향은 선택(500글자)이다. 개수 제한은 없다. " +
+                "질문과 의도는 필수(각 200글자), 모범 답변 방향은 선택(500글자)이다. 면접자당 3개까지다. " +
                 "두 탭이 같은 목록을 고치면 나중에 도착한 저장이 이긴다. 저장된 목록을 그대로 돌려준다. " +
-                "면접이 시작되면(정규방은 시작 시각 + 20분, 자유방은 운영자가 시작한 때) 409",
+                "정규방은 대기실이 열리기 전(시작 시각 전)이나 면접이 시작된 뒤(시작 시각 + 20분부터), 자유방은 운영자가 시작한 뒤 409",
     )
-    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN, NOT_FOUND, QUESTION_CLOSED)
+    @ApiErrorCodes(INVALID_REQUEST, FORBIDDEN, NOT_FOUND, QUESTION_NOT_OPEN, QUESTION_CLOSED)
     fun save(
         jwt: Jwt,
         roomId: Long,
