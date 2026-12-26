@@ -57,7 +57,7 @@ class EvaluationApiTest {
         intervieweeAToken = signup("a@example.com")
         jdbc.update("UPDATE member SET nickname = '차분한 수달', avatar_id = 1, career_level = 'UNDER_1Y' WHERE email = 'a@example.com'")
         intervieweeA = insertReservation(room, memberId("a@example.com"), "INTERVIEWEE")
-        intervieweeB = insertReservation(room, insertMember("b@example.com", "조용한 고래"), "INTERVIEWEE")
+        intervieweeB = insertReservation(room, insertMember("b@example.com", "조용한 고래", avatarId = 2), "INTERVIEWEE")
     }
 
     // 인증
@@ -84,9 +84,11 @@ class EvaluationApiTest {
                 jsonPath("$.interviewees.length()") { value(2) }
                 jsonPath("$.interviewees[0].intervieweeId") { value(intervieweeA.toInt()) }
                 jsonPath("$.interviewees[0].nickname") { value("차분한 수달") }
+                jsonPath("$.interviewees[0].avatarId") { value(1) }
                 jsonPath("$.interviewees[0].submitted") { value(false) }
                 jsonPath("$.interviewees[1].intervieweeId") { value(intervieweeB.toInt()) }
                 jsonPath("$.interviewees[1].nickname") { value("조용한 고래") }
+                jsonPath("$.interviewees[1].avatarId") { value(2) }
             }
     }
 
@@ -483,14 +485,16 @@ class EvaluationApiTest {
         email: String,
         nickname: String,
         status: String = "ACTIVE",
+        avatarId: Int = 1,
     ): Long =
         jdbc.queryForObject(
             "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, career_level, created_at, updated_at) " +
-                "VALUES (?, '{bcrypt}h', 'MEMBER', ?, ?, 1, 'UNDER_1Y', now(), now()) RETURNING id",
+                "VALUES (?, '{bcrypt}h', 'MEMBER', ?, ?, ?, 'UNDER_1Y', now(), now()) RETURNING id",
             Long::class.java,
             email,
             status,
             nickname,
+            avatarId,
         )!!
 
     private fun insertRoom(startsAt: Instant): Long =

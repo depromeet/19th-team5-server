@@ -28,13 +28,14 @@
 | `deadline` | string | 평가표 마감 시각. 면접이 끝난 날 23:59:59(KST). 이 시각 정각까지 낼 수 있다 |
 | `interviewees[].intervieweeId` | number | 면접자 예약 ID |
 | `interviewees[].nickname` | string | |
+| `interviewees[].avatarId` | number | 아바타 번호 |
 | `interviewees[].submitted` | boolean | 이 면접관이 이미 냈는지 |
 
 ```json
 {
   "deadline": "2026-12-03T14:59:59Z",
   "interviewees": [
-    { "intervieweeId": 501, "nickname": "차분한 수달", "submitted": false }
+    { "intervieweeId": 501, "nickname": "차분한 수달", "avatarId": 1, "submitted": false }
   ]
 }
 ```

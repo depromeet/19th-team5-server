@@ -75,6 +75,7 @@ class IntervieweeDocumentApiTest {
                 jsonPath("$.items.length()") { value(2) }
                 jsonPath("$.items[0].intervieweeId") { value(interviewee1.toInt()) }
                 jsonPath("$.items[0].nickname") { value("차분한 수달") }
+                jsonPath("$.items[0].avatarId") { value(1) }
                 jsonPath("$.items[0].careerLevel") { value("UNDER_1Y") }
                 jsonPath("$.items[0].experiences.length()") { value(2) }
                 jsonPath("$.items[0].experiences[0].title") { value("좌석 예약 리디자인") }
@@ -86,6 +87,7 @@ class IntervieweeDocumentApiTest {
                 jsonPath("$.items[0].coverLetters[0].content") { value("자유 형식 내용") }
                 jsonPath("$.items[0].portfolios.length()") { value(0) }
                 jsonPath("$.items[1].intervieweeId") { value(interviewee2.toInt()) }
+                jsonPath("$.items[1].avatarId") { value(2) }
                 jsonPath("$.items[1].experiences.length()") { value(0) }
                 jsonPath("$.items[1].coverLetters.length()") { value(0) }
             }
@@ -374,7 +376,7 @@ class IntervieweeDocumentApiTest {
     ): Long =
         jdbc.queryForObject(
             "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, career_level, created_at, updated_at) " +
-                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', ?, 1, ?, now(), now()) RETURNING id",
+                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', ?, 2, ?, now(), now()) RETURNING id",
             Long::class.java,
             email,
             nickname,

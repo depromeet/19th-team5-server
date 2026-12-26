@@ -38,6 +38,8 @@ data class IntervieweeDocumentResponse(
     val intervieweeId: Long,
     @field:Schema(example = "차분한 수달")
     val nickname: String,
+    @field:Schema(description = "아바타 번호", example = "1")
+    val avatarId: Int,
     @field:Schema(example = "UNDER_1Y", nullable = true)
     val careerLevel: String?,
     @field:Schema(description = "면접자로 참여한 횟수", example = "3")
@@ -54,6 +56,7 @@ data class IntervieweeDocumentResponse(
             IntervieweeDocumentResponse(
                 intervieweeId = documents.reservationId,
                 nickname = documents.nickname,
+                avatarId = documents.avatarId,
                 careerLevel = documents.careerLevel?.name,
                 intervieweeCount = documents.participation.interviewee,
                 interviewerCount = documents.participation.interviewer,
