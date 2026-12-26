@@ -37,6 +37,8 @@ data class EvaluationIntervieweeResponse(
     val intervieweeId: Long,
     @field:Schema(example = "차분한 수달")
     val nickname: String,
+    @field:Schema(description = "아바타 번호", example = "1")
+    val avatarId: Int,
     @field:Schema(description = "이 면접관이 평가표를 이미 냈는지")
     val submitted: Boolean,
 )
@@ -51,7 +53,7 @@ data class EvaluationStatusResponse(
         fun from(status: EvaluationStatus) =
             EvaluationStatusResponse(
                 deadline = status.deadline,
-                interviewees = status.interviewees.map { EvaluationIntervieweeResponse(it.id, it.nickname, it.submitted) },
+                interviewees = status.interviewees.map { EvaluationIntervieweeResponse(it.id, it.nickname, it.avatarId, it.submitted) },
             )
     }
 }

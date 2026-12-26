@@ -46,6 +46,7 @@ data class IntervieweeProfile(
     val reservationId: Long,
     val memberId: Long,
     val nickname: String?,
+    val avatarId: Short?,
     val careerLevel: CareerLevel?,
 )
 
