@@ -200,7 +200,18 @@ SMTP_PASSWORD=<SES SMTP 비밀번호>
 EMAIL_FROM=no-reply@<메일 도메인>
 ```
 
-발송 한도는 이메일별이라 주소를 바꿔 가며 부르면 메일이 계속 나간다. 발송 API의 요청 제한을 넣기 전에는 실사용자를 받지 않는다.
+**SMTP를 켜기 전 선행 조건:** 발송 API에는 호출자별·전체 요청 제한이 있다([ADR-0066](docs/adr/0066-auth-limit-email-code-sends-by-caller-and-total.md)). 아래 "요청 제한의 비밀 헤더"를 먼저 끝낸다. 빠지면 FE 사용자 전체가 Vercel 주소 몇 개의 한도를 나눠 써서 정상 가입이 막힌다.
+
+#### 요청 제한의 비밀 헤더
+
+1. `openssl rand -hex 32`로 값을 만들어 서버 `.env`에 `ORIGIN_SECRET=<값>`으로 넣고 core를 다시 만든다. 레포, 채팅, Notion에 적지 않는다.
+2. FE의 Vercel 환경 변수 `ORIGIN_SECRET`에 같은 값을 넣고, [8. FE 연동](#8-fe-연동)의 `vercel.json`을 배포한다. 환경 변수만 넣으면 헤더가 붙지 않는다.
+3. 프리뷰 배포에서 확인한다. 로그인·화면 새로고침·알림 스트림이 그대로 동작해야 한다.
+4. 호출자가 IP별로 나뉘는지 확인한다. 아래 두 가지가 모두 맞아야 한다. 주소는 매번 다른 `@example.com`을 쓰고 `purpose`는 `PASSWORD_RESET`으로 한다(가입되지 않은 주소라 메일이 가지 않는다).
+   - 컴퓨터에서 `x-real-ip`를 매번 다른 값으로 넣어 21번 부르면 21번째가 `429 TOO_MANY_REQUESTS`다. 넣은 값이 무시된다는 뜻이다.
+   - 바로 이어서 다른 네트워크(휴대폰 LTE 등)에서 한 번 부르면 `204`다. 여기서 `429`면 사용자들이 Vercel 주소의 한도를 나눠 쓰는 것이다.
+
+   하나라도 다르면 `ORIGIN_SECRET`이 양쪽에서 같은지, `vercel.json`이 배포됐는지 확인하기 전에는 SMTP를 켜지 않는다.
 
 고정 코드와 SMTP를 함께 두거나, SMTP 값이 일부만 있거나, 둘 다 없으면 core가 켜지지 않는다. 켠 뒤에는 Gmail과 네이버 주소로 가입과 비밀번호 재설정을 해 보고 스팸함도 확인한다. 발송 실패는 응답에 드러나지 않으므로 `docker compose logs core | grep '인증 메일'`로 본다.
 
@@ -340,19 +351,33 @@ curl -N -H "Authorization: Bearer $TOKEN" https://<FE 도메인>/api/v1/notifica
 
 FE는 REST를 같은 출처 `/api`로 부르고 Vercel이 서버로 넘긴다. WebSocket은 서버에 직접 붙는다. 이유는 [인프라 설계](docs/design/infra.md) "공용 개발 서버".
 
-`vercel.json`(`/api` 규칙이 SPA 폴백보다 앞):
+`vercel.json`(`/api` 규칙이 SPA 폴백보다 앞). `/api` 요청에는 요청 제한이 쓰는 `X-Origin-Secret` 헤더를 붙인다([ADR-0066](docs/adr/0066-auth-limit-email-code-sends-by-caller-and-total.md)). [Vercel 문서](https://vercel.com/docs/rewrites)의 `routes` transforms를 따른 것이고 **아직 배포해 보지 않았다.** `routes`는 `rewrites`와 함께 쓰지 못할 수 있어 SPA 폴백까지 `routes`로 적는다.
 
 ```json
 {
-  "rewrites": [
-    { "source": "/api/:path*", "destination": "https://<도메인>/api/:path*" },
-    { "source": "/(.*)", "destination": "/index.html" }
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "https://<도메인>/api/$1",
+      "transforms": [
+        {
+          "type": "request.headers",
+          "op": "set",
+          "target": { "key": "x-origin-secret" },
+          "args": "$ORIGIN_SECRET",
+          "env": ["ORIGIN_SECRET"]
+        }
+      ]
+    },
+    { "handle": "filesystem" },
+    { "src": "/(.*)", "dest": "/index.html" }
   ]
 }
 ```
 
 | Vercel 환경 변수 | 값 |
 | --- | --- |
+| `ORIGIN_SECRET` | 서버 `.env`의 `ORIGIN_SECRET`과 같은 값. `VITE_`를 붙이지 않는다 |
 | `VITE_API_BASE_URL` | 비움 |
 | `VITE_REALTIME_URL` | `wss://<도메인>/ws` |
 | `VITE_DEMO_ROOM_IDS` | `<시연방 ID>,<시연방 ID>` (realtime의 `REALTIME_DEMO_INTERVIEW_IDS`와 같은 값) |

@@ -91,6 +91,8 @@ services:
       AUTH_EMAIL_SMTP_USERNAME: ${SMTP_USERNAME:-}
       AUTH_EMAIL_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       AUTH_EMAIL_FROM: ${EMAIL_FROM:-}
+      # FE 프록시(Vercel)가 X-Origin-Secret 헤더로 보내는 값. 맞을 때만 x-real-ip를 사용자 IP로 믿는다 (ADR-0066)
+      AUTH_ORIGIN_SECRET: ${ORIGIN_SECRET:-}
       # 시험 계정 비밀번호(dev.seed.password). 비우면 시험 데이터를 넣지 않으므로 기본값을 둔다
       DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-1234}
     ports:

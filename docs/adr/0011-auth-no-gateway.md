@@ -1,6 +1,6 @@
 # 게이트웨이 없이 core가 직접 요청 제한을 한다
 
-승인 | 2026-11-24 | 관련 RFC: 없음
+승인 (호출자 IP를 정하는 방법은 대체됨 → [ADR-0066](0066-auth-limit-email-code-sends-by-caller-and-total.md)) | 2026-11-24 | 관련 RFC: 없음
 
 ## 상황
 

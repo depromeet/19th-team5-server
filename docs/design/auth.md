@@ -1,6 +1,6 @@
 # 인증/인가 설계
 
-담당: 노을 | 최종 갱신: 2026-12-24
+담당: 노을 | 최종 갱신: 2026-12-25
 
 ## 개요
 
@@ -290,7 +290,13 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | 재발송 | 새 코드를 만들고 이전 코드는 무효로 한다. 오입력 횟수는 0으로 돌아가고 일일 한도에는 포함된다 |
 | 검증 토큰 | 이메일·용도에 묶인 일회용 랜덤 문자열. DB에는 해시만 저장한다. 유효 10분 (개발 임시값, 정책에 없음) |
 
-- 한도는 이메일 기준으로만 센다. IP 기준은 두지 않고 위 「비밀번호와 요청 제한」의 IP별 요청 제한으로 다룬다
+- 위 쿨타임과 일일 한도는 이메일 기준이다. 주소를 바꿔 가며 부르는 것은 아래 발송 요청 제한이 막는다([ADR-0066](../adr/0066-auth-limit-email-code-sends-by-caller-and-total.md)). 넘으면 `429 TOO_MANY_REQUESTS` + `Retry-After`다
+
+| 기준 | 한도 (개발 임시값, 정책에 없음) | 세는 대상 | 설정 (`auth.email.send-limit.*`) |
+| --- | --- | --- | --- |
+| 호출자 IP별 | 10분 20회, 하루 60회 | 형식 검증을 통과한 모든 발송 요청 | `caller-burst`, `caller-burst-window`, `caller-daily` |
+| 전체 | 1시간 100회, 하루 500회 | 쿨타임·일일 한도까지 통과한 요청(메일이 나가지 않는 요청 포함) | `global-hourly`, `global-daily` |
+
 - 만료된 코드와 토큰 행은 주기적으로 지운다 (`global/schedule` 스케줄러)
 - 검증 토큰을 쓰는 이유와 코드·토큰을 해시로 저장하는 이유는 [ADR-0056](../adr/0056-auth-pass-email-verification-by-token.md), 계정 존재 여부를 숨기는 이유는 [ADR-0057](../adr/0057-auth-hide-account-existence-in-email-verification.md)에 있다
 
@@ -311,6 +317,7 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | 409 | `TERMS_VERSION_MISMATCH` | `signup`의 `privacyConsent.version`이 지금 시행 중인 처리방침 버전이 아님 |
 | 429 | `EMAIL_CODE_COOLDOWN` | 재발송 쿨타임 60초 안 (`Retry-After`) |
 | 429 | `EMAIL_CODE_DAILY_LIMIT` | 일일 발송 5회 초과 |
+| 429 | `TOO_MANY_REQUESTS` | 호출자별 또는 전체 발송 요청 한도 초과 (`Retry-After`) |
 
 **메일 발송**: SMTP 호스트가 설정돼 있으면 Amazon SES에 SMTP(587, STARTTLS)로 보내고, 없으면 보내지 않는다([ADR-0062](../adr/0062-auth-send-verification-email-with-ses-smtp.md)). 가입용과 재설정용의 일반 텍스트 메일이며, 예약된 시험용 도메인(`.test`, `example.com`)에는 보내지 않는다. 타임아웃은 연결 5초, 읽기·쓰기 10초다. 발송 실패와 대기열(100개) 초과는 주소를 가린 로그만 남기고 재시도하지 않으며, 응답은 204다. 반송과 스팸 신고는 SES 계정 수준 차단 목록이 처리한다.
 
@@ -332,7 +339,7 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | 계정(이메일)별 실패 횟수 | 한 계정 비밀번호 대입 | 엄격. 넘으면 점점 늘어나는 지연 |
 | IP별 요청 수 | 한 곳에서 여러 계정 대입 | 느슨하게 (공유 IP 때문) |
 
-- 앞에 프록시가 없으므로 IP는 연결의 remote address를 쓰고 `X-Forwarded-For`는 믿지 않는다. IPv6는 /64 단위로 센다
+- 호출자 IP는 `ClientIpResolver`로 정한다. FE 프록시가 보낸 비밀 헤더가 맞으면 `x-real-ip`, 아니면 Caddy가 넣은 `X-Forwarded-For`(직접 연결한 상대가 사설 주소일 때만), 그 밖에는 remote address다. IPv6는 /64 단위로 센다([ADR-0066](../adr/0066-auth-limit-email-code-sends-by-caller-and-total.md))
 - 한도 값은 구현 때 정한다
 
 ### 가입 동의 (개인정보 처리방침)
@@ -421,3 +428,4 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 - [ADR-0056: 이메일 인증 결과는 일회용 검증 토큰으로 넘기고 코드와 토큰은 해시로 저장한다](../adr/0056-auth-pass-email-verification-by-token.md)
 - [ADR-0057: 이메일 인증 발송은 계정 존재 여부와 관계없이 같은 응답을 준다](../adr/0057-auth-hide-account-existence-in-email-verification.md)
 - [ADR-0062: 인증코드 메일은 Amazon SES에 SMTP로 보낸다](../adr/0062-auth-send-verification-email-with-ses-smtp.md)
+- [ADR-0066: 인증코드 발송은 호출자별 한도와 전체 한도로 제한하고, 호출자 IP는 비밀 헤더로 확인한다](../adr/0066-auth-limit-email-code-sends-by-caller-and-total.md)

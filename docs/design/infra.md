@@ -1,6 +1,6 @@
 # 인프라 설계
 
-담당: younghun | 최종 갱신: 2026-12-24
+담당: younghun | 최종 갱신: 2026-12-25
 
 ## 개요
 
@@ -103,6 +103,7 @@ flowchart LR
 | `DB_PASSWORD` | `core` | `postgres`(`POSTGRES_PASSWORD`), `core`(`SPRING_DATASOURCE_PASSWORD`) | DB 비밀번호. Postgres는 데이터 볼륨을 처음 만들 때만 적용하므로 기존 DB에서 바꾸려면 먼저 `ALTER ROLE core PASSWORD ...`를 실행한다([DEPLOY.md](../../DEPLOY.md)). 공개 레포의 기본값 `core`는 로컬 전용이라 `local`이 아닌 프로필의 core는 이 값이면 기동을 거부한다 |
 | `DEV_SEED_PASSWORD` | `1234` | `core` (`dev.seed.password`) | [시험 계정](dev-seed.md) 비밀번호. `local`이 아닌 프로필의 core는 기본값 `1234`이면 기동을 거부한다 |
 | `EMAIL_CODE_SECRET` | `local-dev-email-code-secret` | `core` (`AUTH_EMAIL_CODE_SECRET`) | 이메일 인증코드 HMAC 키([ADR-0056](../adr/0056-auth-pass-email-verification-by-token.md)). `local`이 아닌 프로필의 core는 비어 있거나 기본값이면 기동을 거부한다 |
+| `ORIGIN_SECRET` | (비어 있음) | `core` (`AUTH_ORIGIN_SECRET`) | FE 프록시가 `X-Origin-Secret` 헤더로 보내는 값. 맞을 때만 `x-real-ip`를 사용자 IP로 믿는다([ADR-0066](../adr/0066-auth-limit-email-code-sends-by-caller-and-total.md)). 비어 있으면 `x-real-ip`를 믿지 않는다 |
 | `EMAIL_FIXED_CODE` | `111111` | `core` (`AUTH_EMAIL_FIXED_CODE`) | 인증코드를 항상 이 값으로 만들고 메일은 보내지 않는다. SMTP를 켜기 전 dev 서버용이다. `SMTP_HOST`와 함께 두면 기동을 거부한다. 빈 값(`EMAIL_FIXED_CODE=`)이면 고정하지 않는다. `dev`가 아닌 프로필의 core는 값이 있으면 기동을 거부한다. 켜 두면 이메일만 알아도 그 계정의 비밀번호를 재설정할 수 있으므로 실사용자 데이터를 넣기 전에 끈다 |
 | `SMTP_HOST`, `SMTP_PORT` | (비어 있음), `587` | `core` (`AUTH_EMAIL_SMTP_HOST`, `..._PORT`) | 인증 메일을 보낼 SMTP 서버([ADR-0062](../adr/0062-auth-send-verification-email-with-ses-smtp.md)). 호스트가 비어 있으면 보내지 않는다. `local`이 아닌 프로필의 core는 호스트와 `EMAIL_FIXED_CODE`가 모두 비면 기동을 거부한다 |
 | `SMTP_USERNAME`, `SMTP_PASSWORD`, `EMAIL_FROM` | (비어 있음) | `core` (`AUTH_EMAIL_SMTP_USERNAME`, `..._PASSWORD`, `AUTH_EMAIL_FROM`) | SES SMTP 자격 증명과 보내는 주소. 호스트가 있으면 모두 필요하다. 서버 `.env`에만 둔다. 절차는 [DEPLOY.md](../../DEPLOY.md) "인증 메일" |
@@ -217,7 +218,7 @@ flowchart LR
 - **단일 VM, 백업 없음**: VM이나 `postgres-data` 볼륨을 잃으면 데이터가 사라진다.
 - **배포 중 끊김**: 새 버전을 띄우면 core와 함께 realtime이 재시작해 진행 중인 방과 음성이 모두 끊긴다. Caddy가 설정을 다시 읽어도(`reload`, 패키지 업그레이드) 열린 WebSocket이 모두 끊긴다(Caddy `reverse_proxy` "Streaming").
 - **방화벽 범위**: Lightsail 방화벽은 공인 IP로 오는 트래픽만 거른다. 같은 계정·리전에 다른 Lightsail 리소스나 피어링된 VPC를 두면 그쪽에서 8080·8081에 사설 IP로 닿는다.
-- **리버스 프록시 뒤의 remote address**: core가 보는 주소가 모든 요청에서 프록시 주소다. [ADR-0011](../adr/0011-auth-no-gateway.md)의 IP별 요청 제한을 구현하면 이 서버에서는 신뢰 프록시 설정 없이 동작하지 않는다.
+- **리버스 프록시 뒤의 remote address**: core가 보는 주소가 모든 요청에서 프록시 주소다. 요청 제한은 `ORIGIN_SECRET`을 서버와 FE 프록시에 함께 넣어야 Vercel을 거친 사용자를 IP별로 나눈다([ADR-0066](../adr/0066-auth-limit-email-code-sends-by-caller-and-total.md)).
 - **443만 열린 네트워크**: TURN이 없어 음성이 붙지 않는다([음성 통화 설계](voice.md)). UDP가 막힌 네트워크의 ICE-TCP 경로는 이 서버에서 아직 시험하지 않았다.
 
 ## 관련 결정

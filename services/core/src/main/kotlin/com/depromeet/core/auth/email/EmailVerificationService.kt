@@ -39,6 +39,7 @@ class EmailVerificationService(
     private val memberRepository: MemberRepository,
     private val properties: EmailVerificationProperties,
     private val events: ApplicationEventPublisher,
+    private val sendLimiter: EmailSendLimiter,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -81,6 +82,8 @@ class EmailVerificationService(
                 )
             }
             if (verification.sentCountOn(today) >= properties.dailyLimit) throw BusinessException(ErrorCode.EMAIL_CODE_DAILY_LIMIT)
+            // 주소별 검사를 통과한 뒤에 센다. 넘으면 트랜잭션이 롤백되어 코드도 쿨타임도 남지 않는다
+            sendLimiter.acquireForAll()
 
             val code = newCode()
             verification.issueCode(codeHash(email, purpose, code), now.plus(properties.codeTtl), now, today)
