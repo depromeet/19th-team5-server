@@ -23,7 +23,7 @@ import java.time.Instant
 
 /**
  * 설계: docs/design/question.md. 질문은 (내 면접관 예약, 면접자 예약) 쌍에 걸리고, 저장은 목록 전체를 바꾼다.
- * 저장은 면접이 시작되면 마감한다 (QST-01).
+ * 저장은 대기실이 열린 때부터 면접이 시작되기 전까지 받고, 면접자당 3개까지다 (QST-01).
  */
 @Import(TestcontainersConfiguration::class)
 @SpringBootTest
@@ -53,7 +53,7 @@ class InterviewQuestionApiTest {
         interviewer2Token = signup("interviewer2@example.com")
         intervieweeToken = signup("a@example.com")
         outsiderToken = signup("outsider@example.com")
-        room = insertRoom(startsAt = Instant.now().plus(Duration.ofMinutes(30)))
+        room = insertRoom(startsAt = Instant.now().minus(Duration.ofMinutes(5)))
         insertReservation(room, memberId("interviewer@example.com"), "INTERVIEWER")
         insertReservation(room, memberId("interviewer2@example.com"), "INTERVIEWER")
         interviewee1 = insertReservation(room, memberId("a@example.com"), "INTERVIEWEE")
@@ -212,6 +212,44 @@ class InterviewQuestionApiTest {
                 jsonPath("$.code") { value("QUESTION_CLOSED") }
             }
         mockMvc.get(path(waiting, target)) { bearer(interviewerToken) }.andExpect { jsonPath("$.items[0].question") { value("시작 전") } }
+    }
+
+    @Test
+    fun `대기실이 열리기 전에는 저장이 409이고 조회는 된다`() {
+        val upcoming = insertRoom(startsAt = Instant.now().plus(Duration.ofMinutes(1)))
+        insertReservation(upcoming, memberId("interviewer@example.com"), "INTERVIEWER")
+        val target = insertReservation(upcoming, memberId("a@example.com"), "INTERVIEWEE")
+
+        mockMvc
+            .put(path(upcoming, target)) {
+                bearer(interviewerToken)
+                json(body(item("열리기 전", "의도")))
+            }.andExpect {
+                status { isConflict() }
+                jsonPath("$.code") { value("QUESTION_NOT_OPEN") }
+            }
+        mockMvc.get(path(upcoming, target)) { bearer(interviewerToken) }.andExpect {
+            status { isOk() }
+            jsonPath("$.items.length()") { value(0) }
+        }
+        assertThat(count()).isZero()
+    }
+
+    @Test
+    fun `면접자당 3개까지 저장하고 4개부터는 400이며 기존 목록은 그대로다`() {
+        save(interviewerToken, interviewee1, item("하나", "의도"), item("둘", "의도"), item("셋", "의도"))
+
+        mockMvc
+            .put(path(room, interviewee1)) {
+                bearer(interviewerToken)
+                json(body(item("1", "의도"), item("2", "의도"), item("3", "의도"), item("4", "의도")))
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("INVALID_REQUEST") }
+            }
+        // 상한은 면접자마다 따로 센다
+        save(interviewerToken, interviewee2, item("하나", "의도"), item("둘", "의도"), item("셋", "의도"))
+        assertThat(count()).isEqualTo(6)
     }
 
     @Test

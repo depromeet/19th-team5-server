@@ -20,7 +20,7 @@ data class QuestionItemRequest(
 @Schema(description = "질문 목록 전체. 빈 배열을 보내면 목록이 비워진다")
 data class SaveQuestionsRequest(
     @field:NotNull
-    @field:Schema(description = "화면 순서대로. 개수 제한은 없다")
+    @field:Schema(description = "화면 순서대로. 면접자당 3개까지")
     val items: List<QuestionItemRequest?>?,
 ) {
     /** 목록 안의 null 원소, 빠진 필드는 400이라 호출하는 쪽이 null을 받으면 400으로 바꾼다 */

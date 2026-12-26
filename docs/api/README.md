@@ -175,6 +175,7 @@ Authorization: Bearer eyJhbGciOi...
 | `ALREADY_RESERVED` | 409 | 같은 방이나 시간이 겹치는 방에 이미 예약함. 자유방은 끝나지 않은 다른 자유방을 이미 예약함 | 겹침 안내 |
 | `NOT_ENOUGH_TICKETS` | 409 | 면접자 예약인데 면접권 부족 | 면접권 부족 안내 |
 | `PROFILE_INCOMPLETE` | 409 | 면접자 예약 전에 경험·자소서·포트폴리오가 하나도 없음 | `requiredOneOf`의 서류 등록 화면으로 |
+| `QUESTION_NOT_OPEN` | 409 | 정규방 대기실이 열리기 전에 사전 질문을 저장함 | 대기실이 열린 뒤에 쓰도록 안내 |
 | `QUESTION_CLOSED` | 409 | 면접이 시작된 뒤 사전 질문을 저장함 | 자동 저장을 멈추고 마감 안내 |
 | `EVALUATION_CLOSED` | 409 | 평가표를 낼 수 있는 시간이 아님(면접 종료 전, 마감 후) | 마감 안내 |
 | `ALREADY_EVALUATED` | 409 | 이미 평가표를 낸 면접자 | 제출 완료로 표시 |

@@ -43,6 +43,7 @@ class ErrorCodeSpecTest {
             "NOT_ENOUGH_TICKETS" to 409,
             "PROFILE_INCOMPLETE" to 409,
             "EVALUATION_CLOSED" to 409,
+            "QUESTION_NOT_OPEN" to 409,
             "QUESTION_CLOSED" to 409,
             "ALREADY_EVALUATED" to 409,
             "RESULT_NOT_READY" to 409,
