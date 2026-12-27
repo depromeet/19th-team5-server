@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | `intervieweeId` | number | 면접자 **예약** ID. 평가표 제출의 `intervieweeId`, 준비 질문 URL의 `{intervieweeId}`와 같다 |
 | `nickname` | string | |
+| `avatarId` | number | 아바타 번호 |
 | `careerLevel` | string \| null | `UNDER_1Y` `Y1_TO_3` `OVER_3Y`. 선택 입력이라 `null`일 수 있다 |
 | `intervieweeCount` | number | 면접자로 참여한 횟수 |
 | `interviewerCount` | number | 면접관으로 참여한 횟수 |
@@ -31,6 +32,7 @@
     {
       "intervieweeId": 501,
       "nickname": "차분한 수달",
+      "avatarId": 1,
       "careerLevel": "UNDER_1Y",
       "intervieweeCount": 3,
       "interviewerCount": 1,

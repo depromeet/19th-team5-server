@@ -27,6 +27,7 @@ import java.time.Instant
 data class EvaluationInterviewee(
     val id: Long,
     val nickname: String,
+    val avatarId: Int,
     val submitted: Boolean,
 )
 
@@ -77,7 +78,7 @@ class EvaluationService(
             deadline = room.scheduledEndsAt?.let(EvaluationPolicy::deadline),
             interviewees =
                 evaluationRepository.findTargets(roomId, checkNotNull(mine.id)).map {
-                    EvaluationInterviewee(it.id, checkNotNull(it.nickname), it.submitted)
+                    EvaluationInterviewee(it.id, checkNotNull(it.nickname), checkNotNull(it.avatarId), it.submitted)
                 },
         )
     }

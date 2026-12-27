@@ -231,7 +231,7 @@ interface ReservationRepository : JpaRepository<Reservation, Long> {
     /** 이 방의 면접자: 취소·노쇼가 아니고 탈퇴하지 않은 면접자 예약 전부 (예약 ID 순). 탈퇴한 회원은 빠진다 (ACC-13) */
     @Query(
         """
-        select new com.depromeet.core.reservation.domain.IntervieweeProfile(v.id, v.memberId, m.nickname, m.careerLevel)
+        select new com.depromeet.core.reservation.domain.IntervieweeProfile(v.id, v.memberId, m.nickname, m.avatarId, m.careerLevel)
         from Reservation v, Member m
         where v.roomId = :roomId and m.id = v.memberId
           and v.role = com.depromeet.core.reservation.domain.ReservationRole.INTERVIEWEE

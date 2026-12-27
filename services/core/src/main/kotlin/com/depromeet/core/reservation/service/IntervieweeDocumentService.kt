@@ -29,6 +29,7 @@ import java.time.Instant
 data class IntervieweeDocuments(
     val reservationId: Long,
     val nickname: String,
+    val avatarId: Int,
     val careerLevel: CareerLevel?,
     val participation: ParticipationCounts,
     val coverLetters: List<CoverLetter>,
@@ -103,6 +104,7 @@ class IntervieweeDocumentService(
             IntervieweeDocuments(
                 reservationId = it.reservationId,
                 nickname = checkNotNull(it.nickname),
+                avatarId = checkNotNull(it.avatarId).toInt(),
                 careerLevel = it.careerLevel,
                 participation = participations.getValue(it.memberId),
                 coverLetters = coverLetterService.findAllOf(it.memberId),

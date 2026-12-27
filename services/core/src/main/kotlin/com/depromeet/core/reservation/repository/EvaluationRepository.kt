@@ -9,6 +9,7 @@ interface EvaluationTarget {
     val id: Long
     val memberId: Long
     val nickname: String?
+    val avatarId: Int?
     val submitted: Boolean
 }
 
@@ -70,7 +71,7 @@ interface EvaluationRepository : JpaRepository<Evaluation, Long> {
     @Query(
         value =
             """
-            SELECT t.id AS id, t.member_id AS memberId, m.nickname AS nickname,
+            SELECT t.id AS id, t.member_id AS memberId, m.nickname AS nickname, m.avatar_id AS avatarId,
                    EXISTS (
                        SELECT 1 FROM evaluation e
                        WHERE e.interviewer_reservation_id = :interviewerReservationId AND e.interviewee_reservation_id = t.id
