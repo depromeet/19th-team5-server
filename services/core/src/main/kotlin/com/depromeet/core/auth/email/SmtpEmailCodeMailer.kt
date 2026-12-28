@@ -1,5 +1,6 @@
 package com.depromeet.core.auth.email
 
+import org.springframework.core.io.ClassPathResource
 import org.springframework.mail.javamail.JavaMailSender
 import org.springframework.mail.javamail.MimeMessageHelper
 import java.time.Duration
@@ -37,33 +38,23 @@ class SmtpEmailCodeMailer(
         sender.send(message)
     }
 
-    /**
-     * 메일 앱은 스타일시트와 flex를 지원하지 않는 곳이 많아 표와 인라인 스타일만 쓴다. 이미지는 차단될 수 있어 넣지 않는다.
-     * 넣는 값은 서버가 만든 것뿐이라 이스케이프하지 않는다.
-     */
     private fun html(
         action: String,
         code: String,
         minutes: Long,
     ): String =
-        """
-        <!DOCTYPE html>
-        <html lang="ko">
-        <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-        <body style="margin:0;padding:24px 12px;background:#FFFFFF;font-family:Pretendard,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#192839;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;border:1px solid #E0E5F4;border-radius:12px;border-collapse:separate;overflow:hidden;">
-        <tr><td style="background:#6A56E6;color:#FFFFFF;padding:20px 28px;font-size:18px;font-weight:bold;letter-spacing:1px;">$SENDER_NAME</td></tr>
-        <tr><td style="padding:32px 28px;">
-        <div style="font-size:22px;font-weight:bold;line-height:1.4;">$action 인증번호예요</div>
-        <div style="font-size:14px;color:#5E6982;margin-top:8px;">아래 6자리 숫자를 화면에 입력해 주세요.</div>
-        <div style="background:#F2EFFE;border-radius:8px;text-align:center;padding:24px 0;margin:24px 0;font-size:32px;font-weight:bold;letter-spacing:8px;color:#4434A8;">$code</div>
-        <div style="font-size:13px;color:#5E6982;line-height:1.8;">· 인증번호는 ${minutes}분 동안 유효해요.<br>· 요청한 적이 없다면 이 메일은 무시해 주세요.</div>
-        </td></tr>
-        <tr><td style="background:#F4F7FB;border-top:1px solid #E0E5F4;padding:16px 28px;font-size:12px;color:#5E6982;line-height:1.6;">발신 전용 메일이라 답장할 수 없어요.<br>모잉, 음성으로 연습하는 모의면접</td></tr>
-        </table>
-        </body>
-        </html>
-        """.trimIndent()
+        template
+            .replace("{{sender}}", SENDER_NAME)
+            .replace("{{action}}", action)
+            .replace("{{code}}", code)
+            .replace("{{minutes}}", minutes.toString())
+
+    /**
+     * 디자인은 `resources/templates/email-code.html`에서 고친다. 파일이 없으면 기동할 때 실패한다.
+     * 메일 앱은 스타일시트와 flex를 지원하지 않는 곳이 많아 표와 인라인 스타일만 쓴다. 이미지는 차단될 수 있어 넣지 않는다.
+     * `{{...}}` 자리에는 서버가 만든 값만 넣으므로 이스케이프하지 않는다. 템플릿의 주석은 받는 사람에게도 전달된다.
+     */
+    private val template = ClassPathResource("templates/email-code.html").getContentAsString(Charsets.UTF_8)
 
     /** 시험용 예약 도메인. 보내면 반송만 쌓여 발신 평판이 나빠진다 */
     private fun isReserved(email: String): Boolean {

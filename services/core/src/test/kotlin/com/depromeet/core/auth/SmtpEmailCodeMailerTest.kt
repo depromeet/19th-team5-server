@@ -57,6 +57,7 @@ class SmtpEmailCodeMailerTest {
 
         assertThat(sender.sent.single().body("text/html"))
             .contains("회원가입 인증번호예요", ">482913</", "5분 동안 유효해요", "#6A56E6")
+            .doesNotContain("{{")
     }
 
     @Test
