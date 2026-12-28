@@ -91,6 +91,27 @@ class DevSeedRunnerTest {
     }
 
     @Test
+    fun `시험 예약에 출제 질문과 좋아요가 생긴 뒤에도 다시 돌릴 수 있다`() {
+        runner().seed()
+        val pairs =
+            "FROM reservation i JOIN reservation v ON v.room_id = i.room_id " +
+                "AND i.role = 'INTERVIEWEE' AND v.role = 'INTERVIEWER'"
+        jdbc.update(
+            "INSERT INTO asked_question (interviewer_reservation_id, interviewee_reservation_id, text, asked_at, request_id, created_at) " +
+                "SELECT v.id, i.id, '질문', now(), gen_random_uuid(), now() $pairs",
+        )
+        jdbc.update(
+            "INSERT INTO interviewer_like (interviewee_reservation_id, interviewer_reservation_id, created_at) " +
+                "SELECT i.id, v.id, now() $pairs",
+        )
+
+        runner().seed()
+
+        assertThat(count("asked_question")).isZero()
+        assertThat(count("interviewer_like")).isZero()
+    }
+
+    @Test
     fun `다시 돌려도 면접권은 user1과 user2가 1장이고 user3이 3장이다`() {
         runner().seed()
         runner().seed()
