@@ -66,7 +66,7 @@ class DevSeedRunner(
         tickets(now)
     }
 
-    /** 시험 데이터만 지운다. 평가·질문·알림·면접권 내역·예약·요청·감사 로그·서류를 참조 순서대로 지우고, 방은 제목으로 찾는다 */
+    /** 시험 데이터만 지운다. 평가·질문·좋아요·알림·면접권 내역·예약·요청·감사 로그·서류를 참조 순서대로 지우고, 방은 제목으로 찾는다 */
     private fun clear() {
         val seedMembers = "SELECT id FROM member WHERE email LIKE '%@$EMAIL_DOMAIN'"
         val seedRooms = "SELECT id FROM interview_room WHERE title LIKE '$ROOM_PREFIX%'"
@@ -76,6 +76,14 @@ class DevSeedRunner(
         )
         jdbc.update(
             "DELETE FROM interview_question WHERE interviewer_reservation_id IN ($seedReservations) " +
+                "OR interviewee_reservation_id IN ($seedReservations)",
+        )
+        jdbc.update(
+            "DELETE FROM asked_question WHERE interviewer_reservation_id IN ($seedReservations) " +
+                "OR interviewee_reservation_id IN ($seedReservations)",
+        )
+        jdbc.update(
+            "DELETE FROM interviewer_like WHERE interviewer_reservation_id IN ($seedReservations) " +
                 "OR interviewee_reservation_id IN ($seedReservations)",
         )
         jdbc.update("DELETE FROM room_request WHERE member_id IN ($seedMembers) OR room_id IN ($seedRooms)")
