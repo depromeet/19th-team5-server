@@ -2,6 +2,8 @@ package com.depromeet.core.auth
 
 import com.depromeet.core.auth.email.EmailVerificationPurpose
 import com.depromeet.core.auth.email.SmtpEmailCodeMailer
+import jakarta.mail.Multipart
+import jakarta.mail.Part
 import jakarta.mail.internet.InternetAddress
 import jakarta.mail.internet.MimeMessage
 import org.assertj.core.api.Assertions.assertThat
@@ -34,7 +36,7 @@ class SmtpEmailCodeMailerTest {
         assertThat(from.personal).isEqualTo("MOING")
         assertThat(message.allRecipients.map { it.toString() }).containsExactly("user@naver.com")
         assertThat(message.subject).isEqualTo("[MOING] 회원가입 인증번호를 확인해 주세요")
-        assertThat(message.content as String).isEqualTo(
+        assertThat(message.body("text/plain")).isEqualTo(
             "회원가입을 위해 아래 인증번호를 입력해 주세요.\n\n482913\n\n인증번호는 5분 동안 유효합니다.\n요청한 적이 없다면 이 메일은 무시해 주세요.",
         )
     }
@@ -45,7 +47,16 @@ class SmtpEmailCodeMailerTest {
 
         val message = sender.sent.single()
         assertThat(message.subject).isEqualTo("[MOING] 비밀번호 재설정 인증번호를 확인해 주세요")
-        assertThat(message.content as String).startsWith("비밀번호 재설정을 위해")
+        assertThat(message.body("text/plain")).startsWith("비밀번호 재설정을 위해")
+        assertThat(message.body("text/html")).contains("비밀번호 재설정 인증번호예요").doesNotContain("회원가입")
+    }
+
+    @Test
+    fun `HTML 본문에 코드와 유효 시간을 담는다`() {
+        mailer.send("user@naver.com", EmailVerificationPurpose.SIGNUP, "482913")
+
+        assertThat(sender.sent.single().body("text/html"))
+            .contains("회원가입 인증번호예요", ">482913</", "5분 동안 유효해요", "#6A56E6")
     }
 
     @Test
@@ -54,5 +65,19 @@ class SmtpEmailCodeMailerTest {
         mailer.send("e2e-1@example.com", EmailVerificationPurpose.SIGNUP, "482913")
 
         assertThat(sender.sent).isEmpty()
+    }
+
+    private fun MimeMessage.body(mimeType: String): String {
+        saveChanges()
+        return checkNotNull(find(this, mimeType)) { "$mimeType 본문이 없다" }
+    }
+
+    private fun find(
+        part: Part,
+        mimeType: String,
+    ): String? {
+        if (part.isMimeType(mimeType)) return part.content as String
+        val multipart = part.content as? Multipart ?: return null
+        return (0 until multipart.count).firstNotNullOfOrNull { find(multipart.getBodyPart(it), mimeType) }
     }
 }
