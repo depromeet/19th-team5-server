@@ -57,14 +57,17 @@ class EmailVerificationService(
     }
 
     /**
-     * 코드를 만들어 저장하고, 커밋된 뒤 메일을 보내게 한다. 그 이메일이 가입돼 있든 아니든 호출한 쪽에는 같은 결과다.
-     * 용도와 가입 여부가 맞지 않으면(가입된 이메일로 SIGNUP, 가입되지 않은 이메일로 PASSWORD_RESET) 메일만 보내지 않는다.
+     * 코드를 만들어 저장하고, 커밋된 뒤 메일을 보내게 한다. 가입된 이메일로 SIGNUP을 요청하면 코드를 만들지 않고 알려 준다.
+     * PASSWORD_RESET은 가입 여부를 숨긴다. 가입되지 않은 이메일이면 메일만 보내지 않고 호출한 쪽에는 같은 결과다 (ADR-0068).
      */
     fun send(
         rawEmail: String,
         purpose: EmailVerificationPurpose,
     ) {
         val email = Member.normalizeEmail(rawEmail)
+        if (purpose == EmailVerificationPurpose.SIGNUP && memberRepository.findByEmail(email) != null) {
+            throw BusinessException(ErrorCode.DUPLICATE_EMAIL)
+        }
         transaction.executeWithoutResult {
             repository.insertBlankIfAbsent(email, purpose.name)
             val verification = checkNotNull(repository.findForUpdate(email, purpose))
@@ -88,8 +91,7 @@ class EmailVerificationService(
             val code = newCode()
             verification.issueCode(codeHash(email, purpose, code), now.plus(properties.codeTtl), now, today)
 
-            val registered = memberRepository.findByEmail(email) != null
-            val mailable = if (purpose == EmailVerificationPurpose.SIGNUP) !registered else registered
+            val mailable = purpose == EmailVerificationPurpose.SIGNUP || memberRepository.findByEmail(email) != null
             if (mailable) events.publishEvent(EmailCodeIssued(email, purpose, code))
         }
     }

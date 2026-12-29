@@ -92,10 +92,14 @@ class AuthApiTest {
         signup("User@Example.COM", "abcd1234!").andExpect { status { isCreated() } }
 
         assertThat(jdbc.queryForObject("SELECT email FROM member", String::class.java)).isEqualTo("user@example.com")
-        signup("user@example.com", "abcd1234!").andExpect {
-            status { isConflict() }
-            jsonPath("$.code") { value("DUPLICATE_EMAIL") }
-        }
+        mockMvc
+            .post("/api/v1/auth/email-verifications") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"email":"user@example.com","purpose":"SIGNUP"}"""
+            }.andExpect {
+                status { isConflict() }
+                jsonPath("$.code") { value("DUPLICATE_EMAIL") }
+            }
     }
 
     @Test
@@ -167,9 +171,11 @@ class AuthApiTest {
 
     @Test
     fun `이메일이 겹쳐 가입이 실패하면 동의 행도 남지 않는다`() {
-        signup("user@example.com", "abcd1234!").andExpect { status { isCreated() } }
+        // 코드를 받은 뒤에 같은 이메일이 가입되는 경우. 가입된 뒤에는 코드를 받을 수 없다
+        val body = signupJson("""{"agreed":true,"version":"$TEST_PRIVACY_VERSION"}""")
+        memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
 
-        signup("user@example.com", "abcd1234!").andExpect { status { isConflict() } }
+        signupWith(body).andExpect { status { isConflict() } }
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM member_term_agreement", Int::class.java)).isEqualTo(1)
     }

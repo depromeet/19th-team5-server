@@ -2,6 +2,7 @@ package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
 import com.depromeet.core.insertReserveTicket
+import com.depromeet.core.loginBody
 import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -691,7 +692,7 @@ class ReservationApiTest {
 
     private fun login(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/login") { json(credentials(email)) })
 
-    private fun credentials(email: String) = mockMvc.signupBody(email)
+    private fun credentials(email: String) = loginBody(email)
 
     private fun tokenOf(result: ResultActionsDsl): String =
         Regex("\"accessToken\":\"([^\"]+)\"").find(result.andReturn().response.contentAsString)!!.groupValues[1]

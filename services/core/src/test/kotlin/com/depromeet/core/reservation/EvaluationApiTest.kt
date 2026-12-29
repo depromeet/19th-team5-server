@@ -1,6 +1,7 @@
 package com.depromeet.core.reservation
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.loginBody
 import com.depromeet.core.reservation.domain.EvaluationPolicy
 import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
@@ -474,7 +475,7 @@ class EvaluationApiTest {
 
     private fun signup(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/signup") { json(mockMvc.signupBody(email)) })
 
-    private fun credentials(email: String) = mockMvc.signupBody(email)
+    private fun credentials(email: String) = loginBody(email)
 
     private fun tokenOf(result: ResultActionsDsl): String =
         Regex("\"accessToken\":\"([^\"]+)\"").find(result.andReturn().response.contentAsString)!!.groupValues[1]

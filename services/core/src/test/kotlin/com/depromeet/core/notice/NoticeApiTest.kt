@@ -1,6 +1,7 @@
 package com.depromeet.core.notice
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.loginBody
 import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.nullValue
@@ -444,7 +445,7 @@ class NoticeApiTest {
 
     private fun signup(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/signup") { json(mockMvc.signupBody(email)) })
 
-    private fun login(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/login") { json(mockMvc.signupBody(email)) })
+    private fun login(email: String): String = tokenOf(mockMvc.post("/api/v1/auth/login") { json(loginBody(email)) })
 
     private fun tokenOf(result: ResultActionsDsl): String {
         val body = result.andReturn().response.contentAsString

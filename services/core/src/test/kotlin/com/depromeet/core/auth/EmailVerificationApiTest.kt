@@ -227,19 +227,18 @@ class EmailVerificationApiTest {
     // 계정 존재 여부
 
     @Test
-    fun `이미 가입한 이메일로 SIGNUP을 보내도 같은 204이고 메일만 가지 않는다`() {
+    fun `이미 가입한 이메일로 SIGNUP을 보내면 409 DUPLICATE_EMAIL이고 코드 기록도 메일도 남지 않는다`() {
         memberService.signup("user@example.com", "abcd1234!", TEST_PRIVACY_VERSION)
 
-        send("user@example.com", "SIGNUP").andExpect { status { isNoContent() } }
-
-        assertThat(mailer.codeFor("user@example.com", EmailVerificationPurpose.SIGNUP)).isNull()
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verification", Int::class.java)).isEqualTo(1)
-        // 코드를 받지 못했으므로 쿨타임, 오입력은 가입된 이메일과 똑같이 센다
-        send("user@example.com", "SIGNUP").andExpect { status { isTooManyRequests() } }
-        confirm("user@example.com", "SIGNUP", "000000").andExpect {
-            status { isBadRequest() }
-            jsonPath("$.code") { value("EMAIL_CODE_MISMATCH") }
+        send("User@Example.com", "SIGNUP").andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("DUPLICATE_EMAIL") }
         }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verification", Int::class.java)).isZero()
+        assertThat(mailer.sentCount()).isZero()
+        // 비밀번호 재설정은 그대로 보낸다
+        send("user@example.com", "PASSWORD_RESET").andExpect { status { isNoContent() } }
     }
 
     @Test
