@@ -20,6 +20,19 @@
 
 8080, 8081, 8082, 5432, 9090은 열지 않는다.
 
+서버에 접속해서(아래 "2. SSH 접속") UDP 수신 버퍼 한도가 4MB(`4194304`) 이상인지 확인한다. realtime은 음성 UDP 소켓에 4MB를 요청하는데, 한도가 더 작으면 에러 없이 한도까지만 커져서 방이 많을 때 음성 패킷이 버려질 수 있다.
+
+```bash
+sysctl net.core.rmem_max
+```
+
+4MB보다 작으면 한도를 올리고, realtime이 이미 떠 있으면 다시 시작한다.
+
+```bash
+echo 'net.core.rmem_max = 4194304' | sudo tee /etc/sysctl.d/99-moing.conf
+sudo sysctl -p /etc/sysctl.d/99-moing.conf
+```
+
 ## 2. SSH 접속
 
 인스턴스의 SSH 키(`.pem`)는 각자 `~/.ssh/`에 두고 `chmod 600`한다. 레포 폴더 안에 두지 않는다. `~/.ssh/config`:
