@@ -16,7 +16,7 @@ const intervieweeEmail = "user1@moing.test";
 const clientScript = await readFile(new URL("./page-client.js", import.meta.url), "utf8");
 
 // psql runs query in the local compose stack's database.
-const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const psql = (query) =>
   execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "core", "-d", "core", "-qtAc", query], {
     cwd: repoRoot,

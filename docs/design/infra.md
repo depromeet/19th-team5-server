@@ -135,12 +135,12 @@ flowchart LR
 
 | 위치 | 클라이언트 | 실행 |
 | --- | --- | --- |
-| `services/realtime/test/e2e/protocol/` | Go 클라이언트(HTTP, `coder/websocket`, Pion)가 프로토콜을 직접 주고받는다 | `go test -tags=e2e ./test/e2e/protocol` |
-| `services/realtime/test/e2e/browser/stack/` | Chrome(Playwright)이 가짜 마이크로 FE처럼 주고받는다 | `test/e2e/browser`에서 `npm run test:stack` |
+| `test/e2e/protocol/` | Go 클라이언트(HTTP, `coder/websocket`, Pion)가 프로토콜을 직접 주고받는다 | `test`에서 `go test -tags=e2e ./e2e/protocol` |
+| `test/e2e/browser/` | Chrome(Playwright)이 가짜 마이크로 FE처럼 주고받는다 | `test/e2e/browser`에서 `npm test` |
 | `services/core/src/test/kotlin/com/depromeet/core/e2e/` | JDK `HttpClient`가 core와 S3를 직접 부른다(포트폴리오 업로드) | `services/core`에서 `E2E_CORE_URL=... ./gradlew cleanTest test --tests '*PortfolioE2eTest'`. 변수가 없으면 건너뛴다 |
 | `services/admin/test/e2e/` | Go HTTP 클라이언트가 관리자 화면을 연다. 감사 로그가 남으므로 로컬 Compose 전용이다 | `services/admin`에서 `go test -count=1 -tags=e2e ./test/e2e` |
 
-`test/e2e/browser/tests/`의 기존 Playwright 시나리오는 이 구조가 아니라 `cmd/realtime-dev`(가짜 core)를 상대로 음성 세부 동작을 검증한다.
+여러 서버를 함께 검증하는 테스트는 루트 `test/`에 두고, 서비스 하나를 검증하는 테스트는 그 서비스 안에 둔다. `services/realtime/test/e2e/browser/`는 `cmd/realtime-dev`(가짜 core)를 상대로 음성 세부 동작을 검증하므로 realtime에 있다.
 
 **환경 변수**
 

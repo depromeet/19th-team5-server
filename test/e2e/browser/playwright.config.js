@@ -1,9 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Runs ./stack against a running postgres + core + realtime stack, local
-// compose or the shared dev server, instead of cmd/realtime-dev.
+// Runs ./tests against a running postgres + core + realtime stack, local
+// compose or the shared dev server.
 export default defineConfig({
-  testDir: "./stack",
+  testDir: "./tests",
   forbidOnly: !!process.env.CI,
   workers: 1,
   timeout: 60_000,

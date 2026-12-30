@@ -21,7 +21,7 @@ import (
 // stack. The no-show deadline and the dropout grace period are not
 // configurable, so it takes about 17 minutes:
 //
-//	E2E_LIFECYCLE=1 go test -tags=e2e -run TestInterviewLifecycle -timeout 30m ./test/e2e/protocol
+//	E2E_LIFECYCLE=1 go test -tags=e2e -run TestInterviewLifecycle -timeout 30m ./e2e/protocol
 func TestInterviewLifecycle(t *testing.T) {
 	requireSignup(t)
 	if os.Getenv("E2E_LIFECYCLE") == "" {
@@ -214,7 +214,7 @@ func (s *stack) psql(ctx context.Context, t *testing.T, query string) string {
 	//nolint:gosec // G204
 	cmd := exec.CommandContext(ctx, "docker", "compose", "exec", "-T", "postgres",
 		"psql", "-U", "core", "-d", "core", "-qtAc", query)
-	cmd.Dir = "../../../../.."
+	cmd.Dir = "../../.."
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("psql %q: %v: %s", query, err, out)

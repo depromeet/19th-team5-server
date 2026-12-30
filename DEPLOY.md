@@ -301,10 +301,10 @@ curl -s -o /dev/null -w '%{http_code}\n' https://admin.<도메인>/login   # 200
 전체 스택 E2E(인증, 시연방 면접, 음성)를 서버에 대고 돌린다. 음성이 붙은 경로(`udp <서버IP>:50000` 등)가 로그에 남는다.
 
 ```bash
-cd services/realtime
+cd test
 export E2E_CORE_URL=https://<도메인> E2E_REALTIME_URL=wss://<도메인> E2E_DEMO_INTERVIEW_ID=<시연방 ID 하나> E2E_SEED_PASSWORD=<시험 계정 비밀번호>
-go test -tags=e2e -count=1 -v ./test/e2e/protocol
-cd test/e2e/browser && E2E_APP_ORIGIN=https://<FE 도메인> npm run test:stack
+go test -tags=e2e -count=1 -v ./e2e/protocol
+cd e2e/browser && npm install && E2E_APP_ORIGIN=https://<FE 도메인> npm test
 ```
 
 서버가 인증 메일을 실제로 보내면(`SMTP_HOST`) 코드를 알 수 없으므로 `export E2E_SKIP_SIGNUP=1`을 더한다. 회원을 새로 가입시키는 인증, 면접 수명 주기, 로비 시나리오를 건너뛴다.
