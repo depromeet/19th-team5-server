@@ -168,6 +168,10 @@ flowchart LR
 - 공용 개발 서버에는 시연방을 상시로 두고, 그 ID를 realtime의 `REALTIME_DEMO_INTERVIEW_IDS`에 넣는다. E2E는 그중 한 방(`E2E_DEMO_INTERVIEW_ID`)을 쓰고, FE 시연은 목록의 방을 모두 쓸 수 있다. 서버 주소와 비밀번호는 공개 레포에 적지 않는다.
 - 테스트가 취소한 예약 행은 시험 계정 것이라 core가 재시작할 때 지워진다. 인증 시나리오가 가입한 `e2e-*@example.com` 회원은 남으므로 공용 서버에서 돌린 뒤에는 지운다.
 
+## 부하 테스트
+
+`test/load/`는 로비, 둘러보기, 면접 중인 회원을 섞어 전체 스택에 붙이는 부하 발생기다. E2E의 Go 클라이언트와 같은 Go 모듈(`test/go.mod`)이다. `run.py`가 서버 컨테이너를 CPU 2개로 묶은 Compose 프로젝트를 따로 띄우고 지운다. 시나리오와 실행 방법은 [`test/load/README.md`](../../test/load/README.md)에 있다.
+
 ## 공용 개발 서버
 
 로컬 Compose와 같은 `compose.yaml`을 AWS Lightsail VM 한 대에 띄우고, 호스트의 Caddy가 TLS를 종단한다. 고른 이유는 [ADR-0043](../adr/0043-infra-dev-server-compose-behind-caddy.md), 절차는 [`DEPLOY.md`](../../DEPLOY.md)에 있다. 서버 주소, 도메인, 토큰, 비밀번호는 공개 레포에 적지 않는다.
