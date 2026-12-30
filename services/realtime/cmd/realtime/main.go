@@ -38,6 +38,10 @@ const coreTokenEnv = "REALTIME_CORE_TOKEN"
 
 const coreCallTimeout = 5 * time.Second
 
+// voiceUDPReadBuffer is the receive buffer size of the voice UDP socket in
+// bytes.
+const voiceUDPReadBuffer = 4 << 20
+
 // Outcome reports are retried because core cannot always recover a lost one:
 // an on-demand interview that finished can start over, and members of an
 // interview canceled midway may not get their tickets back.
@@ -155,6 +159,11 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	udpConn, err := lc.ListenPacket(ctx, "udp4", cfg.voiceUDPAddr)
 	if err != nil {
 		return err
+	}
+	// All voice rooms share this socket, and the default Linux buffer drops
+	// packets in bursts. Linux silently caps the size at net.core.rmem_max.
+	if err := udpConn.(*net.UDPConn).SetReadBuffer(voiceUDPReadBuffer); err != nil {
+		return errors.Join(err, udpConn.Close())
 	}
 	tcpListener, err := lc.Listen(ctx, "tcp4", cfg.voiceTCPAddr)
 	if err != nil {
