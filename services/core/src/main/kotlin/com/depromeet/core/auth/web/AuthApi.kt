@@ -31,12 +31,13 @@ interface AuthApi {
         summary = "이메일 인증코드 발송",
         description =
             "회원가입(SIGNUP)이나 비밀번호 찾기(PASSWORD_RESET)용 6자리 코드를 이메일로 보낸다. 유효 5분, 재발송 쿨타임 60초, 이메일·용도별 하루 5회. " +
-                "그 이메일이 가입돼 있든 아니든 같은 204를 준다. 용도와 가입 여부가 맞지 않으면 메일만 가지 않는다. " +
+                "SIGNUP은 이미 가입된 이메일이면 DUPLICATE_EMAIL이다. " +
+                "PASSWORD_RESET은 가입 여부와 관계없이 같은 204를 주고, 가입되지 않은 이메일에는 메일만 가지 않는다. " +
                 "주소와 무관하게 호출자별·전체 요청 제한도 있다(TOO_MANY_REQUESTS). " +
                 "EMAIL_CODE_COOLDOWN과 TOO_MANY_REQUESTS에는 Retry-After(초) 헤더가 붙는다",
     )
     @ApiResponse(responseCode = "204", description = "발송 요청 성공(메일이 가지 않았을 수도 있다)")
-    @ApiErrorCodes(INVALID_REQUEST, EMAIL_CODE_COOLDOWN, EMAIL_CODE_DAILY_LIMIT, TOO_MANY_REQUESTS)
+    @ApiErrorCodes(INVALID_REQUEST, DUPLICATE_EMAIL, EMAIL_CODE_COOLDOWN, EMAIL_CODE_DAILY_LIMIT, TOO_MANY_REQUESTS)
     fun sendEmailCode(
         request: SendEmailCodeRequest,
         servletRequest: HttpServletRequest,

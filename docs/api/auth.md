@@ -58,9 +58,9 @@ API가 401 `TOKEN_EXPIRED`를 주면 `POST /auth/reissue`로 재발급받고 원
 { "email": "user@example.com", "purpose": "SIGNUP" }
 ```
 
-그 이메일이 가입돼 있든 아니든 항상 같은 204를 줍니다(계정 존재 여부를 숨긴다). 용도와 가입 여부가 맞지 않으면 메일만 가지 않습니다. 204를 받아도 메일이 오지 않을 수 있으니 "메일이 오지 않으면 다시 받기"를 화면에 두세요.
+`SIGNUP`은 이미 가입된 이메일이면 `409 DUPLICATE_EMAIL`입니다. 로그인으로 안내하세요. `PASSWORD_RESET`은 가입 여부와 관계없이 같은 204를 주고(계정 존재 여부를 숨긴다), 가입되지 않은 이메일에는 메일만 가지 않습니다. 204를 받아도 메일이 오지 않을 수 있으니 "메일이 오지 않으면 다시 받기"를 화면에 두세요.
 
-**에러**: `INVALID_REQUEST`, `EMAIL_CODE_COOLDOWN`(429, `Retry-After`), `EMAIL_CODE_DAILY_LIMIT`(429), `TOO_MANY_REQUESTS`(429, `Retry-After`)
+**에러**: `INVALID_REQUEST`, `DUPLICATE_EMAIL`(409, `SIGNUP`만), `EMAIL_CODE_COOLDOWN`(429, `Retry-After`), `EMAIL_CODE_DAILY_LIMIT`(429), `TOO_MANY_REQUESTS`(429, `Retry-After`)
 
 주소와 무관하게 같은 곳에서 10분 20회·하루 60회, 서버 전체에서 1시간 100회·하루 500회를 넘으면 `TOO_MANY_REQUESTS`입니다.
 

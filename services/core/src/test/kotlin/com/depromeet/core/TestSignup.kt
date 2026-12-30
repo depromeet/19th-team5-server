@@ -37,3 +37,9 @@ fun MockMvc.signupBody(
     email: String,
     password: String = "abcd1234!",
 ): String = """{"email":"$email","password":"$password","verificationToken":"${verificationToken(email)}","privacyConsent":{"agreed":true,"version":"$TEST_PRIVACY_VERSION"}}"""
+
+/** 로그인 요청 본문. 가입된 이메일은 인증코드를 받을 수 없으므로 [signupBody]를 쓰지 않는다 */
+fun loginBody(
+    email: String,
+    password: String = "abcd1234!",
+): String = """{"email":"$email","password":"$password"}"""

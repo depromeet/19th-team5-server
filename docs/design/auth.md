@@ -1,6 +1,6 @@
 # 인증/인가 설계
 
-담당: 노을 | 최종 갱신: 2026-12-25
+담당: 노을 | 최종 갱신: 2026-12-30
 
 ## 개요
 
@@ -298,10 +298,10 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | 전체 | 1시간 100회, 하루 500회 | 쿨타임·일일 한도까지 통과한 요청(메일이 나가지 않는 요청 포함) | `global-hourly`, `global-daily` |
 
 - 만료된 코드와 토큰 행은 주기적으로 지운다 (`global/schedule` 스케줄러)
-- 검증 토큰을 쓰는 이유와 코드·토큰을 해시로 저장하는 이유는 [ADR-0056](../adr/0056-auth-pass-email-verification-by-token.md), 계정 존재 여부를 숨기는 이유는 [ADR-0057](../adr/0057-auth-hide-account-existence-in-email-verification.md)에 있다
+- 검증 토큰을 쓰는 이유와 코드·토큰을 해시로 저장하는 이유는 [ADR-0056](../adr/0056-auth-pass-email-verification-by-token.md), 계정 존재 여부를 다루는 방식은 [ADR-0068](../adr/0068-auth-tell-duplicate-email-when-sending-signup-code.md)에 있다
 
-**계정 존재 여부는 드러내지 않는다.** 발송 API는 그 이메일이 가입돼 있든 아니든 같은 204를 준다. 용도와 가입 여부가 맞지 않으면(가입된 이메일로 `SIGNUP`, 가입되지 않은 이메일로 `PASSWORD_RESET`) 메일만 보내지 않고 코드 기록은 똑같이 남긴다. 메일 발송은 응답과 분리해서 하므로 응답 시간으로도 구분되지 않는다. 그래서 쿨타임, 일일 한도, 오입력 횟수가 모두 같게 보이고, 메일을 받지 못해 코드를 모를 뿐이다.
-- `SIGNUP` 검증을 마친 뒤 `signup`에서 이미 가입된 이메일이면 `409 DUPLICATE_EMAIL`이다. 코드를 받은 사람(이메일 소유자)에게만 알리므로 존재 여부가 새지 않는다
+**비밀번호 재설정은 계정 존재 여부를 드러내지 않고, 회원가입은 알려 준다.** `SIGNUP` 발송은 이미 가입된 이메일이면 `409 DUPLICATE_EMAIL`이고 코드 기록도 메일도 남기지 않는다. `PASSWORD_RESET` 발송은 그 이메일이 가입돼 있든 아니든 같은 204를 준다. 가입되지 않은 이메일이면 메일만 보내지 않고 코드 기록은 똑같이 남긴다. 메일 발송은 응답과 분리해서 하므로 응답 시간으로도 구분되지 않는다. 그래서 쿨타임, 일일 한도, 오입력 횟수가 모두 같게 보인다.
+- `SIGNUP` 검증을 마친 뒤에 같은 이메일이 가입됐다면 `signup`도 `409 DUPLICATE_EMAIL`이다
 - `PASSWORD_RESET`은 가입되지 않은 이메일의 토큰이어도 비밀번호를 바꾸지 않고 같은 204를 준다
 
 **에러** (Problem JSON + `code`)
@@ -313,7 +313,7 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 | 400 | `EMAIL_CODE_EXPIRED` | 5분이 지났거나 오입력 5회 초과로 무효가 됨, 또는 발송한 적 없음. 다시 발송해야 한다 |
 | 400 | `VERIFICATION_TOKEN_INVALID` | 토큰이 없음·만료·이미 사용됨, 이메일 또는 용도가 다름 |
 | 400 | `INVALID_PASSWORD_FORMAT` | 비밀번호 규칙 위반 (`signup`, `password-reset`) |
-| 409 | `DUPLICATE_EMAIL` | `signup`에서 이미 가입된 이메일 |
+| 409 | `DUPLICATE_EMAIL` | `SIGNUP` 발송이나 `signup`에서 이미 가입된 이메일 |
 | 409 | `TERMS_VERSION_MISMATCH` | `signup`의 `privacyConsent.version`이 지금 시행 중인 처리방침 버전이 아님 |
 | 429 | `EMAIL_CODE_COOLDOWN` | 재발송 쿨타임 60초 안 (`Retry-After`) |
 | 429 | `EMAIL_CODE_DAILY_LIMIT` | 일일 발송 5회 초과 |
@@ -426,6 +426,6 @@ core: 토큰 확인 → 가입 또는 재설정과 같은 트랜잭션에서 토
 - [ADR-0013: 비밀번호 해싱 동시 처리 제한은 측정한 뒤 넣는다](../adr/0013-auth-limit-hashing-concurrency.md)
 - [ADR-0032: 권한은 표 하나를 따르는 판단 함수 하나로 확인한다](../adr/0032-authz-check-permission-in-one-place.md)
 - [ADR-0056: 이메일 인증 결과는 일회용 검증 토큰으로 넘기고 코드와 토큰은 해시로 저장한다](../adr/0056-auth-pass-email-verification-by-token.md)
-- [ADR-0057: 이메일 인증 발송은 계정 존재 여부와 관계없이 같은 응답을 준다](../adr/0057-auth-hide-account-existence-in-email-verification.md)
+- [ADR-0068: 회원가입 인증코드 발송은 이미 가입된 이메일임을 알려 준다](../adr/0068-auth-tell-duplicate-email-when-sending-signup-code.md)
 - [ADR-0062: 인증코드 메일은 Amazon SES에 SMTP로 보낸다](../adr/0062-auth-send-verification-email-with-ses-smtp.md)
 - [ADR-0066: 인증코드 발송은 호출자별 한도와 전체 한도로 제한하고, 호출자 IP는 비밀 헤더로 확인한다](../adr/0066-auth-limit-email-code-sends-by-caller-and-total.md)
