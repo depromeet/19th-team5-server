@@ -1,0 +1,60 @@
+# 부하 테스트용 덮어쓰기 파일. run.py가 루트 compose.yaml에 겹쳐 별도 프로젝트(moing-load)로 띄운다.
+# 서버 컨테이너는 모두 CPU 0,1번만 함께 쓰고(2코어 서버), 부하 발생기는 다른 코어를 쓴다.
+# 호스트 포트를 열지 않아 로컬에 떠 있는 개발용 스택과 부딪히지 않는다.
+services:
+  postgres:
+    cpuset: "0,1"
+    ports: !reset []
+
+  core:
+    cpuset: "0,1"
+    # JVM이 최대 힙을 메모리의 25%로 잡으므로 4GB 서버와 같은 힙(1GB)이 되게 한다
+    mem_limit: 4g
+    ports: !reset []
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+        required: false
+    environment:
+      # S3를 띄우지 않으므로 시작할 때 버킷을 만들지 않는다
+      PORTFOLIO_STORAGE_INIT_BUCKET: "false"
+
+  realtime:
+    cpuset: "0,1"
+    ports: !reset []
+    networks:
+      # run.py가 REALTIME_PUBLIC_IP로 넘기는 주소와 같아야 한다
+      default:
+        ipv4_address: 172.31.77.10
+
+  caddy:
+    image: caddy:2
+    cpuset: "0,1"
+    depends_on:
+      - core
+      - realtime
+    volumes:
+      - ./test/load/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      default:
+        aliases:
+          - load.test
+
+  load:
+    build: ./test
+    profiles: ["load"]
+    cpuset: ${LOAD_CPUS:-2-7}
+    ulimits:
+      nofile: 65536
+
+  # 이 시나리오에 쓰지 않는다
+  seaweedfs:
+    profiles: ["unused"]
+  admin:
+    profiles: ["unused"]
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.77.0/24

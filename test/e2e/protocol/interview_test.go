@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/depromeet/19th-team5-server/services/realtime/internal/voice/protocol"
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 )
@@ -484,7 +483,7 @@ func (c *stackClient) joinVoice(ctx context.Context) error {
 	pc.OnICECandidate(func(cand *webrtc.ICECandidate) {
 		if cand != nil {
 			// A lost candidate shows up as audio never heard, which the test checks.
-			_ = c.write(ctx, "voice.candidate", protocol.Candidate(cand.ToJSON()))
+			_ = c.write(ctx, "voice.candidate", cand.ToJSON())
 		}
 	})
 	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
@@ -522,11 +521,17 @@ func (c *stackClient) joinVoice(ctx context.Context) error {
 	return c.write(ctx, "voice.join", nil)
 }
 
+// sessionDescription is the payload of voice.offer and voice.answer.
+type sessionDescription struct {
+	SDP     string `json:"sdp"`
+	OfferID int    `json:"offerId"`
+}
+
 // answer applies a voice.offer, adds the microphone on the first offer and
 // sends voice.answer. It runs on the read loop, so it reports failures with
 // Errorf.
 func (c *stackClient) answer(ctx context.Context, payload jsontext.Value) {
-	var offer protocol.Offer
+	var offer sessionDescription
 	if err := json.Unmarshal(payload, &offer); err != nil {
 		c.t.Errorf("%s: unmarshal voice.offer: %v", c.name, err)
 		return
@@ -553,7 +558,7 @@ func (c *stackClient) answer(ctx context.Context, payload jsontext.Value) {
 		c.t.Errorf("%s: SetLocalDescription() error = %v", c.name, err)
 		return
 	}
-	if err := c.write(ctx, "voice.answer", protocol.Answer{SDP: answer.SDP, OfferID: offer.OfferID}); err != nil {
+	if err := c.write(ctx, "voice.answer", sessionDescription{SDP: answer.SDP, OfferID: offer.OfferID}); err != nil {
 		c.t.Errorf("%s: send voice.answer: %v", c.name, err)
 	}
 }

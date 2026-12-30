@@ -135,12 +135,12 @@ flowchart LR
 
 | 위치 | 클라이언트 | 실행 |
 | --- | --- | --- |
-| `services/realtime/test/e2e/protocol/` | Go 클라이언트(HTTP, `coder/websocket`, Pion)가 프로토콜을 직접 주고받는다 | `go test -tags=e2e ./test/e2e/protocol` |
-| `services/realtime/test/e2e/browser/stack/` | Chrome(Playwright)이 가짜 마이크로 FE처럼 주고받는다 | `test/e2e/browser`에서 `npm run test:stack` |
+| `test/e2e/protocol/` | Go 클라이언트(HTTP, `coder/websocket`, Pion)가 프로토콜을 직접 주고받는다 | `test`에서 `go test -tags=e2e ./e2e/protocol` |
+| `test/e2e/browser/` | Chrome(Playwright)이 가짜 마이크로 FE처럼 주고받는다 | `test/e2e/browser`에서 `npm test` |
 | `services/core/src/test/kotlin/com/depromeet/core/e2e/` | JDK `HttpClient`가 core와 S3를 직접 부른다(포트폴리오 업로드) | `services/core`에서 `E2E_CORE_URL=... ./gradlew cleanTest test --tests '*PortfolioE2eTest'`. 변수가 없으면 건너뛴다 |
 | `services/admin/test/e2e/` | Go HTTP 클라이언트가 관리자 화면을 연다. 감사 로그가 남으므로 로컬 Compose 전용이다 | `services/admin`에서 `go test -count=1 -tags=e2e ./test/e2e` |
 
-`test/e2e/browser/tests/`의 기존 Playwright 시나리오는 이 구조가 아니라 `cmd/realtime-dev`(가짜 core)를 상대로 음성 세부 동작을 검증한다.
+여러 서버를 함께 검증하는 테스트는 루트 `test/`에 두고, 서비스 하나를 검증하는 테스트는 그 서비스 안에 둔다. `services/realtime/test/e2e/browser/`는 `cmd/realtime-dev`(가짜 core)를 상대로 음성 세부 동작을 검증하므로 realtime에 있다.
 
 **환경 변수**
 
@@ -167,6 +167,10 @@ flowchart LR
 - 수명 주기(둘 다, `E2E_LIFECYCLE`): 실제 시간표를 따르는 방. 블랙박스의 예외로 `docker compose exec postgres psql`로 방을 넣고 시각을 당기므로 로컬 Compose에서만 돈다. `protocol`은 노쇼·인원 미달 취소·중도 이탈·종료 뒤 평가표를 확인하고 약 17분 걸린다(`-timeout 30m`). `browser`는 마이크 체크 뒤 출석 기록만 확인한다. `e2e-*@example.com` 회원과 `[E2E]` 방이 남는다
 - 공용 개발 서버에는 시연방을 상시로 두고, 그 ID를 realtime의 `REALTIME_DEMO_INTERVIEW_IDS`에 넣는다. E2E는 그중 한 방(`E2E_DEMO_INTERVIEW_ID`)을 쓰고, FE 시연은 목록의 방을 모두 쓸 수 있다. 서버 주소와 비밀번호는 공개 레포에 적지 않는다.
 - 테스트가 취소한 예약 행은 시험 계정 것이라 core가 재시작할 때 지워진다. 인증 시나리오가 가입한 `e2e-*@example.com` 회원은 남으므로 공용 서버에서 돌린 뒤에는 지운다.
+
+## 부하 테스트
+
+`test/load/`는 로비, 둘러보기, 면접 중인 회원을 섞어 전체 스택에 붙이는 부하 발생기다. E2E의 Go 클라이언트와 같은 Go 모듈(`test/go.mod`)이다. `run.py`가 서버 컨테이너를 CPU 2개로 묶은 Compose 프로젝트를 따로 띄우고 지운다. 시나리오와 실행 방법은 [`test/load/README.md`](../../test/load/README.md)에 있다.
 
 ## 공용 개발 서버
 

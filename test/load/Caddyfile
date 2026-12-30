@@ -1,0 +1,10 @@
+# DEPLOY.md "6. Caddy"와 같은 라우팅. 인증서만 Caddy 내부 CA로 만든다.
+load.test {
+	tls internal
+	handle /ws* {
+		reverse_proxy realtime:8081
+	}
+	handle {
+		reverse_proxy core:8080
+	}
+}
