@@ -1,6 +1,6 @@
 # 권한(인가) 설계
 
-담당: 노을 | 최종 갱신: 2026-12-26
+담당: 노을 | 최종 갱신: 2026-12-31
 
 ## 개요
 
@@ -149,7 +149,7 @@ WHERE r.status IN ('RESERVED', 'ATTENDED')
 | `like:read` | 누구나 | 면접관이 받은 좋아요 | core |
 | `feedback:read` | 받은 면접자 본인 | 면접관 닉네임·ID는 응답에 넣지 않는다. 예약의 주인을 DB에서 읽은 뒤 서비스가 확인한다 | core |
 | `interview-record:read` | 본인 | 내 답변 녹음 포함 | core |
-| `service-review:write` | `MEMBER` | 본인 평가만. 회원 ID를 받지 않는다. 3회 구간 검사는 서비스가 한다 ([서비스 평가 설계](service-review.md)) | core |
+| `service-review:write` | `MEMBER` | 본인 평가만. 회원 ID를 받지 않는다. 구간 검사는 서비스가 하고 주기는 정책 `EVL-04`를 따른다 ([서비스 평가 설계](service-review.md)) | core |
 
 **로비**
 

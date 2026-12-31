@@ -136,6 +136,8 @@ class ServiceReviewApiTest {
 
         assertInvalid("""{"rating":5,"comment":"${"가".repeat(101)}"}""")
         assertInvalid("""{"rating":5,"comment":"좋아요\n또 올게요"}""")
+        assertInvalid("""{"rating":5,"comment":"좋아요\u2028또 올게요"}""")
+        assertInvalid("""{"rating":5,"comment":"좋아요\u2029또 올게요"}""")
     }
 
     @Test
