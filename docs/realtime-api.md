@@ -647,6 +647,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `messageId` | `string` | 불가 | 저장된 메시지 ID (`GET /api/v1/lobby/chat-messages`와 동일) |
 | `senderNickname` | `string` | 불가 | 발신자 닉네임 (별도 발신자 ID 필드는 없음) |
+| `senderAvatar` | `string` | 불가 | 발신자 아바타 번호 (`"1"`, `"2"`). `lobby.participants`의 `avatar`와 같은 형식 |
 | `text` | `string` | 불가 | 메시지 본문 |
 | `createTime` | `string` | 불가 | RFC 3339 UTC 밀리초 3자리 고정 형식 |
 | `replyTarget` | `ChatReplyTarget` | 가능 | 답장일 때만 포함 (`{ messageId, senderNickname, text }`, 모두 `string` 생략 불가). 일반 메시지는 키 생략 |
@@ -657,6 +658,7 @@ sequenceDiagram
   "payload": {
     "messageId": "43",
     "senderNickname": "모잉",
+    "senderAvatar": "1",
     "text": "안녕하세요!",
     "createTime": "2026-12-20T12:34:56.789Z",
     "replyTarget": {
@@ -674,6 +676,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 메시지 ID | `messageId` (`string`) | `messageId` (`string`, 동일) |
 | 전송 시각 필드명 | `sentAt` | `createTime` |
+| 발신자 아바타 | `senderAvatarId` (`number`, 탈퇴한 회원은 `null`) | `senderAvatar` (`string`) |
 | 일반 메시지의 `replyTarget` | `null` | 키 생략 (`undefined`) |
 
 #### 에러 (`chat.error`)

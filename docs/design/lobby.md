@@ -1,6 +1,6 @@
 # 3D 로비 설계
 
-담당: happyhun | 최종 갱신: 2026-12-25
+담당: happyhun | 최종 갱신: 2026-12-31
 
 ## 개요
 
@@ -87,7 +87,7 @@ sequenceDiagram
         S-->>R: PERMISSION_DENIED
         R-->>C: 즉시 퇴장 + WebSocket Close 4003 FORBIDDEN
     else 성공
-        S-->>R: ChatMessage (message_id, sender_nickname, text, create_time, reply_target?)
+        S-->>R: ChatMessage (message_id, sender_nickname, sender_avatar_id, text, create_time, reply_target?)
         R-->>A: chat.message (전체 로비 브로드캐스트)
     end
 ```
@@ -98,6 +98,7 @@ sequenceDiagram
   - 금칙어 차단은 FE/BE 사전 불일치를 막기 위해 FE에서 단일 처리한다([ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md)).
 - **저장·익명화·만료 (`lobby_chat_message`, `V22`)**:
   - `sender_nickname`을 중복 저장하지 않고 `sender_member_id` FK로 `member`를 조인한다. 탈퇴 회원(`status = WITHDRAWN` 또는 `nickname IS NULL`)은 별도 갱신 없이 모든 채팅 이력과 답장 원본에서 즉시 `"탈퇴한 사용자"`로 반환된다(`MEM-13`, `LOB-07`).
+  - 발신자 아바타(`LOB-05`)도 저장하지 않고 같은 조인으로 `member.avatar_id`를 읽는다. 이력에서는 지금 아바타가 나오고, 탈퇴 회원은 `null`이다([ADR-0069](../adr/0069-lobby-embed-sender-avatar-in-chat-message.md)).
   - `reply_target_message_id`는 `ON DELETE SET NULL`로 두며, 최근 50건 조회(`GET /api/v1/lobby/chat-messages`)에서는 주 메시지와 답장 원본 `LEFT JOIN` 모두에 `created_at >= now - 30일` 조건을 걸어 1시간 주기 삭제 배치(`LobbyChatCleanupScheduler`) 실행 전에도 만료된 원본이 노출되지 않게 한다(`LOB-06`).
   - 운영자가 삭제한 메시지(`OPS-06`)는 행을 남기고 `deleted_at`을 채운다. 최근 50건 조회에서 빼고, 삭제된 원본을 인용한 답장은 본문을 `"삭제된 메시지"`로 바꿔 준다(`LOB-07`). 행을 바로 지우면 원본 참조가 `NULL`이 돼 이렇게 표시할 수 없다. 접속 중인 회원에게는 알리지 않는다([관리자 설계](admin.md)).
 - **비동기 호출과 전체 브로드캐스트**: `CreateChatMessage`는 read loop를 막지 않도록 고루틴에서 연결 취소를 끊은 5초 타임아웃 컨텍스트로 호출한다. 저장에 성공하면 발신자가 그사이 퇴장·교체되었더라도 현재 접속 중인 전체 로비에 `chat.message`를 브로드캐스트한다. 실패(`chat.error` 또는 `4003` 탈퇴 종료)는 발신 세션이 아직 활성일 때만 적용한다.
@@ -125,7 +126,7 @@ sequenceDiagram
 | `lobby.presence` | 서버 → 클라이언트 | `onlineCount` | 전체 로비 접속 로그인 회원 수(`LOB-04`) |
 | `lobby.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 봉투 오류 및 처리하지 못한 `lobby.*` 메시지 |
 | `chat.send` | 클라이언트 → 서버 | `text`, `replyTargetMessageId`? | 전체 통합 월드 채팅 전송 (`LOB-04` ~ `LOB-07`) |
-| `chat.message` | 서버 → 클라이언트 | `messageId`, `senderNickname`, `text`, `createTime`, `replyTarget`? | 전체 로비 브로드캐스트 (`createTime`은 RFC 3339 UTC 밀리초 3자리 고정) |
+| `chat.message` | 서버 → 클라이언트 | `messageId`, `senderNickname`, `senderAvatar`, `text`, `createTime`, `replyTarget`? | 전체 로비 브로드캐스트 (`createTime`은 RFC 3339 UTC 밀리초 3자리 고정) |
 | `chat.error` | 서버 → 클라이언트 | `reason`, `message`, `metadata` | 월드 채팅 입력·빈도·답장·장애 단건 오류 |
 
 `participants` 항목 필드(`MEM-07`):
@@ -200,3 +201,4 @@ sequenceDiagram
 - [ADR-0058: 로비는 전용 /ws/lobby 엔드포인트에서 업그레이드 직후 자동 입장하고 10명 채널에 빈자리 최소 우선으로 배정한다](../adr/0058-lobby-endpoint-and-channel-sync.md)
 - [ADR-0059: 월드 채팅은 realtime에서 빠른 차단과 초당 1회 제한만 맡고 core 저장 뒤 전체 로비에 브로드캐스트한다](../adr/0059-lobby-world-chat-validation-and-broadcast.md)
 - [ADR-0060: 월드 채팅 금칙어 차단은 FE에서 단일 처리한다](../adr/0060-lobby-profanity-filter-on-frontend.md)
+- [ADR-0069: 월드 채팅 메시지에 발신자 아바타를 넣는다](../adr/0069-lobby-embed-sender-avatar-in-chat-message.md)
