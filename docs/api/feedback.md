@@ -225,7 +225,7 @@
 
 ```js
 const milestone = Math.floor((intervieweeCount + interviewerCount) / 3);
-const key = `serviceReviewAnswered:${memberId}`;            // 회원별로 저장
+const key = `serviceReviewAnswered:${sub}`;                 // sub: 액세스 토큰의 sub(회원별로 저장)
 const lastAnswered = Number(localStorage.getItem(key) ?? 0); // 저장한 값이 없으면 0
 const shouldShow = milestone >= 1 && milestone > lastAnswered;
 ```
