@@ -112,6 +112,19 @@ class DevSeedRunnerTest {
     }
 
     @Test
+    fun `시험 계정의 서비스 평가는 다시 돌리면 지워진다`() {
+        runner().seed()
+        jdbc.update(
+            "INSERT INTO service_review (member_id, milestone, rating, created_at) " +
+                "SELECT id, 1, 5, now() FROM member WHERE email LIKE 'user1@%'",
+        )
+
+        runner().seed()
+
+        assertThat(count("service_review")).isZero()
+    }
+
+    @Test
     fun `다시 돌려도 면접권은 user1과 user2가 1장이고 user3이 3장이다`() {
         runner().seed()
         runner().seed()

@@ -1,13 +1,14 @@
-# 피드백 API (평가 · 결과 · 좋아요)
+# 피드백 API (평가 · 결과 · 좋아요 · 서비스 평가)
 
 [← API 명세 목차](README.md)
 
-면접관이 면접 뒤 평가표를 내고, 면접자가 결과를 보고 좋아요를 보내는 API입니다. 면접 전 준비는 [interview-prep.md](interview-prep.md)를 봅니다. 설계는 [evaluation.md](../design/evaluation.md), [like.md](../design/like.md)를 봅니다.
+면접관이 면접 뒤 평가표를 내고, 면접자가 결과를 보고 좋아요를 보내며 회원이 서비스를 평가하는 API입니다. 면접 전 준비는 [interview-prep.md](interview-prep.md)를 봅니다. 설계는 [evaluation.md](../design/evaluation.md), [like.md](../design/like.md), [service-review.md](../design/service-review.md)를 봅니다.
 
 ```
 면접 후     면접관: GET·POST /interview-rooms/{roomId}/evaluations                (평가표)
             면접자: GET  /reservations/{reservationId}/result                     (결과)
             면접자: PUT·DELETE /reservations/{reservationId}/likes/{interviewerId} (좋아요)
+            회원:   POST /service-reviews                                       (서비스 평가)
 ```
 
 ---
@@ -199,3 +200,36 @@
 - 403 `FORBIDDEN`
 
 한 줄 평 신고는 런칭 범위에서 제외입니다(`EVL-03`).
+
+---
+
+## 서비스 평가
+
+### POST /service-reviews — 서비스 평가 제출
+
+| 항목 | 내용 |
+| --- | --- |
+| 권한 | 로그인 |
+| 응답 | 201 (본문 없음) |
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `rating` | number | O | 별점. 1~5 정수 |
+| `comment` | string \| null | | 한 줄 평. 100글자 이내, 줄바꿈 불가. 비어 있으면 없는 것으로 본다 |
+
+```json
+{ "rating": 4, "comment": "매칭이 편했어요" }
+```
+
+**평가 창을 띄울 시점은 프론트가 판단합니다**(`EVL-04`). 결과 조회 응답으로 아래처럼 계산합니다.
+
+```js
+const milestone = Math.floor((intervieweeCount + interviewerCount) / 3);
+const key = `serviceReviewAnswered:${sub}`;                 // sub: 액세스 토큰의 sub(회원별로 저장)
+const lastAnswered = Number(localStorage.getItem(key) ?? 0); // 저장한 값이 없으면 0
+const shouldShow = milestone >= 1 && milestone > lastAnswered;
+```
+
+제출에 성공했을 때, 건너뛰기를 눌렀을 때, 409 `SERVICE_REVIEW_NOT_DUE`를 받았을 때 `milestone`을 저장합니다. 409를 받고 저장하지 않으면 결과를 열 때마다 창이 다시 뜹니다. 건너뛰기는 서버를 호출하지 않습니다.
+
+**에러**: `INVALID_REQUEST`, `FORBIDDEN`, `SERVICE_REVIEW_NOT_DUE`(3회 전이거나 지금 구간 이상의 평가를 이미 냄)

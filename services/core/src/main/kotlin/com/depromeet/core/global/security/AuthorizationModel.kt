@@ -55,6 +55,7 @@ enum class Permission(
     LIKE_GIVE("like:give", AuthorizationRule.INTERVIEWEE_TO_INTERVIEWER),
     LIKE_READ("like:read", AuthorizationRule.PUBLIC),
     FEEDBACK_READ("feedback:read", AuthorizationRule.SELF),
+    SERVICE_REVIEW_WRITE("service-review:write", AuthorizationRule.MEMBER),
     INTERVIEW_RECORD_READ("interview-record:read", AuthorizationRule.SELF),
     NOTIFICATION_READ("notification:read", AuthorizationRule.SELF),
     NOTIFICATION_UPDATE("notification:update", AuthorizationRule.SELF),

@@ -18,7 +18,7 @@
 | [room.md](room.md) | 면접방 목록·상세, 방 시간표와 상태, 면접방 개설 요청 |
 | [reservation.md](reservation.md) | 예약, 내 예약 조회, 예약 취소 |
 | [interview-prep.md](interview-prep.md) | 면접자 서류, 준비 질문, 내 질문 보관함 |
-| [feedback.md](feedback.md) | 평가표, 결과, 면접관 좋아요 |
+| [feedback.md](feedback.md) | 평가표, 결과, 면접관 좋아요, 서비스 평가 |
 | [lobby.md](lobby.md) | 3D 로비 월드 채팅 최근 이력 조회 |
 | [notice.md](notice.md) | 로비 공지 배너, 공지 목록 |
 | [notification.md](notification.md) | 내 알림 목록, 읽음 처리, 새 알림 신호(SSE) |
@@ -182,6 +182,7 @@ Authorization: Bearer eyJhbGciOi...
 | `ALREADY_EVALUATED` | 409 | 이미 평가표를 낸 면접자 | 제출 완료로 표시 |
 | `RESULT_NOT_READY` | 409 | 결과가 아직 공개되지 않음 | "전원 제출 시 또는 오늘 24시에 공개" 안내 |
 | `DOCUMENTS_NOT_OPEN` | 409 | 서류 열람 구간(시작 ~ 평가 마감)이 아님 | 열람 불가 안내 |
+| `SERVICE_REVIEW_NOT_DUE` | 409 | 3회 전이거나 이 구간에 이미 낸 서비스 평가 | 평가 창을 닫고 응답한 구간으로 저장 |
 | `ROOM_REQUEST_LIMIT_EXCEEDED` | 409 | 이번 주 개설 요청 한도(주 2회) 소진 | 초기화 시각(`resetsAt`) 안내 |
 | `ROOM_REQUEST_ALREADY_OPENED` | 409 | (운영자) 이미 방이 열린 개설 요청 | 운영자 화면에서 안내 |
 

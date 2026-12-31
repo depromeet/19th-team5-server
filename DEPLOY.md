@@ -348,6 +348,7 @@ delete from ticket_transaction where member_id in (select id from member where e
 delete from member_term_agreement where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from refresh_token where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from refresh_token_family where member_id in (select id from member where email like 'e2e-%@example.com');
+delete from service_review where member_id in (select id from member where email like 'e2e-%@example.com');
 delete from member where email like 'e2e-%@example.com';
 commit;"
 ```
