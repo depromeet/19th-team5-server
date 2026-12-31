@@ -183,6 +183,7 @@ class LobbyGrpcService(
             .setText(saved.text)
             .setCreateTime(toTimestamp(saved.createdAt))
             .apply {
+                saved.senderAvatarId?.let { setSenderAvatarId(it) }
                 saved.replyTarget?.let { target ->
                     setReplyTarget(
                         ChatReply

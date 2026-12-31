@@ -105,6 +105,8 @@ message ChatMessage {
   // Snapshot of the replied-to message when `reply_target_message_id` was set
   // (output only).
   ChatReply reply_target = 8;
+  // The sender's avatar number, 1 or greater (output only).
+  int32 sender_avatar_id = 9;
 }
 
 // Request message for `LobbyService.GetMember`.

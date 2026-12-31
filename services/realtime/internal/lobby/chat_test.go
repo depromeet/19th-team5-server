@@ -129,6 +129,7 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 		msg := ChatMessage{
 			MessageID:      fmt.Sprintf("%d", 100+len(gotInputs)),
 			SenderNickname: "보낸이",
+			SenderAvatar:   "2",
 			Text:           in.Text,
 			CreateTime:     createdAt,
 		}
@@ -169,6 +170,7 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 		"payload": map[string]any{
 			"messageId":      "101",
 			"senderNickname": "보낸이",
+			"senderAvatar":   "2",
 			"text":           "안녕하세요!",
 			"createTime":     "2026-12-20T12:34:56.789Z",
 		},
@@ -192,6 +194,7 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 		"payload": map[string]any{
 			"messageId":      "102",
 			"senderNickname": "보낸이",
+			"senderAvatar":   "2",
 			"text":           "답장입니다",
 			"createTime":     "2026-12-20T12:34:56.789Z",
 			"replyTarget": map[string]any{

@@ -333,6 +333,8 @@ func chatMessageFromProto(in *lobbypb.ChatMessage, wantReply bool) (lobby.ChatMe
 		return lobby.ChatMessage{}, errors.New("chat message has empty message_id")
 	case in.GetSenderNickname() == "":
 		return lobby.ChatMessage{}, errors.New("chat message has empty sender_nickname")
+	case in.GetSenderAvatarId() <= 0:
+		return lobby.ChatMessage{}, fmt.Errorf("chat message has invalid sender_avatar_id %d", in.GetSenderAvatarId())
 	case in.GetText() == "":
 		return lobby.ChatMessage{}, errors.New("chat message has empty text")
 	}
@@ -342,6 +344,7 @@ func chatMessageFromProto(in *lobbypb.ChatMessage, wantReply bool) (lobby.ChatMe
 	out := lobby.ChatMessage{
 		MessageID:      in.GetMessageId(),
 		SenderNickname: in.GetSenderNickname(),
+		SenderAvatar:   strconv.Itoa(int(in.GetSenderAvatarId())),
 		Text:           in.GetText(),
 		CreateTime:     in.GetCreateTime().AsTime(),
 	}

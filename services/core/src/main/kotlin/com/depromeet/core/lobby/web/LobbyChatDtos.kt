@@ -17,6 +17,8 @@ data class LobbyChatMessageResponse(
     val messageId: String,
     @field:Schema(description = "발신자 닉네임 (탈퇴 회원은 \"탈퇴한 사용자\")", example = "모잉")
     val senderNickname: String,
+    @field:Schema(description = "발신자 아바타 번호 (탈퇴 회원은 null)", example = "1", nullable = true)
+    val senderAvatarId: Int?,
     @field:Schema(description = "메시지 본문", example = "안녕하세요!")
     val text: String,
     @field:Schema(description = "전송 시각 (RFC 3339 UTC)", example = "2026-12-20T12:34:56.789Z")
@@ -29,6 +31,7 @@ data class LobbyChatMessageResponse(
             LobbyChatMessageResponse(
                 messageId = saved.messageId.toString(),
                 senderNickname = saved.senderNickname,
+                senderAvatarId = saved.senderAvatarId,
                 text = saved.text,
                 sentAt = saved.createdAt,
                 replyTarget = saved.replyTarget?.let(LobbyChatReplyResponse::from),
