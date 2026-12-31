@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 var (
@@ -187,27 +189,26 @@ const (
 const (
 	defaultGracePeriod = 5 * time.Minute
 	defaultCoreTimeout = 5 * time.Second
-	noShowDeadline     = 10 * time.Minute
+	// noShowDeadline must equal the constant of the same name in package
+	// interview, which cancels an interview with too few participants.
+	noShowDeadline = 10 * time.Minute
 	// refreshInterval is the pause between two reservation loads of an
 	// on-demand interview that has not started.
 	refreshInterval = 2 * time.Second
 )
 
 const (
-	closeNormal        = 1000
-	closeGoingAway     = 1001
-	closeTryAgainLater = 1013
-	closeForbidden     = 4003
-	closeReplaced      = 4009
-	closeNoShow        = 4010
-	closeRoomNotOpen   = 4012
+	closeForbidden   websocket.StatusCode = 4003
+	closeReplaced    websocket.StatusCode = 4009
+	closeNoShow      websocket.StatusCode = 4010
+	closeRoomNotOpen websocket.StatusCode = 4012
 )
 
 // conn is a client WebSocket connection seen by a room. Its methods must not
 // block because the room goroutine calls them.
 type conn interface {
 	send(msg []byte)
-	close(code int, reason string)
+	close(code websocket.StatusCode, reason string)
 }
 
 type sessionState int
@@ -543,7 +544,7 @@ type room struct {
 	// The fields below are accessed only on the room goroutine.
 	closed        bool
 	loading       bool
-	loadErrCode   int
+	loadErrCode   websocket.StatusCode
 	loadErrReason string
 	// pendingJoins are the joins waiting for a reservation load.
 	pendingJoins []*session
@@ -673,11 +674,7 @@ func (r *room) handleStageChange(ctx context.Context, stage string) {
 		var removed bool
 		for memberID, p := range r.participants {
 			if p.state == StateReconnecting {
-				delete(r.participants, memberID)
-				if r.space != nil {
-					r.space.Leave(ctx, p.pid)
-				}
-				r.interview.Leave(ctx, p.pid)
+				r.remove(ctx, memberID, p)
 				removed = true
 			}
 		}
@@ -834,14 +831,14 @@ func (r *room) handleJoin(ctx context.Context, s *session) {
 	r.applyJoin(ctx, s)
 }
 
-func coreErrorCloseCode(err error) (int, string) {
+func coreErrorCloseCode(err error) (websocket.StatusCode, string) {
 	switch {
 	case errors.Is(err, ErrNotOpen):
 		return closeRoomNotOpen, "ROOM_NOT_OPEN"
 	case errors.Is(err, ErrNotFound):
 		return closeForbidden, "FORBIDDEN"
 	default:
-		return closeTryAgainLater, "Try Again Later"
+		return websocket.StatusTryAgainLater, "Try Again Later"
 	}
 }
 
@@ -931,7 +928,7 @@ func (r *room) handleReservationRefreshed(ctx context.Context, res Reservation, 
 	if err != nil {
 		r.logger.WarnContext(ctx, "refresh reservation failed", "err", err)
 		for _, s := range joins {
-			s.conn.close(closeTryAgainLater, "Try Again Later")
+			s.conn.close(websocket.StatusTryAgainLater, "Try Again Later")
 		}
 	} else {
 		r.applyRefresh(ctx, res, joins)
@@ -1219,11 +1216,7 @@ func (r *room) handleDisconnect(ctx context.Context, memberID string, c conn) {
 		return
 	}
 	if r.isTerminalStage() {
-		delete(r.participants, memberID)
-		if r.space != nil {
-			r.space.Leave(ctx, p.pid)
-		}
-		r.interview.Leave(ctx, p.pid)
+		r.remove(ctx, memberID, p)
 		r.broadcastParticipants()
 		return
 	}
@@ -1288,7 +1281,7 @@ func (r *room) handleLeave(ctx context.Context, memberID string, c conn) {
 	if r.isDropoutActive() {
 		r.startAwayTimer(ctx, memberID)
 	}
-	c.close(closeNormal, "")
+	c.close(websocket.StatusNormalClosure, "")
 	r.broadcastParticipants()
 }
 

@@ -172,7 +172,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			wc.close(closeForbidden, "FORBIDDEN")
 		default:
 			s.logger.WarnContext(connCtx, "load lobby member failed", "memberId", memberID, "err", err)
-			wc.close(closeTryAgainLater, "Try Again Later")
+			wc.close(websocket.StatusTryAgainLater, "Try Again Later")
 		}
 		// Read until the close handshake ends.
 		for {
@@ -250,7 +250,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	// Send 1001 Going Away before cancelling connCtx so the close frame can be
 	// written on the socket.
 	for _, wc := range conns {
-		wc.close(closeGoingAway, "server shutting down")
+		wc.close(websocket.StatusGoingAway, "server shutting down")
 	}
 
 	done := make(chan struct{})
@@ -326,14 +326,14 @@ func (c *wsConn) send(msg []byte) {
 }
 
 // close performs an asynchronous WebSocket close handshake with code and reason.
-func (c *wsConn) close(code int, reason string) {
+func (c *wsConn) close(code websocket.StatusCode, reason string) {
 	c.closeOnce.Do(func() {
 		// The goroutine exits when the close handshake ends, within the
 		// handshake timeout of coder/websocket.
 		go func() {
 			// The connection is already being torn down; read loop cleanup handles
 			// disconnect regardless of whether the close handshake succeeds.
-			_ = c.ws.Close(websocket.StatusCode(code), reason)
+			_ = c.ws.Close(code, reason)
 		}()
 	})
 }

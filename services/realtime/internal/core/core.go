@@ -1,4 +1,6 @@
-package main
+// Package core calls core over gRPC and converts its responses to the values of
+// the packages that use them.
+package core
 
 import (
 	"context"
@@ -21,10 +23,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// dialCore returns a connection to the core gRPC server at target that sends
+// Dial returns a connection to the core gRPC server at target that sends
 // token with every call, without TLS (ADR-0009). It does not connect until
 // the first call. Call Close on the connection when done.
-func dialCore(target, token string) (*grpc.ClientConn, error) {
+func Dial(target, token string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithPerRPCCredentials(bearerToken(token)),
@@ -43,12 +45,18 @@ func (bearerToken) RequireTransportSecurity() bool {
 	return false
 }
 
-// interviewClient talks to core's InterviewService over gRPC.
-type interviewClient struct {
-	core interviewpb.InterviewServiceClient
+// InterviewClient talks to core's InterviewService over gRPC. It is safe for
+// simultaneous use by multiple goroutines.
+type InterviewClient struct {
+	stub interviewpb.InterviewServiceClient
 }
 
-func mapCoreError(err error) error {
+// NewInterviewClient returns an [InterviewClient] that calls core through stub.
+func NewInterviewClient(stub interviewpb.InterviewServiceClient) InterviewClient {
+	return InterviewClient{stub: stub}
+}
+
+func roomError(err error) error {
 	switch status.Code(err) {
 	case codes.FailedPrecondition:
 		return fmt.Errorf("%w: %w", room.ErrNotOpen, err)
@@ -62,32 +70,32 @@ func mapCoreError(err error) error {
 // maps FAILED_PRECONDITION to [room.ErrNotOpen], NOT_FOUND and
 // INVALID_ARGUMENT to [room.ErrNotFound], and rejects a response that breaks
 // the contract's validity rules (RFC-0001).
-func (c interviewClient) Reservation(ctx context.Context, interviewID string) (room.Reservation, error) {
-	resp, err := c.core.GetInterview(ctx, &interviewpb.GetInterviewRequest{Name: "interviews/" + interviewID})
+func (c InterviewClient) Reservation(ctx context.Context, interviewID string) (room.Reservation, error) {
+	resp, err := c.stub.GetInterview(ctx, &interviewpb.GetInterviewRequest{Name: "interviews/" + interviewID})
 	if err != nil {
-		return room.Reservation{}, mapCoreError(err)
+		return room.Reservation{}, roomError(err)
 	}
 	return reservationFromProto(resp)
 }
 
 // RecordAttendance records a participant's attendance, using the same gRPC
-// status mapping as [interviewClient.Reservation].
-func (c interviewClient) RecordAttendance(ctx context.Context, interviewID, memberID string, attendTime time.Time) error {
-	_, err := c.core.RecordAttendance(ctx, &interviewpb.RecordAttendanceRequest{
+// status mapping as [InterviewClient.Reservation].
+func (c InterviewClient) RecordAttendance(ctx context.Context, interviewID, memberID string, attendTime time.Time) error {
+	_, err := c.stub.RecordAttendance(ctx, &interviewpb.RecordAttendanceRequest{
 		Name:       "interviews/" + interviewID,
 		MemberId:   memberID,
 		AttendTime: timestamppb.New(attendTime),
 	})
 	if err != nil {
-		return mapCoreError(err)
+		return roomError(err)
 	}
 	return nil
 }
 
 // ReportDropout reports that a participant's grace period expired during
 // SEATING or INTERVIEWING.
-func (c interviewClient) ReportDropout(ctx context.Context, interviewID, memberID string, dropoutTime time.Time) error {
-	_, err := c.core.ReportDropout(ctx, &interviewpb.ReportDropoutRequest{
+func (c InterviewClient) ReportDropout(ctx context.Context, interviewID, memberID string, dropoutTime time.Time) error {
+	_, err := c.stub.ReportDropout(ctx, &interviewpb.ReportDropoutRequest{
 		Name:        "interviews/" + interviewID,
 		MemberId:    memberID,
 		DropoutTime: timestamppb.New(dropoutTime),
@@ -97,8 +105,8 @@ func (c interviewClient) ReportDropout(ctx context.Context, interviewID, memberI
 
 // FinishInterview reports that an interview finished and records the actual
 // finish time.
-func (c interviewClient) FinishInterview(ctx context.Context, interviewID string, finishTime time.Time) error {
-	_, err := c.core.FinishInterview(ctx, &interviewpb.FinishInterviewRequest{
+func (c InterviewClient) FinishInterview(ctx context.Context, interviewID string, finishTime time.Time) error {
+	_, err := c.stub.FinishInterview(ctx, &interviewpb.FinishInterviewRequest{
 		Name:       "interviews/" + interviewID,
 		FinishTime: timestamppb.New(finishTime),
 	})
@@ -106,15 +114,15 @@ func (c interviewClient) FinishInterview(ctx context.Context, interviewID string
 }
 
 // CancelInterview reports that an interview was canceled by the realtime server.
-func (c interviewClient) CancelInterview(ctx context.Context, interviewID, reason string, cancelTime time.Time) error {
+func (c InterviewClient) CancelInterview(ctx context.Context, interviewID string, reason interview.CancelReason, cancelTime time.Time) error {
 	var pbReason interviewpb.CancelInterviewRequest_Reason
 	switch reason {
-	case "INSUFFICIENT_PARTICIPANTS":
+	case interview.CancelReasonInsufficientParticipants:
 		pbReason = interviewpb.CancelInterviewRequest_INSUFFICIENT_PARTICIPANTS
-	case "ROLE_EMPTY":
+	case interview.CancelReasonRoleEmpty:
 		pbReason = interviewpb.CancelInterviewRequest_ROLE_EMPTY
 	}
-	_, err := c.core.CancelInterview(ctx, &interviewpb.CancelInterviewRequest{
+	_, err := c.stub.CancelInterview(ctx, &interviewpb.CancelInterviewRequest{
 		Name:       "interviews/" + interviewID,
 		Reason:     pbReason,
 		CancelTime: timestamppb.New(cancelTime),
@@ -124,8 +132,8 @@ func (c interviewClient) CancelInterview(ctx context.Context, interviewID, reaso
 
 // CreateInterviewQuestion saves q and returns the ID core assigns. It maps
 // INVALID_ARGUMENT to [interview.ErrInvalidQuestion].
-func (c interviewClient) CreateInterviewQuestion(ctx context.Context, interviewID string, q interview.Question) (string, error) {
-	resp, err := c.core.CreateInterviewQuestion(ctx, &interviewpb.CreateInterviewQuestionRequest{
+func (c InterviewClient) CreateInterviewQuestion(ctx context.Context, interviewID string, q interview.Question) (string, error) {
+	resp, err := c.stub.CreateInterviewQuestion(ctx, &interviewpb.CreateInterviewQuestionRequest{
 		Parent: "interviews/" + interviewID,
 		InterviewQuestion: &interviewpb.InterviewQuestion{
 			InterviewerMemberId: q.InterviewerMemberID,
@@ -231,16 +239,22 @@ func reservationFromProto(in *interviewpb.Interview) (room.Reservation, error) {
 	return out, nil
 }
 
-// lobbyClient talks to core's LobbyService over gRPC.
-type lobbyClient struct {
-	core lobbypb.LobbyServiceClient
+// LobbyClient talks to core's LobbyService over gRPC. It is safe for
+// simultaneous use by multiple goroutines.
+type LobbyClient struct {
+	stub lobbypb.LobbyServiceClient
+}
+
+// NewLobbyClient returns a [LobbyClient] that calls core through stub.
+func NewLobbyClient(stub lobbypb.LobbyServiceClient) LobbyClient {
+	return LobbyClient{stub: stub}
 }
 
 // Member loads the public profile for memberID. It maps FAILED_PRECONDITION,
 // NOT_FOUND, and INVALID_ARGUMENT to [lobby.ErrForbidden], and rejects a
 // response that breaks the contract's validity rules (RFC-0003).
-func (c lobbyClient) Member(ctx context.Context, memberID string) (lobby.Member, error) {
-	resp, err := c.core.GetMember(ctx, &lobbypb.GetMemberRequest{Name: "members/" + memberID})
+func (c LobbyClient) Member(ctx context.Context, memberID string) (lobby.Member, error) {
+	resp, err := c.stub.GetMember(ctx, &lobbypb.GetMemberRequest{Name: "members/" + memberID})
 	if err != nil {
 		switch status.Code(err) {
 		case codes.FailedPrecondition, codes.NotFound, codes.InvalidArgument:
@@ -288,8 +302,8 @@ func memberFromProto(memberID string, in *lobbypb.Member) (lobby.Member, error) 
 // maps INVALID_ARGUMENT to [lobby.ErrInvalidChatText], NOT_FOUND to
 // [lobby.ErrReplyTargetNotFound], and PERMISSION_DENIED to
 // [lobby.ErrForbidden] (RFC-0003).
-func (c lobbyClient) CreateChatMessage(ctx context.Context, in lobby.ChatMessageInput) (lobby.ChatMessage, error) {
-	resp, err := c.core.CreateChatMessage(ctx, &lobbypb.CreateChatMessageRequest{
+func (c LobbyClient) CreateChatMessage(ctx context.Context, in lobby.ChatMessageInput) (lobby.ChatMessage, error) {
+	resp, err := c.stub.CreateChatMessage(ctx, &lobbypb.CreateChatMessageRequest{
 		ChatMessage: &lobbypb.ChatMessage{
 			MemberId:             in.MemberID,
 			Text:                 in.Text,

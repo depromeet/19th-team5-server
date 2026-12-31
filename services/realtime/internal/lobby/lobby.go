@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
 	"golang.org/x/time/rate"
 )
 
@@ -58,11 +59,8 @@ type SpaceRoomFactory func(send func(ctx context.Context, participantID string, 
 const channelCapacity = 10
 
 const (
-	closeNormal        = 1000
-	closeGoingAway     = 1001
-	closeTryAgainLater = 1013
-	closeForbidden     = 4003
-	closeReplaced      = 4009
+	closeForbidden websocket.StatusCode = 4003
+	closeReplaced  websocket.StatusCode = 4009
 )
 
 const (
@@ -176,7 +174,7 @@ func marshalServerMessage(typ string, payload any) []byte {
 // block because the hub calls them under its lock.
 type conn interface {
 	send(msg []byte)
-	close(code int, reason string)
+	close(code websocket.StatusCode, reason string)
 }
 
 type session struct {
@@ -324,7 +322,7 @@ func (h *hub) handleMessage(ctx context.Context, sess *session, data []byte) {
 	switch {
 	case typ == typeLeave:
 		h.leave(ctx, sess)
-		sess.conn.close(closeNormal, "")
+		sess.conn.close(websocket.StatusNormalClosure, "")
 	case strings.HasPrefix(typ, "space.") && h.newSpaceRoom != nil:
 		h.mu.Lock()
 		if h.byMember[sess.member.MemberID] == sess {

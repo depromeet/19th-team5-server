@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/core"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/lobby"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
@@ -145,7 +146,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	}
 	defer verifier.Close()
 
-	coreConn, err := dialCore(cfg.coreAddr, cfg.coreToken)
+	coreConn, err := core.Dial(cfg.coreAddr, cfg.coreToken)
 	if err != nil {
 		return err
 	}
@@ -171,8 +172,8 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 	}
 	driver := pion.NewDriver(udpConn, tcpListener, pion.Options{PublicIP: cfg.voicePublicIP})
 	voiceSrv := signaling.NewServer(driver, logger)
-	interviewCore := interviewClient{core: interviewpb.NewInterviewServiceClient(coreConn)}
-	lobbyCore := lobbyClient{core: lobbypb.NewLobbyServiceClient(coreConn)}
+	interviewCore := core.NewInterviewClient(interviewpb.NewInterviewServiceClient(coreConn))
+	lobbyCore := core.NewLobbyClient(lobbypb.NewLobbyServiceClient(coreConn))
 	var coreTracker asyncTracker
 
 	retryCtx, stopRetries := context.WithCancel(ctx)
@@ -281,17 +282,6 @@ func (t *asyncTracker) closeAndWait() {
 	t.wg.Wait()
 }
 
-// interviewReporter reports what happens in an interview. Rooms report
-// concurrently, so implementations must be safe for simultaneous use by
-// multiple goroutines.
-type interviewReporter interface {
-	// CreateInterviewQuestion saves q and returns its ID. It returns an error
-	// wrapping [interview.ErrInvalidQuestion] if the text is invalid.
-	CreateInterviewQuestion(ctx context.Context, interviewID string, q interview.Question) (string, error)
-	FinishInterview(ctx context.Context, interviewID string, finishTime time.Time) error
-	CancelInterview(ctx context.Context, interviewID, reason string, cancelTime time.Time) error
-}
-
 // interviewRoomFactory returns a factory that starts each room's interview
 // with its reserved timetable and counts the reserved interviewees. When an
 // interview finishes or is canceled, the room reports it to reporter on a
@@ -301,7 +291,7 @@ type interviewReporter interface {
 //
 // A failed report is retried up to reportAttempts calls in total. Retries stop
 // when ctx is done, so that a shutdown does not wait for them.
-func interviewRoomFactory(ctx context.Context, demoInterviewIDs []string, reporter interviewReporter, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
+func interviewRoomFactory(ctx context.Context, demoInterviewIDs []string, reporter core.InterviewClient, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
 	report := func(roomCtx context.Context, interviewID, outcome string, call func(ctx context.Context) error) {
 		tracker.goRun(func() {
 			for attempt := 1; ; attempt++ {
@@ -353,8 +343,8 @@ func interviewRoomFactory(ctx context.Context, demoInterviewIDs []string, report
 					return reporter.FinishInterview(ctx, interviewID, finishTime)
 				})
 			}
-			opts.OnCancel = func(ctx context.Context, reason string, cancelTime time.Time) {
-				report(ctx, interviewID, reason, func(ctx context.Context) error {
+			opts.OnCancel = func(ctx context.Context, reason interview.CancelReason, cancelTime time.Time) {
+				report(ctx, interviewID, string(reason), func(ctx context.Context) error {
 					return reporter.CancelInterview(ctx, interviewID, reason, cancelTime)
 				})
 			}

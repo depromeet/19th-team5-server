@@ -216,7 +216,7 @@ func (v *Verifier) refresh(ctx context.Context) error {
 	}
 	var set struct {
 		Keys []struct {
-			Kid string `json:"kid"`
+			KID string `json:"kid"`
 			N   string `json:"n"`
 			E   string `json:"e"`
 		} `json:"keys"`
@@ -229,9 +229,9 @@ func (v *Verifier) refresh(ctx context.Context) error {
 		n, errN := base64.RawURLEncoding.DecodeString(k.N)
 		e, errE := base64.RawURLEncoding.DecodeString(k.E)
 		if err := errors.Join(errN, errE); err != nil {
-			return fmt.Errorf("decode JWKS key %q: %w", k.Kid, err)
+			return fmt.Errorf("decode JWKS key %q: %w", k.KID, err)
 		}
-		keys[k.Kid] = &rsa.PublicKey{
+		keys[k.KID] = &rsa.PublicKey{
 			N: new(big.Int).SetBytes(n),
 			E: int(new(big.Int).SetBytes(e).Int64()),
 		}

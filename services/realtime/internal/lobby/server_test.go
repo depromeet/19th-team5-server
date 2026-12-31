@@ -235,8 +235,8 @@ func TestServeHTTPAutoJoinAndErrors(t *testing.T) {
 		_ = ws2.CloseNow()
 	}()
 	_, _, err := ws2.Read(ctx)
-	if got := websocket.CloseStatus(err); got != websocket.StatusCode(closeForbidden) {
-		t.Errorf("ServeHTTP(t2) close status = %v, want %d", got, closeForbidden)
+	if got := websocket.CloseStatus(err); got != closeForbidden {
+		t.Errorf("ServeHTTP(t2) close status = %v, want %v", got, closeForbidden)
 	}
 
 	// Other error -> 1013.
@@ -246,8 +246,8 @@ func TestServeHTTPAutoJoinAndErrors(t *testing.T) {
 		_ = ws3.CloseNow()
 	}()
 	_, _, err = ws3.Read(ctx)
-	if got := websocket.CloseStatus(err); got != websocket.StatusCode(closeTryAgainLater) {
-		t.Errorf("ServeHTTP(t3) close status = %v, want %d", got, closeTryAgainLater)
+	if got := websocket.CloseStatus(err); got != websocket.StatusTryAgainLater {
+		t.Errorf("ServeHTTP(t3) close status = %v, want %v", got, websocket.StatusTryAgainLater)
 	}
 }
 
@@ -462,7 +462,7 @@ func TestServerPingTimeoutAndSlowConsumer(t *testing.T) {
 		// CloseNow fails only if the connection is already closed.
 		_ = ws2.CloseNow()
 	}()
-	canceled := false
+	var canceled bool
 	wc := newWSConn(ws2, func() { canceled = true })
 	for range sendQueueSize + 1 {
 		wc.send([]byte(`{}`))
