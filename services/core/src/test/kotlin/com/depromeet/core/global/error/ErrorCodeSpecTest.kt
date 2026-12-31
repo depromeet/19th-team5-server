@@ -50,6 +50,8 @@ class ErrorCodeSpecTest {
             "ALREADY_EVALUATED" to 409,
             "RESULT_NOT_READY" to 409,
             "DOCUMENTS_NOT_OPEN" to 409,
+            // 서비스 평가 (docs/design/service-review.md 「API」)
+            "SERVICE_REVIEW_NOT_DUE" to 409,
             // 개설 요청 (노션 면접방 API 명세 「면접방 개설 요청」, docs/design/reservation.md 「개설 요청」)
             "MEMBER_RESTRICTED" to 403,
             "ROOM_REQUEST_LIMIT_EXCEEDED" to 409,

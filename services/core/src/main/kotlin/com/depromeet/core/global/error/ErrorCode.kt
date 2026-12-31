@@ -55,6 +55,7 @@ enum class ErrorCode(
     ALREADY_EVALUATED(HttpStatus.CONFLICT, "이미 평가표를 낸 면접자입니다."),
     RESULT_NOT_READY(HttpStatus.CONFLICT, "아직 결과가 공개되지 않았습니다."),
     DOCUMENTS_NOT_OPEN(HttpStatus.CONFLICT, "아직 서류를 볼 수 없거나 열람 기간이 지났습니다."),
+    SERVICE_REVIEW_NOT_DUE(HttpStatus.CONFLICT, "지금은 서비스 평가를 낼 수 없습니다."),
     ROOM_REQUEST_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "이번 주 면접방 개설 요청 횟수를 모두 썼습니다."),
     ROOM_REQUEST_ALREADY_OPENED(HttpStatus.CONFLICT, "이미 방이 열린 개설 요청입니다."),
 
