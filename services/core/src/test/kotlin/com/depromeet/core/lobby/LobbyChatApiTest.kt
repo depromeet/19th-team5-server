@@ -133,9 +133,11 @@ class LobbyChatApiTest {
             jsonPath("$.items.length()") { value(2) }
             jsonPath("$.items[0].messageId") { value(aliceMsgId.toString()) }
             jsonPath("$.items[0].senderNickname") { value("탈퇴한 사용자") }
+            jsonPath("$.items[0].senderAvatarId") { value(nullValue()) }
             jsonPath("$.items[0].text") { value("안녕하세요") }
             jsonPath("$.items[1].messageId") { value(bobReplyId.toString()) }
             jsonPath("$.items[1].senderNickname") { value("밥") }
+            jsonPath("$.items[1].senderAvatarId") { value(2) }
             jsonPath("$.items[1].replyTarget.messageId") { value(aliceMsgId.toString()) }
             jsonPath("$.items[1].replyTarget.senderNickname") { value("탈퇴한 사용자") }
             jsonPath("$.items[1].replyTarget.text") { value("안녕하세요") }

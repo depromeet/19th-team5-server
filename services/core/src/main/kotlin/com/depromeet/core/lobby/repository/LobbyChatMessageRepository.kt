@@ -13,6 +13,7 @@ interface LobbyChatMessageRecord {
     val senderMemberId: Long
     val senderStatus: String
     val senderNickname: String?
+    val senderAvatarId: Int?
     val text: String
     val createdAt: Instant
     val replyTargetMessageId: Long?
@@ -66,6 +67,7 @@ interface LobbyChatMessageRepository : JpaRepository<LobbyChatMessage, Long> {
                    m.sender_member_id AS senderMemberId,
                    sm.status AS senderStatus,
                    sm.nickname AS senderNickname,
+                   sm.avatar_id AS senderAvatarId,
                    m.text AS text,
                    m.created_at AS createdAt,
                    rt.id AS replyTargetMessageId,
@@ -115,6 +117,7 @@ interface LobbyChatMessageRepository : JpaRepository<LobbyChatMessage, Long> {
                    m.sender_member_id AS senderMemberId,
                    sm.status AS senderStatus,
                    sm.nickname AS senderNickname,
+                   sm.avatar_id AS senderAvatarId,
                    m.text AS text,
                    m.created_at AS createdAt,
                    rt.id AS replyTargetMessageId,

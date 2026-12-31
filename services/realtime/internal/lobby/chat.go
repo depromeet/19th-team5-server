@@ -30,6 +30,7 @@ type ChatMessageInput struct {
 type ChatMessage struct {
 	MessageID      string
 	SenderNickname string
+	SenderAvatar   string // avatar number in decimal, as in [Member]
 	Text           string
 	CreateTime     time.Time
 	ReplyTarget    *ChatReply
@@ -105,6 +106,7 @@ type chatReplyPayload struct {
 type chatMessagePayload struct {
 	MessageID      string            `json:"messageId"`
 	SenderNickname string            `json:"senderNickname"`
+	SenderAvatar   string            `json:"senderAvatar"`
 	Text           string            `json:"text"`
 	CreateTime     string            `json:"createTime"`
 	ReplyTarget    *chatReplyPayload `json:"replyTarget,omitzero"`
@@ -168,6 +170,7 @@ func chatMessageToPayload(m ChatMessage) chatMessagePayload {
 	out := chatMessagePayload{
 		MessageID:      m.MessageID,
 		SenderNickname: m.SenderNickname,
+		SenderAvatar:   m.SenderAvatar,
 		Text:           m.Text,
 		CreateTime:     m.CreateTime.UTC().Format(chatTimeLayout),
 	}

@@ -108,8 +108,8 @@ func TestLobbyChannelSpaceChatAndWithdrawal(t *testing.T) {
 	if msgID1 == "" {
 		t.Fatalf("chat.message missing messageId: %v", chatA.Payload)
 	}
-	if chatB.Payload["messageId"] != msgID1 || chatB.Payload["text"] != plainText || chatB.Payload["senderNickname"] != "앨리스" {
-		t.Errorf("B received chat.message = %v, want messageId=%q text=%q senderNickname=앨리스", chatB.Payload, msgID1, plainText)
+	if chatB.Payload["messageId"] != msgID1 || chatB.Payload["text"] != plainText || chatB.Payload["senderNickname"] != "앨리스" || chatB.Payload["senderAvatar"] != "1" {
+		t.Errorf("B received chat.message = %v, want messageId=%q text=%q senderNickname=앨리스 senderAvatar=1", chatB.Payload, msgID1, plainText)
 	}
 
 	// 5. World chat reply: B replies to A's message.

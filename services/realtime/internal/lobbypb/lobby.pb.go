@@ -211,9 +211,11 @@ type ChatMessage struct {
 	ReplyTargetMessageId string `protobuf:"bytes,7,opt,name=reply_target_message_id,json=replyTargetMessageId,proto3" json:"reply_target_message_id,omitempty"`
 	// Snapshot of the replied-to message when `reply_target_message_id` was set
 	// (output only).
-	ReplyTarget   *ChatReply `protobuf:"bytes,8,opt,name=reply_target,json=replyTarget,proto3" json:"reply_target,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ReplyTarget *ChatReply `protobuf:"bytes,8,opt,name=reply_target,json=replyTarget,proto3" json:"reply_target,omitempty"`
+	// The sender's avatar number, 1 or greater (output only).
+	SenderAvatarId int32 `protobuf:"varint,9,opt,name=sender_avatar_id,json=senderAvatarId,proto3" json:"sender_avatar_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ChatMessage) Reset() {
@@ -300,6 +302,13 @@ func (x *ChatMessage) GetReplyTarget() *ChatReply {
 		return x.ReplyTarget
 	}
 	return nil
+}
+
+func (x *ChatMessage) GetSenderAvatarId() int32 {
+	if x != nil {
+		return x.SenderAvatarId
+	}
+	return 0
 }
 
 // Request message for `LobbyService.GetMember`.
@@ -493,7 +502,7 @@ const file_depromeet_lobby_v1_lobby_proto_rawDesc = "" +
 	"\x18CAREER_LEVEL_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bUNDER_1Y\x10\x01\x12\v\n" +
 	"\aY1_TO_3\x10\x02\x12\v\n" +
-	"\aOVER_3Y\x10\x03\"\xd0\x02\n" +
+	"\aOVER_3Y\x10\x03\"\xfa\x02\n" +
 	"\vChatMessage\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -504,7 +513,8 @@ const file_depromeet_lobby_v1_lobby_proto_rawDesc = "" +
 	"\vcreate_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x125\n" +
 	"\x17reply_target_message_id\x18\a \x01(\tR\x14replyTargetMessageId\x12@\n" +
-	"\freply_target\x18\b \x01(\v2\x1d.depromeet.lobby.v1.ChatReplyR\vreplyTarget\"&\n" +
+	"\freply_target\x18\b \x01(\v2\x1d.depromeet.lobby.v1.ChatReplyR\vreplyTarget\x12(\n" +
+	"\x10sender_avatar_id\x18\t \x01(\x05R\x0esenderAvatarId\"&\n" +
 	"\x10GetMemberRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"}\n" +
 	"\x18CreateChatMessageRequest\x12B\n" +

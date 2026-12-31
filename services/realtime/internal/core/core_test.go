@@ -615,12 +615,14 @@ func TestLobbyClientCreateChatMessage(t *testing.T) {
 				Name:           "chatMessages/101",
 				MessageId:      "101",
 				SenderNickname: "모잉",
+				SenderAvatarId: 2,
 				Text:           "안녕하세요",
 				CreateTime:     timestamppb.New(ts),
 			},
 			want: lobby.ChatMessage{
 				MessageID:      "101",
 				SenderNickname: "모잉",
+				SenderAvatar:   "2",
 				Text:           "안녕하세요",
 				CreateTime:     ts,
 			},
@@ -632,6 +634,7 @@ func TestLobbyClientCreateChatMessage(t *testing.T) {
 				Name:           "chatMessages/102",
 				MessageId:      "102",
 				SenderNickname: "모잉",
+				SenderAvatarId: 2,
 				Text:           "답장",
 				CreateTime:     timestamppb.New(ts),
 				ReplyTarget: &lobbypb.ChatReply{
@@ -643,6 +646,7 @@ func TestLobbyClientCreateChatMessage(t *testing.T) {
 			want: lobby.ChatMessage{
 				MessageID:      "102",
 				SenderNickname: "모잉",
+				SenderAvatar:   "2",
 				Text:           "답장",
 				CreateTime:     ts,
 				ReplyTarget: &lobby.ChatReply{
@@ -740,6 +744,7 @@ func TestLobbyClientCreateChatMessageInvalidResponse(t *testing.T) {
 			Name:           "chatMessages/101",
 			MessageId:      "101",
 			SenderNickname: "모잉",
+			SenderAvatarId: 2,
 			Text:           "hello",
 			CreateTime:     timestamppb.New(ts),
 		}
@@ -764,6 +769,11 @@ func TestLobbyClientCreateChatMessageInvalidResponse(t *testing.T) {
 			name:   "empty_sender_nickname",
 			in:     lobby.ChatMessageInput{MemberID: "42", Text: "hello"},
 			modify: func(m *lobbypb.ChatMessage) { m.SenderNickname = "" },
+		},
+		{
+			name:   "zero_sender_avatar_id",
+			in:     lobby.ChatMessageInput{MemberID: "42", Text: "hello"},
+			modify: func(m *lobbypb.ChatMessage) { m.SenderAvatarId = 0 },
 		},
 		{
 			name:   "empty_text",

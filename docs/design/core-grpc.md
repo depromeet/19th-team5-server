@@ -1,6 +1,6 @@
 # core gRPC 서버 설계
 
-담당: 노을 | 최종 갱신: 2026-12-25
+담당: 노을 | 최종 갱신: 2026-12-31
 
 ## 개요
 
@@ -90,7 +90,7 @@ sequenceDiagram
 로비 입장과 월드 채팅을 위해 `depromeet.lobby.v1.LobbyService`(`java_package = "com.depromeet.core.lobby.grpc.v1"`)를 정의한다([RFC-0003](../rfc/0003-lobby-realtime-chat-and-notifications.md), [ADR-0058](../adr/0058-lobby-endpoint-and-channel-sync.md)). 인증은 동일한 전역 토큰 인터셉터를 사용한다.
 
 - **`GetMember`**: `name` (`^members/[1-9][0-9]{0,18}$`)으로 회원의 로비 공개 프로필(`nickname`, `avatar_id`, `career_level`, `interviewee_count`, `interviewer_count`, `MEM-07`·`MEM-08`)을 조회한다. 온보딩 전은 `FAILED_PRECONDITION`, 탈퇴·미존재·`Long` 범위 초과는 `NOT_FOUND`, 형식 오류는 `INVALID_ARGUMENT`이며 realtime은 이 세 코드를 `4003 FORBIDDEN`으로, 일시 장애나 응답 유효성 위반(`nickname` 빈 문자열, `avatar_id <= 0`, 알 수 없는 `career_level`, 음수 참여 횟수)은 `1013 Try Again Later`로 처리한다.
-- **`CreateChatMessage`**: 월드 채팅 메시지(`member_id`, `text`, 선택 `reply_target_message_id`, 멱등성 키 `request_id`)를 검증·멱등 저장하고 서버가 발급한 `message_id`, `sender_nickname`, `create_time`, 선택 `reply_target`을 돌려준다. 텍스트 규칙 위반·잘못된 형식은 `INVALID_ARGUMENT`, 답장 원본 미존재·30일 만료·`Long` 범위 초과는 `NOT_FOUND`, 접속 중 탈퇴·온보딩 전 발신자는 `PERMISSION_DENIED`, 다른 회원의 `request_id` 재사용은 `FAILED_PRECONDITION`이다. realtime은 필수 필드(`name`, `message_id`, `sender_nickname`, `text`, 유효한 `create_time`, 답장 요청 시 `reply_target`과 그 3개 필드) 누락을 응답 계약 위반(`UNAVAILABLE`)으로 거절한다([ADR-0059](../adr/0059-lobby-world-chat-validation-and-broadcast.md), [ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md)). core 구현은 `lobby/grpc/LobbyGrpcService.kt`, `lobby/service/LobbyMemberService.kt`, `lobby/service/LobbyChatService.kt`에 둔다.
+- **`CreateChatMessage`**: 월드 채팅 메시지(`member_id`, `text`, 선택 `reply_target_message_id`, 멱등성 키 `request_id`)를 검증·멱등 저장하고 서버가 발급한 `message_id`, `sender_nickname`, `sender_avatar_id`(1 이상), `create_time`, 선택 `reply_target`을 돌려준다. 텍스트 규칙 위반·잘못된 형식은 `INVALID_ARGUMENT`, 답장 원본 미존재·30일 만료·`Long` 범위 초과는 `NOT_FOUND`, 접속 중 탈퇴·온보딩 전 발신자는 `PERMISSION_DENIED`, 다른 회원의 `request_id` 재사용은 `FAILED_PRECONDITION`이다. realtime은 필수 필드(`name`, `message_id`, `sender_nickname`, 1 이상인 `sender_avatar_id`, `text`, 유효한 `create_time`, 답장 요청 시 `reply_target`과 그 3개 필드) 누락을 응답 계약 위반(`UNAVAILABLE`)으로 거절한다([ADR-0059](../adr/0059-lobby-world-chat-validation-and-broadcast.md), [ADR-0060](../adr/0060-lobby-profanity-filter-on-frontend.md)). core 구현은 `lobby/grpc/LobbyGrpcService.kt`, `lobby/service/LobbyMemberService.kt`, `lobby/service/LobbyChatService.kt`에 둔다.
 
 ## 구현
 

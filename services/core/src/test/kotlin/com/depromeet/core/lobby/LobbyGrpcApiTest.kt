@@ -149,6 +149,7 @@ class LobbyGrpcApiTest {
             )
         assertThat(first.name).isEqualTo("chatMessages/${first.messageId}")
         assertThat(first.senderNickname).isEqualTo("앨리스")
+        assertThat(first.senderAvatarId).isEqualTo(1)
         assertThat(first.text).isEqualTo("안녕하세요!")
         assertThat(first.hasCreateTime()).isTrue()
         assertThat(first.hasReplyTarget()).isFalse()
@@ -163,6 +164,7 @@ class LobbyGrpcApiTest {
                     .build(),
             )
         assertThat(retried.messageId).isEqualTo(first.messageId)
+        assertThat(retried.senderAvatarId).isEqualTo(1)
         assertThat(jdbc.queryForObject("SELECT count(*) FROM lobby_chat_message", Long::class.java)).isEqualTo(1L)
 
         // 다른 회원이 같은 request_id를 재사용하면 FAILED_PRECONDITION

@@ -15,6 +15,7 @@
 
 - `messageId`는 WebSocket `chat.message.messageId`와 같은 문자열(`string`)입니다.
 - 발신자가 탈퇴한 경우 `senderNickname`과 `replyTarget.senderNickname`은 `"탈퇴한 사용자"`로 내려옵니다(`MEM-13`, `LOB-07`).
+- `senderAvatarId`는 발신자의 지금 아바타 번호(`number`)입니다. 발신자가 탈퇴한 경우 `null`이니 기본 이미지를 보여 주세요. WebSocket `chat.message`에서는 `senderAvatar`(`string`)로 내려갑니다.
 - 운영자가 답장 원본을 삭제했으면 `replyTarget.text`가 `"삭제된 메시지"`로 내려옵니다(`LOB-07`).
 - 답장이 아니거나 답장 원본이 30일 보관 만료로 삭제·만료된 경우 `replyTarget`은 `null`입니다.
 
@@ -24,6 +25,7 @@
     {
       "messageId": "101",
       "senderNickname": "모잉",
+      "senderAvatarId": 1,
       "text": "안녕하세요!",
       "sentAt": "2026-12-20T12:34:56.789Z",
       "replyTarget": null
@@ -31,6 +33,7 @@
     {
       "messageId": "102",
       "senderNickname": "면접러",
+      "senderAvatarId": 2,
       "text": "반갑습니다",
       "sentAt": "2026-12-20T12:35:01.000Z",
       "replyTarget": {
