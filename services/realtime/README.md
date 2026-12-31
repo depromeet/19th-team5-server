@@ -17,6 +17,7 @@ services/realtime/
 ├── cmd/realtime/          # 프로덕션 서버. core JWKS로 티켓을 검증하고 core gRPC로 예약·로비 프로필을 받는다
 ├── cmd/realtime-dev/      # 로컬 개발·브라우저 시험 서버
 ├── internal/
+│   ├── core/              # core gRPC 클라이언트. 응답을 검증하고 room·lobby·interview 값으로 바꾼다
 │   ├── interview/         # 면접 진행 단계와 서버 타이머. 설계는 docs/design/interview.md
 │   ├── interviewpb/       # proto/depromeet/interview/v1에서 생성한 코드. 직접 고치지 않는다
 │   ├── lobby/             # 3D 로비 WebSocket 연결(/ws/lobby), 10명 채널 배정, 접속자 수, 월드 채팅. 설계는 docs/design/lobby.md
@@ -39,6 +40,7 @@ TURN을 도입하면 `voice/relay`(TURN 서버, 임시 자격 증명 생성과 �
 ```mermaid
 flowchart TD
     main["cmd/realtime, cmd/realtime-dev"]
+    core["core"]
     rt["room"]
     lb["lobby"]
     tk["ticket"]
@@ -51,6 +53,7 @@ flowchart TD
     media["voice/media"]
     proto["voice/protocol"]
 
+    main --> core
     main --> rt
     main --> lb
     main --> tk
@@ -60,6 +63,11 @@ flowchart TD
     main --> iv
     main --> sig
     main --> pion
+    core --> rt
+    core --> lb
+    core --> iv
+    core --> pb
+    core --> lpb
     sig --> proto
     sig --> media
     pion --> media
@@ -72,7 +80,7 @@ flowchart TD
 1. 위 그림의 화살표를 거스르는 import는 하지 않는다. 지금은 리뷰로 확인하고, 자동 검사 방법은 아직 정하지 않았다.
 2. `protocol`, `media`는 다른 음성 패키지를 import하지 않는다. TURN을 도입하면 `relay`도 같다.
 3. Pion은 `media/pion`에서만 import한다. TURN을 도입하면 `relay`도 import한다. `media` 계약에는 Pion 타입이 나오지 않는다.
-4. `room`, `lobby`, `space`, `interview`, `voice`, `ticket` 패키지는 서로 import하지 않는다. `room`과 `lobby`는 음성·공간·면접 진행 방, 티켓 검증, 예약·회원 조회를 자신의 인터페이스로 받고, `cmd/` 진입점 패키지가 나머지 패키지를 조립해 넘긴다. core gRPC 클라이언트는 `cmd/realtime`만 쓰므로 패키지로 나누지 않고, `cmd/realtime`이 생성 코드(`interviewpb`, `lobbypb`) 응답을 `room`·`lobby` 값으로 바로 바꾼다.
+4. `room`, `lobby`, `space`, `interview`, `voice`, `ticket` 패키지는 서로 import하지 않는다. `room`과 `lobby`는 음성·공간·면접 진행 방, 티켓 검증, 예약·회원 조회를 자신의 인터페이스로 받고, `cmd/` 진입점 패키지가 나머지 패키지를 조립해 넘긴다. 예외로 core gRPC 클라이언트인 `core`는 `room`, `lobby`, `interview`를 import해 생성 코드(`interviewpb`, `lobbypb`) 응답을 그 패키지들의 값과 에러로 바로 바꾼다. `core`는 `cmd/realtime`만 import한다.
 5. 구현체를 만들어 연결하는 코드는 `cmd/` 진입점 패키지에만 둔다. 다른 패키지는 생성자로 받은 인터페이스만 쓴다. 예외로 `signaling`의 외부 통합 테스트(`signaling_test`)는 `media/pion`과 가짜 클라이언트용 Pion 패키지로, `room`의 외부 통합 테스트(`room_test`)는 `space`, `interview`, `signaling`, `voice/protocol`, `media/pion`과 가짜 클라이언트용 Pion 패키지로, `lobby`의 외부 통합 테스트(`lobby_test`)는 `space`로 실제 연결을 만든다.
 6. 디렉터리 중첩은 '부모는 계약, 자식은 구현'일 때만 쓴다. `media`와 `media/pion`만 해당한다. `voice/`에는 Go 코드를 두지 않는다.
 7. 인터페이스는 쓰는 쪽 패키지에 둔다. 예외는 `media` 계약 하나다. 구현이 이름을 써야 하는 타입(`Open`이 돌려주는 `Conn`, `AddCandidate`가 받는 `Candidate`)이 있어, 쓰는 쪽인 `signaling`에 두면 `media/pion`이 `signaling`을 import하게 된다.

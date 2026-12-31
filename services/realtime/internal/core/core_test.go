@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"context"
@@ -98,10 +98,10 @@ func (s *fakeInterviewServer) CancelInterview(_ context.Context, req *interviewp
 	return &interviewpb.CancelInterviewResponse{}, nil
 }
 
-// newTestInterviewClient serves srv on a loopback TCP port and returns an interviewClient
-// connected to it with dialCore, so the test goes through the same transport
+// newTestInterviewClient serves srv on a loopback TCP port and returns an InterviewClient
+// connected to it with Dial, so the test goes through the same transport
 // as production.
-func newTestInterviewClient(ctx context.Context, t *testing.T, srv *fakeInterviewServer) interviewClient {
+func newTestInterviewClient(ctx context.Context, t *testing.T, srv *fakeInterviewServer) InterviewClient {
 	t.Helper()
 	var lc net.ListenConfig
 	lis, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
@@ -116,16 +116,16 @@ func newTestInterviewClient(ctx context.Context, t *testing.T, srv *fakeIntervie
 	}()
 	t.Cleanup(gs.Stop)
 
-	conn, err := dialCore(lis.Addr().String(), "secret")
+	conn, err := Dial(lis.Addr().String(), "secret")
 	if err != nil {
-		t.Fatalf("dialCore() error = %v", err)
+		t.Fatalf("Dial() error = %v", err)
 	}
 	t.Cleanup(func() {
 		if err := conn.Close(); err != nil {
 			t.Errorf("Close() error = %v", err)
 		}
 	})
-	return interviewClient{core: interviewpb.NewInterviewServiceClient(conn)}
+	return NewInterviewClient(interviewpb.NewInterviewServiceClient(conn))
 }
 
 func validResponse() *interviewpb.Interview {
@@ -329,10 +329,10 @@ func TestInterviewClientLifecycleRPCs(t *testing.T) {
 	if err := client.FinishInterview(t.Context(), "31", finishAt); err != nil {
 		t.Fatalf("FinishInterview() error = %v", err)
 	}
-	if err := client.CancelInterview(t.Context(), "31", "INSUFFICIENT_PARTICIPANTS", cancelAt); err != nil {
+	if err := client.CancelInterview(t.Context(), "31", interview.CancelReasonInsufficientParticipants, cancelAt); err != nil {
 		t.Fatalf("CancelInterview(INSUFFICIENT_PARTICIPANTS) error = %v", err)
 	}
-	if err := client.CancelInterview(t.Context(), "31", "ROLE_EMPTY", dropoutAt); err != nil {
+	if err := client.CancelInterview(t.Context(), "31", interview.CancelReasonRoleEmpty, dropoutAt); err != nil {
 		t.Fatalf("CancelInterview(ROLE_EMPTY) error = %v", err)
 	}
 
@@ -470,7 +470,7 @@ func (f *fakeLobbyServer) CreateChatMessage(ctx context.Context, req *lobbypb.Cr
 	return f.chatResp, nil
 }
 
-func newTestLobbyClient(ctx context.Context, t *testing.T, srv lobbypb.LobbyServiceServer) lobbyClient {
+func newTestLobbyClient(ctx context.Context, t *testing.T, srv lobbypb.LobbyServiceServer) LobbyClient {
 	t.Helper()
 	var lc net.ListenConfig
 	lis, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
@@ -485,16 +485,16 @@ func newTestLobbyClient(ctx context.Context, t *testing.T, srv lobbypb.LobbyServ
 	}()
 	t.Cleanup(gs.Stop)
 
-	conn, err := dialCore(lis.Addr().String(), "secret")
+	conn, err := Dial(lis.Addr().String(), "secret")
 	if err != nil {
-		t.Fatalf("dialCore() error = %v", err)
+		t.Fatalf("Dial() error = %v", err)
 	}
 	t.Cleanup(func() {
 		if err := conn.Close(); err != nil {
 			t.Errorf("Close() error = %v", err)
 		}
 	})
-	return lobbyClient{core: lobbypb.NewLobbyServiceClient(conn)}
+	return NewLobbyClient(lobbypb.NewLobbyServiceClient(conn))
 }
 
 func TestLobbyClientMember(t *testing.T) {

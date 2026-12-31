@@ -64,7 +64,7 @@ func (f *fakeJWKS) RoundTrip(*http.Request) (*http.Response, error) {
 	if body == "" {
 		type jwk struct {
 			Kty string `json:"kty"`
-			Kid string `json:"kid"`
+			KID string `json:"kid"`
 			N   string `json:"n"`
 			E   string `json:"e"`
 		}
@@ -75,7 +75,7 @@ func (f *fakeJWKS) RoundTrip(*http.Request) (*http.Response, error) {
 			pub := testKeys()[kid].PublicKey
 			set.Keys = append(set.Keys, jwk{
 				Kty: "RSA",
-				Kid: kid,
+				KID: kid,
 				N:   base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
 				E:   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
 			})

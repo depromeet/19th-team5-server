@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -38,7 +39,7 @@ func (r *fakeSpaceRoom) Leave(_ context.Context, participantID string) {
 type testConn struct {
 	mu          sync.Mutex
 	msgs        [][]byte
-	closedCode  int
+	closedCode  websocket.StatusCode
 	closeReason string
 	closed      bool
 }
@@ -49,7 +50,7 @@ func (c *testConn) send(msg []byte) {
 	c.msgs = append(c.msgs, slices.Clone(msg))
 }
 
-func (c *testConn) close(code int, reason string) {
+func (c *testConn) close(code websocket.StatusCode, reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.closed {
@@ -220,8 +221,8 @@ func TestHubDuplicateJoinInPlaceAndImmediateLeave(t *testing.T) {
 	// lobby.leave with null payload removes immediately and closes with 1000.
 	c2.popAll(t)
 	h.handleMessage(ctx, s1New, []byte(`{"type":"lobby.leave","payload":null}`))
-	if !c1New.closed || c1New.closedCode != closeNormal {
-		t.Errorf("handleMessage(lobby.leave): conn close = (%v, %d), want (true, %d)", c1New.closed, c1New.closedCode, closeNormal)
+	if !c1New.closed || c1New.closedCode != websocket.StatusNormalClosure {
+		t.Errorf("handleMessage(lobby.leave): conn close = (%v, %d), want (true, %d)", c1New.closed, c1New.closedCode, websocket.StatusNormalClosure)
 	}
 	if len(h.byMember) != 1 {
 		t.Errorf("handleMessage(lobby.leave): len(byMember) = %d, want 1", len(h.byMember))

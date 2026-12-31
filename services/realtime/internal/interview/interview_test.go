@@ -760,7 +760,7 @@ func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 		ctx := t.Context()
 		f := &fakeSender{}
 		type cancelCall struct {
-			Reason string
+			Reason CancelReason
 			At     time.Time
 		}
 		var (
@@ -778,7 +778,7 @@ func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 			OnStageChange: func(_ context.Context, stage string) {
 				stages = append(stages, stage)
 			},
-			OnCancel: func(_ context.Context, reason string, cancelTime time.Time) {
+			OnCancel: func(_ context.Context, reason CancelReason, cancelTime time.Time) {
 				cancelCalls = append(cancelCalls, cancelCall{Reason: reason, At: cancelTime})
 			},
 		})
@@ -801,7 +801,7 @@ func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 			Stage:          stageCanceled,
 			ServerTime:     at("00:10:00"),
 			StageStartTime: at("00:10:00"),
-			CancelReason:   cancelReasonInsufficientParticipants,
+			CancelReason:   CancelReasonInsufficientParticipants,
 		})
 		if diff := cmp.Diff(to(canceled, "p1", "p2", "p3"), f.take(), sentCmp); diff != "" {
 			t.Errorf("no-show deadline with 1:1: sent messages diff (-want +got):\n%s", diff)
@@ -809,7 +809,7 @@ func TestNoShowCancelInsufficientParticipants(t *testing.T) {
 		if diff := cmp.Diff([]string{stageWaiting, stageCanceled}, stages); diff != "" {
 			t.Errorf("OnStageChange stages diff (-want +got):\n%s", diff)
 		}
-		wantCancels := []cancelCall{{Reason: cancelReasonInsufficientParticipants, At: open.Add(noShowDeadline)}}
+		wantCancels := []cancelCall{{Reason: CancelReasonInsufficientParticipants, At: open.Add(noShowDeadline)}}
 		if diff := cmp.Diff(wantCancels, cancelCalls); diff != "" {
 			t.Errorf("OnCancel calls diff (-want +got):\n%s", diff)
 		}
@@ -851,7 +851,7 @@ func TestNoShowCheckWaitsForAttendance(t *testing.T) {
 				Duration:            30 * time.Minute,
 			},
 			ExpectedInterviewees: 1,
-			OnCancel: func(context.Context, string, time.Time) {
+			OnCancel: func(context.Context, CancelReason, time.Time) {
 				canceled = true
 			},
 		})
@@ -898,7 +898,7 @@ func TestNoShowSufficientParticipantsAndAttendedSeating(t *testing.T) {
 				Duration:            30 * time.Minute,
 			},
 			ExpectedInterviewees: 2,
-			OnCancel: func(_ context.Context, _ string, _ time.Time) {
+			OnCancel: func(_ context.Context, _ CancelReason, _ time.Time) {
 				canceled = true
 			},
 		})
@@ -961,7 +961,7 @@ func TestNoShowSkippedWhenShortWaiting(t *testing.T) {
 				Duration:            16 * time.Minute,
 			},
 			ExpectedInterviewees: 2,
-			OnCancel: func(_ context.Context, _ string, _ time.Time) {
+			OnCancel: func(_ context.Context, _ CancelReason, _ time.Time) {
 				canceled = true
 			},
 		})
@@ -1026,7 +1026,7 @@ func TestDropout(t *testing.T) {
 		ctx := t.Context()
 		f := &fakeSender{}
 		type cancelCall struct {
-			Reason string
+			Reason CancelReason
 			At     time.Time
 		}
 		var (
@@ -1043,7 +1043,7 @@ func TestDropout(t *testing.T) {
 			OnStageChange: func(_ context.Context, stage string) {
 				stages = append(stages, stage)
 			},
-			OnCancel: func(_ context.Context, reason string, cancelTime time.Time) {
+			OnCancel: func(_ context.Context, reason CancelReason, cancelTime time.Time) {
 				cancelCalls = append(cancelCalls, cancelCall{Reason: reason, At: cancelTime})
 			},
 		})
@@ -1100,7 +1100,7 @@ func TestDropout(t *testing.T) {
 			ServerTime:           at("00:02:00"),
 			StageStartTime:       at("00:02:00"),
 			SeatedParticipantIDs: []string{"p2", "p3", "p4"},
-			CancelReason:         cancelReasonRoleEmpty,
+			CancelReason:         CancelReasonRoleEmpty,
 		})
 		if diff := cmp.Diff(to(canceled, "p2"), f.take(), sentCmp); diff != "" {
 			t.Errorf("Dropout(p4) emptying interviewees: sent messages diff (-want +got):\n%s", diff)
@@ -1108,7 +1108,7 @@ func TestDropout(t *testing.T) {
 		if diff := cmp.Diff([]string{stageSeating, stageInterviewing, stageCanceled}, stages); diff != "" {
 			t.Errorf("OnStageChange stages diff (-want +got):\n%s", diff)
 		}
-		wantCancels := []cancelCall{{Reason: cancelReasonRoleEmpty, At: start.Add(2 * time.Minute)}}
+		wantCancels := []cancelCall{{Reason: CancelReasonRoleEmpty, At: start.Add(2 * time.Minute)}}
 		if diff := cmp.Diff(wantCancels, cancelCalls); diff != "" {
 			t.Errorf("OnCancel calls diff (-want +got):\n%s", diff)
 		}
@@ -1127,7 +1127,7 @@ func TestDropoutManualStartDoesNotCancel(t *testing.T) {
 			},
 			ExpectedInterviewees: 1,
 			ManualStart:          true,
-			OnCancel: func(_ context.Context, _ string, _ time.Time) {
+			OnCancel: func(_ context.Context, _ CancelReason, _ time.Time) {
 				canceled = true
 			},
 		})

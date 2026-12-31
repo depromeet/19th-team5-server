@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/depromeet/19th-team5-server/services/realtime/internal/interview"
+	"github.com/depromeet/19th-team5-server/services/realtime/internal/core"
 	"github.com/depromeet/19th-team5-server/services/realtime/internal/room"
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/grpc"
@@ -71,7 +71,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 				if tt.onDemand {
 					startTime = time.Time{}
 				}
-				ir := interviewRoomFactory(t.Context(), demoIDs, &fakeInterviewReporter{}, &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
+				ir := interviewRoomFactory(t.Context(), demoIDs, core.NewInterviewClient(&fakeInterviewServiceClient{}), &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
 						{MemberID: "m2", Role: room.RoleInterviewee},
@@ -114,6 +114,17 @@ func TestInterviewRoomFactory(t *testing.T) {
 			})
 		})
 	}
+}
+
+// fakeInterviewServer serves GetInterview with resp.
+type fakeInterviewServer struct {
+	interviewpb.UnimplementedInterviewServiceServer
+
+	resp *interviewpb.Interview
+}
+
+func (s *fakeInterviewServer) GetInterview(context.Context, *interviewpb.GetInterviewRequest) (*interviewpb.Interview, error) {
+	return s.resp, nil
 }
 
 // TestRunWithLocalCore joins a room with a ticket issued by a local core, so
@@ -385,15 +396,17 @@ func TestParsePublicIP(t *testing.T) {
 }
 
 type outcomeCall struct {
-	InterviewID string
-	Reason      string
-	At          time.Time
+	Name   string
+	Reason interviewpb.CancelInterviewRequest_Reason
+	At     time.Time
 }
 
-// fakeInterviewReporter records what rooms report and fails every report,
+// fakeInterviewServiceClient records what rooms report and fails every report,
 // except that FinishInterview and CancelInterview each succeed from call number
 // okFrom on if it is set.
-type fakeInterviewReporter struct {
+type fakeInterviewServiceClient struct {
+	interviewpb.InterviewServiceClient
+
 	okFrom int
 
 	mu       sync.Mutex
@@ -402,31 +415,31 @@ type fakeInterviewReporter struct {
 	asked    []string
 }
 
-func (f *fakeInterviewReporter) CreateInterviewQuestion(_ context.Context, interviewID string, _ interview.Question) (string, error) {
+func (f *fakeInterviewServiceClient) CreateInterviewQuestion(_ context.Context, req *interviewpb.CreateInterviewQuestionRequest, _ ...grpc.CallOption) (*interviewpb.InterviewQuestion, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.asked = append(f.asked, interviewID)
-	return "", errors.New("core unavailable")
+	f.asked = append(f.asked, req.GetParent())
+	return nil, errors.New("core unavailable")
 }
 
-func (f *fakeInterviewReporter) FinishInterview(_ context.Context, interviewID string, finishTime time.Time) error {
+func (f *fakeInterviewServiceClient) FinishInterview(_ context.Context, req *interviewpb.FinishInterviewRequest, _ ...grpc.CallOption) (*interviewpb.FinishInterviewResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.finished = append(f.finished, outcomeCall{InterviewID: interviewID, At: finishTime})
+	f.finished = append(f.finished, outcomeCall{Name: req.GetName(), At: req.GetFinishTime().AsTime()})
 	if f.okFrom > 0 && len(f.finished) >= f.okFrom {
-		return nil
+		return &interviewpb.FinishInterviewResponse{}, nil
 	}
-	return errors.New("core unavailable")
+	return nil, errors.New("core unavailable")
 }
 
-func (f *fakeInterviewReporter) CancelInterview(_ context.Context, interviewID, reason string, cancelTime time.Time) error {
+func (f *fakeInterviewServiceClient) CancelInterview(_ context.Context, req *interviewpb.CancelInterviewRequest, _ ...grpc.CallOption) (*interviewpb.CancelInterviewResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.canceled = append(f.canceled, outcomeCall{InterviewID: interviewID, Reason: reason, At: cancelTime})
+	f.canceled = append(f.canceled, outcomeCall{Name: req.GetName(), Reason: req.GetReason(), At: req.GetCancelTime().AsTime()})
 	if f.okFrom > 0 && len(f.canceled) >= f.okFrom {
-		return nil
+		return &interviewpb.CancelInterviewResponse{}, nil
 	}
-	return errors.New("core unavailable")
+	return nil, errors.New("core unavailable")
 }
 
 func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
@@ -435,8 +448,8 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 			tr   asyncTracker
 			logs strings.Builder
 		)
-		rep := &fakeInterviewReporter{okFrom: 2}
-		factory := interviewRoomFactory(t.Context(), []string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
+		fake := &fakeInterviewServiceClient{okFrom: 2}
+		factory := interviewRoomFactory(t.Context(), []string{"7"}, core.NewInterviewClient(fake), &tr, slog.New(slog.NewTextHandler(&logs, nil)))
 		open := time.Now()
 		resCancel := room.Reservation{
 			Members: []room.Member{{MemberID: "m1", Role: room.RoleInterviewer}},
@@ -485,12 +498,12 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 
 		// The first report of each outcome fails and its retry succeeds.
 		tr.closeAndWait()
-		wantCanceled := slices.Repeat([]outcomeCall{{InterviewID: "31", Reason: "INSUFFICIENT_PARTICIPANTS", At: open.Add(10 * time.Minute)}}, 2)
-		if diff := cmp.Diff(wantCanceled, rep.canceled); diff != "" {
+		wantCanceled := slices.Repeat([]outcomeCall{{Name: "interviews/31", Reason: interviewpb.CancelInterviewRequest_INSUFFICIENT_PARTICIPANTS, At: open.Add(10 * time.Minute)}}, 2)
+		if diff := cmp.Diff(wantCanceled, fake.canceled); diff != "" {
 			t.Errorf("CancelInterview calls diff (-want +got):\n%s", diff)
 		}
-		wantFinished := slices.Repeat([]outcomeCall{{InterviewID: "32", At: start.Add(5 * time.Minute)}}, 2)
-		if diff := cmp.Diff(wantFinished, rep.finished); diff != "" {
+		wantFinished := slices.Repeat([]outcomeCall{{Name: "interviews/32", At: start.Add(5 * time.Minute)}}, 2)
+		if diff := cmp.Diff(wantFinished, fake.finished); diff != "" {
 			t.Errorf("FinishInterview calls diff (-want +got):\n%s", diff)
 		}
 		if got := strings.Count(logs.String(), "report interview outcome failed"); got != 2 {
@@ -521,8 +534,8 @@ func TestInterviewRoomFactoryStopsRetryingReports(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				var tr asyncTracker
-				rep := &fakeInterviewReporter{}
-				factory := interviewRoomFactory(ctx, nil, rep, &tr, slog.New(slog.DiscardHandler))
+				fake := &fakeInterviewServiceClient{}
+				factory := interviewRoomFactory(ctx, nil, core.NewInterviewClient(fake), &tr, slog.New(slog.DiscardHandler))
 				start := time.Now()
 				ir := factory(func(context.Context, string, []byte) {}, nil, "31", room.Reservation{
 					Schedule: room.Schedule{StartTime: start, Duration: 5 * time.Minute},
@@ -536,8 +549,8 @@ func TestInterviewRoomFactoryStopsRetryingReports(t *testing.T) {
 				}
 				tr.closeAndWait()
 
-				want := slices.Repeat([]outcomeCall{{InterviewID: "31", At: start.Add(5 * time.Minute)}}, tt.want)
-				if diff := cmp.Diff(want, rep.finished); diff != "" {
+				want := slices.Repeat([]outcomeCall{{Name: "interviews/31", At: start.Add(5 * time.Minute)}}, tt.want)
+				if diff := cmp.Diff(want, fake.finished); diff != "" {
 					t.Errorf("FinishInterview calls with shutdown = %t diff (-want +got):\n%s", tt.shutdown, diff)
 				}
 			})
@@ -551,8 +564,8 @@ func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
 			tr   asyncTracker
 			logs strings.Builder
 		)
-		rep := &fakeInterviewReporter{}
-		factory := interviewRoomFactory(t.Context(), []string{"7"}, rep, &tr, slog.New(slog.NewTextHandler(&logs, nil)))
+		fake := &fakeInterviewServiceClient{}
+		factory := interviewRoomFactory(t.Context(), []string{"7"}, core.NewInterviewClient(fake), &tr, slog.New(slog.NewTextHandler(&logs, nil)))
 		res := room.Reservation{
 			Members: []room.Member{
 				{MemberID: "m1", Role: room.RoleInterviewer},
@@ -574,7 +587,7 @@ func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
 			synctest.Wait()
 		}
 
-		if diff := cmp.Diff([]string{"31"}, rep.asked); diff != "" {
+		if diff := cmp.Diff([]string{"interviews/31"}, fake.asked); diff != "" {
 			t.Errorf("CreateInterviewQuestion calls diff (-want +got):\n%s", diff)
 		}
 		if got := strings.Count(logs.String(), "save question failed"); got != 1 {

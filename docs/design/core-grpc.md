@@ -23,7 +23,7 @@ realtime이 방에 처음 입장이 들어올 때와 자유방의 대기실에�
 ## 서버별 역할
 
 - core (Kotlin): gRPC 서버(포트 9090), 토큰 인터셉터, 예약 조회와 `Interview` 변환.
-- realtime (Go): 호출자. 이미 구현되어 있다 (`services/realtime/cmd/realtime/core.go`).
+- realtime (Go): 호출자. 이미 구현되어 있다 (`services/realtime/internal/core/core.go`).
 
 ## 흐름
 

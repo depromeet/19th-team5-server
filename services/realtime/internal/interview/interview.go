@@ -26,9 +26,16 @@ const (
 
 var stages = []string{stageWaiting, stageSeating, stageInterviewing, stageFinished, stageCanceled}
 
+// CancelReason is why an interview was canceled.
+type CancelReason string
+
 const (
-	cancelReasonInsufficientParticipants = "INSUFFICIENT_PARTICIPANTS"
-	cancelReasonRoleEmpty                = "ROLE_EMPTY"
+	// CancelReasonInsufficientParticipants means that too few participants
+	// attended by the no-show deadline.
+	CancelReasonInsufficientParticipants CancelReason = "INSUFFICIENT_PARTICIPANTS"
+	// CancelReasonRoleEmpty means that every attended interviewer or every
+	// attended interviewee dropped out.
+	CancelReasonRoleEmpty CancelReason = "ROLE_EMPTY"
 )
 
 // nextStage maps each stage to the stage that follows it.
@@ -106,7 +113,7 @@ type statePayload struct {
 	SeatedParticipantIDs []string        `json:"seatedParticipantIds"`
 	AutoSeated           bool            `json:"autoSeated"`
 	CurrentQuestion      questionPayload `json:"currentQuestion,omitzero"`
-	CancelReason         string          `json:"cancelReason,omitzero"`
+	CancelReason         CancelReason    `json:"cancelReason,omitzero"`
 }
 
 type questionPayload struct {
@@ -209,7 +216,9 @@ func formatTime(t time.Time) string {
 // Progress rules of the interview, not reservation data.
 const (
 	seatingDuration = time.Minute
-	noShowDeadline  = 10 * time.Minute
+	// noShowDeadline must equal the constant of the same name in package room,
+	// which rejects no-shows.
+	noShowDeadline = 10 * time.Minute
 )
 
 // Schedule is the timetable of one interview.
@@ -262,7 +271,7 @@ type Options struct {
 	OnFinish func(ctx context.Context, finishTime time.Time)
 	// OnCancel is called on the room goroutine when the interview enters
 	// CANCELED. It must not block.
-	OnCancel func(ctx context.Context, reason string, cancelTime time.Time)
+	OnCancel func(ctx context.Context, reason CancelReason, cancelTime time.Time)
 	// SaveQuestion saves a question and returns its ID. It may block but must
 	// return in bounded time: the room calls it on its own goroutine, one
 	// question at a time, shares the question once it returns, and does not
@@ -285,7 +294,7 @@ type Room struct {
 	onDemand             bool
 	onStageChange        func(ctx context.Context, stage string)
 	onFinish             func(ctx context.Context, finishTime time.Time)
-	onCancel             func(ctx context.Context, reason string, cancelTime time.Time)
+	onCancel             func(ctx context.Context, reason CancelReason, cancelTime time.Time)
 	saveQuestion         func(ctx context.Context, q Question) (string, error)
 
 	mu    sync.Mutex
@@ -303,7 +312,7 @@ type Room struct {
 	seated         map[string]struct{}
 	autoSeated     bool
 	question       questionPayload
-	cancelReason   string
+	cancelReason   CancelReason
 	timer          *time.Timer
 	timerGen       int
 	noShowTimer    *time.Timer
@@ -615,7 +624,7 @@ func (r *Room) dropout(ctx context.Context, participantID string) {
 	if !r.manualStart && (r.stage == stageSeating || r.stage == stageInterviewing) {
 		interviewers, interviewees := r.countAttendedRoles()
 		if interviewers == 0 || interviewees == 0 {
-			r.cancelReason = cancelReasonRoleEmpty
+			r.cancelReason = CancelReasonRoleEmpty
 			r.enter(ctx, stageCanceled)
 			r.broadcastState(ctx)
 			return
@@ -712,7 +721,7 @@ func (r *Room) checkNoShow(ctx context.Context, gen int) {
 	r.noShowDue = false
 	interviewers, interviewees := r.countAttendedRoles()
 	if interviewers == 0 || interviewees == 0 || interviewers+interviewees < 3 {
-		r.cancelReason = cancelReasonInsufficientParticipants
+		r.cancelReason = CancelReasonInsufficientParticipants
 		r.enter(ctx, stageCanceled)
 		r.broadcastState(ctx)
 		return

@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -21,7 +22,7 @@ type fakeConn struct {
 	mu     sync.Mutex
 	sent   []string
 	closed bool
-	code   int
+	code   websocket.StatusCode
 	reason string
 }
 
@@ -31,7 +32,7 @@ func (c *fakeConn) send(msg []byte) {
 	c.sent = append(c.sent, string(msg))
 }
 
-func (c *fakeConn) close(code int, reason string) {
+func (c *fakeConn) close(code websocket.StatusCode, reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
@@ -47,7 +48,7 @@ func (c *fakeConn) messages() []string {
 	return out
 }
 
-func (c *fakeConn) closeState() (bool, int, string) {
+func (c *fakeConn) closeState() (bool, websocket.StatusCode, string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.closed, c.code, c.reason
@@ -192,7 +193,7 @@ func TestRoomJoinCloseCodes(t *testing.T) {
 		name       string
 		storeErr   error
 		memberID   string
-		wantCode   int
+		wantCode   websocket.StatusCode
 		wantReason string
 	}{
 		{
@@ -219,7 +220,7 @@ func TestRoomJoinCloseCodes(t *testing.T) {
 			name:       "store_failure",
 			storeErr:   errors.New("core unavailable"),
 			memberID:   "m1",
-			wantCode:   closeTryAgainLater,
+			wantCode:   websocket.StatusTryAgainLater,
 			wantReason: "Try Again Later",
 		},
 	}
@@ -329,8 +330,8 @@ func TestRoomDisconnectReconnectAndGraceExpiry(t *testing.T) {
 		s2.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
 		synctest.Wait()
 		closed, code, _ := c2.closeState()
-		if !closed || code != closeNormal {
-			t.Errorf("c2 closeState() = (%t, %d), want (true, %d)", closed, code, closeNormal)
+		if !closed || code != websocket.StatusNormalClosure {
+			t.Errorf("c2 closeState() = (%t, %d), want (true, %d)", closed, code, websocket.StatusNormalClosure)
 		}
 		h.mu.Lock()
 		remaining := len(h.rooms)
@@ -1296,11 +1297,11 @@ func TestRoomRecordAttendance(t *testing.T) {
 		tests := []struct {
 			name     string
 			err      error
-			wantCode int
+			wantCode websocket.StatusCode
 		}{
 			{name: "not_open", err: ErrNotOpen, wantCode: closeRoomNotOpen},
 			{name: "not_found", err: ErrNotFound, wantCode: closeForbidden},
-			{name: "transient", err: errors.New("unavailable"), wantCode: closeTryAgainLater},
+			{name: "transient", err: errors.New("unavailable"), wantCode: websocket.StatusTryAgainLater},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -1687,8 +1688,8 @@ func TestRoomLeaveAwayTimerRejoinAndExpiry(t *testing.T) {
 		// m1 leaves during INTERVIEWING -> 1000 close, removed from list, 5m away timer starts.
 		s1.handleMessage(ctx, []byte(`{"type":"room.leave"}`))
 		synctest.Wait()
-		if closed, code, _ := c1.closeState(); !closed || code != closeNormal {
-			t.Fatalf("m1 room.leave close = (%v,%d), want (true,%d)", closed, code, closeNormal)
+		if closed, code, _ := c1.closeState(); !closed || code != websocket.StatusNormalClosure {
+			t.Fatalf("m1 room.leave close = (%v,%d), want (true,%d)", closed, code, websocket.StatusNormalClosure)
 		}
 
 		// Rejoin within 4m -> keeps p1 and cancels away timer.
@@ -1897,7 +1898,7 @@ func onDemandStore() *fakeStore {
 }
 
 // closeCode returns the code c was closed with, or 0 if it is open.
-func (c *fakeConn) closeCode() int {
+func (c *fakeConn) closeCode() websocket.StatusCode {
 	_, code, _ := c.closeState()
 	return code
 }
@@ -2036,8 +2037,8 @@ func TestOnDemandUnknownMemberJoin(t *testing.T) {
 		// A failed refresh closes only the held join, and the next one runs.
 		store.set(func(s *fakeStore) { s.err = errors.New("core down") })
 		_, c8 := joinRoom(ctx, h, "m8")
-		if got := c8.closeCode(); got != closeTryAgainLater {
-			t.Errorf("m8 when core is down: close code = %d, want %d", got, closeTryAgainLater)
+		if got := c8.closeCode(); got != websocket.StatusTryAgainLater {
+			t.Errorf("m8 when core is down: close code = %d, want %d", got, websocket.StatusTryAgainLater)
 		}
 		if got := c1.closeCode(); got != 0 {
 			t.Errorf("m1 when core is down: close code = %d, want %d", got, 0)
