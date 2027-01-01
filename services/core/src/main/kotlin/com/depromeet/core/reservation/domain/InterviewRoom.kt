@@ -127,13 +127,13 @@ class InterviewRoom(
     /** 예정 종료 시각. 조기 종료는 반영하지 않는다. 시작 전 자유방은 null이다 */
     val scheduledEndsAt: Instant? get() = interviewStartsAt?.plus(RoomStatus.INTERVIEW_LENGTH)
 
-    fun status(now: Instant): RoomStatus =
-        startsAt?.let { RoomStatus.of(it, canceledAt, now) } ?: RoomStatus.ofOnDemand(scheduledEndsAt, finishedAt, canceledAt, now)
-
-    /** 운영자에게 보여 주는 상태. 일찍 끝난 방은 실제 종료 시각부터 `FINISHED`다 */
-    fun statusForAdmin(now: Instant): RoomStatus {
+    /** 일찍 끝난 방은 예정 종료 전이라도 실제 종료 시각부터 `FINISHED`다. 취소가 가장 먼저다 */
+    fun status(now: Instant): RoomStatus {
+        val scheduled =
+            startsAt?.let { RoomStatus.of(it, canceledAt, now) }
+                ?: RoomStatus.ofOnDemand(scheduledEndsAt, finishedAt, canceledAt, now)
         val finished = finishedAt?.let { it <= now } == true
-        return if (canceledAt == null && finished) RoomStatus.FINISHED else status(now)
+        return if (canceledAt == null && finished) RoomStatus.FINISHED else scheduled
     }
 
     /** 공개 전이면 회원에게 없는 방이다 */

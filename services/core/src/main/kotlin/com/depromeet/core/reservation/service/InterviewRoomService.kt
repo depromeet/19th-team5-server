@@ -166,13 +166,13 @@ class InterviewRoomService(
                 throw adminActionConflict("면접자와 면접관이 1명 이상씩 예약해야 시작할 수 있습니다.")
             }
             val now = InterviewRoomPolicy.toStoredPrecision(clock.instant())
-            val before = room.statusForAdmin(now)
+            val before = room.status(now)
             room.start(now)
             auditLogService.record(
                 AuditEntry(
                     adminId,
                     AuditAction.ROOM_START,
-                    listOf(AuditChange("status", before, room.statusForAdmin(now))),
+                    listOf(AuditChange("status", before, room.status(now))),
                     roomId = roomId,
                 ),
                 now,
@@ -196,7 +196,7 @@ class InterviewRoomService(
             val now = clock.instant()
             if (room.canceledAt != null) throw adminActionConflict("이미 취소된 방입니다.")
             if (now >= (room.startsAt ?: room.startedAt ?: Instant.MAX)) throw BusinessException(ErrorCode.RESERVATION_LOCKED)
-            val before = room.statusForAdmin(now)
+            val before = room.status(now)
             room.cancel(RoomCancelReason.OPERATOR, now)
             if (room.isOnDemand) {
                 reservationRepository.cancelAllOfOnDemandRoom(roomId, now)

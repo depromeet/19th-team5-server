@@ -72,7 +72,7 @@
 }
 ```
 
-- `status`: 일찍 끝낸 방은 실제 종료 시각부터 `FINISHED`입니다. 회원용 API는 예정 시각으로 계산해 다를 수 있습니다.
+- `status`: 일찍 끝낸 방은 실제 종료 시각부터 `FINISHED`입니다. 회원용 API도 같습니다.
 - `startsAt`, `startedAt`: 자유방은 `startsAt`이 `null`이고, 운영자가 시작한 뒤 `startedAt`에 값이 생깁니다. 정규방의 `startedAt`은 항상 `null`입니다.
 - `cancelReason`: `RoomCancelReason`. 취소되지 않았으면 `null`입니다.
 - `reserved`: 본인이 취소한 예약과 탈퇴 회원은 빼고, 방 취소로 취소된 예약은 셉니다.
