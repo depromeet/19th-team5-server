@@ -675,7 +675,11 @@ class RoomRequestApiTest {
     private fun idOf(email: String): Long = jdbc.queryForObject("SELECT id FROM member WHERE email = ?", Long::class.java, email)!!
 
     private fun onboard(email: String) {
-        jdbc.update("UPDATE member SET nickname = '차분한 수달', avatar_id = 1, career_level = 'UNDER_1Y' WHERE email = ?", email)
+        jdbc.update(
+            "UPDATE member SET nickname = ?, avatar_id = 1, career_level = 'UNDER_1Y' WHERE email = ?",
+            email.substringBefore('@'),
+            email,
+        )
     }
 
     /** 회원이 낸 요청을 직접 넣는다. 한도와 목록 순서처럼 시각이 중요한 검사에 쓴다 */

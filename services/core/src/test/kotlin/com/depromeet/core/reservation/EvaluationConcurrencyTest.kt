@@ -165,9 +165,10 @@ class EvaluationConcurrencyTest {
     private fun insertMember(email: String): Long =
         jdbc.queryForObject(
             "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, career_level, created_at, updated_at) " +
-                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', '노을', 1, 'UNDER_1Y', now(), now()) RETURNING id",
+                "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', ?, 1, 'UNDER_1Y', now(), now()) RETURNING id",
             Long::class.java,
             email,
+            email.substringBefore('@'),
         )!!
 
     private fun insertReservation(

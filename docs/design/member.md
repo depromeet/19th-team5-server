@@ -25,7 +25,7 @@ core의 `member` 모듈이 회원 프로필(닉네임, 아바타, 경력 구분)
 - 경험·경력, 자기소개서, 포트폴리오 PDF (피그마 A-05). [서류 설계](resume.md)가 다룬다
 - 레벨, 면접 횟수, 면접권 수. 예약의 참석 기록과 면접권 내역이 있어야 계산할 수 있어서 예약 설계에서 `me` 응답에 붙인다
 - 직군(`jobCategory`). 온보딩 화면에 없다. 면접방 개설 요청의 직군은 예약 설계에서 정한다
-- 닉네임 변경, 닉네임 유일성
+- 닉네임 변경
 - 아바타 목록 API. 아바타는 2종이고 서버에 고정 목록으로 둔다
 
 ## 서버별 역할
@@ -63,7 +63,7 @@ V1 컬럼도 하나 바꾼다.
 - `ck_member_career_level`: `career_level IN ('UNDER_1Y', 'Y1_TO_3', 'OVER_3Y')`
 - `ck_member_avatar_id`: `avatar_id IN (1, 2)`
 - `ck_member_warning_count`: `warning_count >= 0`
-- 닉네임에는 유니크 제약을 두지 않는다
+- `uk_member_nickname`: 닉네임은 회원끼리 겹치지 않는다. 대소문자가 다르면 다른 닉네임이다. NULL(온보딩 전, 탈퇴)은 여러 행이어도 된다 ([ADR-0070](../adr/0070-member-unique-nickname.md))
 
 **노쇼 경고와 이용 제한** (`MEM-11`, [예약 설계](reservation.md) 「면접 수명 주기」)
 
@@ -138,6 +138,7 @@ stateDiagram-v2
   - ZWJ, U+FE0F, 태그 문자(U+E0020~E007F), 키캡(U+20E3) 같은 이모지 조합 문자는 이모지로 시작하는 글자 안에서만 받는다. 「노」 뒤에 붙이면 보이지 않는 문자가 되므로 거절한다
 - 「랜덤으로 뽑기」는 프론트가 만든다. 서버는 받은 닉네임을 같은 규칙으로 검사할 뿐이다
 - 이미 온보딩한 회원이면 409 `ALREADY_ONBOARDED`. 값이 같아도 409다
+- 다른 회원이 쓰는 닉네임이면 409 `DUPLICATE_NICKNAME`. 미리 조회하지 않고 `uk_member_nickname` 위반으로 판정해, 동시에 보내도 한 회원만 가진다
 - 동시에 두 번 보내도 한 번만 저장한다. 저장은 `UPDATE member SET ... WHERE id = ? AND nickname IS NULL AND status <> 'WITHDRAWN'`이고, 바뀐 행이 0이면 다시 읽어 탈퇴면 401 `INVALID_TOKEN`, 아니면 409
 - 온보딩 전 회원이 다른 API(예약 등)를 쓸 수 있는지는 예약 설계에서 정한다 (예약 명세 논의 10)
 
@@ -241,7 +242,7 @@ stateDiagram-v2
 | DELETE | `/api/v1/members/me` | 탈퇴 | 204 |
 
 - 모두 액세스 토큰이 필요하다
-- 새 에러 코드: 400 `PASSWORD_MISMATCH`, 409 `ALREADY_ONBOARDED`, 409 `NOT_ONBOARDED`
+- 새 에러 코드: 400 `PASSWORD_MISMATCH`, 409 `ALREADY_ONBOARDED`, 409 `DUPLICATE_NICKNAME`, 409 `NOT_ONBOARDED`
 
 ## 보안과 개인정보
 
@@ -250,7 +251,7 @@ stateDiagram-v2
 - 비밀번호 변경 API는 현재 비밀번호를 다시 확인한다. 회원 탈퇴는 비밀번호 확인 없이 처리한다
 - 탈퇴하면 이메일, 비밀번호 해시, 프로필, 리프레시 토큰, 서류, 개설 요청을 즉시 지운다 ([ADR-0024](../adr/0024-member-erase-personal-data-on-withdrawal.md))
 - 로그에는 회원 ID만 남긴다. 이메일, 닉네임, 비밀번호(틀린 것 포함)는 남기지 않는다
-- 닉네임은 유일하지 않아 같은 닉네임으로 다른 사람처럼 보이는 것은 막지 않는다. 허용 목록 방식이라 보이지 않는 문자(U+200B, U+202E, U+3164 등)는 따로 막지 않아도 들어오지 못한다
+- 같은 닉네임은 막지만 대소문자나 닮은 글자만 다른 닉네임은 막지 않는다. 허용 목록 방식이라 보이지 않는 문자(U+200B, U+202E, U+3164 등)는 따로 막지 않아도 들어오지 못한다
 - 닉네임에 `<`, `&`가 들어올 수 있다. 프론트는 닉네임을 HTML이 아닌 텍스트로 그린다
 
 ## 테스트
@@ -301,6 +302,8 @@ stateDiagram-v2
 | 온보딩 | 「ㅋㅋ」, 이모지 닉네임 | 200, 보낸 문자열 그대로 저장 |
 | 온보딩 | 닉네임·아바타 빠짐, 닉네임 거절 입력, `avatarId: 3`, `careerLevel: "NEW"` | 400 `INVALID_REQUEST` |
 | 온보딩 | 두 번째 요청 | 409 `ALREADY_ONBOARDED`, 첫 값 그대로 |
+| 온보딩 | 다른 회원이 쓰는 닉네임 (동시 전송 포함) | 409 `DUPLICATE_NICKNAME`, 한 회원만 저장 |
+| 온보딩 | 탈퇴한 회원의 닉네임 | 200 |
 | 프로필 변경 | 아바타만 / 경력만 / 둘 다 | 200, 보낸 값만 바뀌고 나머지는 그대로 |
 | 프로필 변경 | 경력 없이 온보딩한 회원이 경력을 보냄 | 200, 경력이 정해진다 |
 | 프로필 변경 | 온보딩 전 | 409 `NOT_ONBOARDED` |

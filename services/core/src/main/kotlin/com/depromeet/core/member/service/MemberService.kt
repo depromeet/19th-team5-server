@@ -146,7 +146,13 @@ class MemberService(
     ): Member {
         if (!NicknamePolicy.isValid(nickname) || !Avatar.isValid(avatarId)) throw BusinessException(ErrorCode.INVALID_REQUEST)
         getActive(id)
-        val updated = memberRepository.onboard(id, nickname, avatarId.toShort(), careerLevel, clock.instant())
+        val updated =
+            try {
+                memberRepository.onboard(id, nickname, avatarId.toShort(), careerLevel, clock.instant())
+            } catch (e: DataIntegrityViolationException) {
+                if (violates(e, NICKNAME_UNIQUE_CONSTRAINT)) throw BusinessException(ErrorCode.DUPLICATE_NICKNAME)
+                throw e
+            }
         if (updated == 0) {
             // 0행은 이미 온보딩했거나, 위 확인 뒤에 탈퇴가 커밋된 경우다. 다시 읽어 탈퇴면 401로 가린다
             getActive(id)
@@ -263,6 +269,7 @@ class MemberService(
 
     companion object {
         const val EMAIL_UNIQUE_CONSTRAINT = "uk_member_email"
+        const val NICKNAME_UNIQUE_CONSTRAINT = "uk_member_nickname"
         private const val DUMMY_PASSWORD = "dummy-password-for-timing-1"
     }
 }

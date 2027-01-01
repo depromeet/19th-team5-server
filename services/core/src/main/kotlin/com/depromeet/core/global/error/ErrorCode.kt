@@ -40,6 +40,7 @@ enum class ErrorCode(
     // 회원 (docs/design/member.md 「API」)
     PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
     ALREADY_ONBOARDED(HttpStatus.CONFLICT, "이미 프로필을 정했습니다."),
+    DUPLICATE_NICKNAME(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     NOT_ONBOARDED(HttpStatus.CONFLICT, "먼저 프로필을 정해 주세요."),
 
     // 면접방·예약 (docs/design/reservation.md)

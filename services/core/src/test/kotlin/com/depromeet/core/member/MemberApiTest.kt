@@ -165,6 +165,65 @@ class MemberApiTest {
         assertThat(results.single { it.first == 200 }.second).contains("\"nickname\":\"$saved\"")
     }
 
+    @Test
+    fun `다른 회원이 쓰는 닉네임이면 409 DUPLICATE_NICKNAME이고 다른 닉네임으로 다시 온보딩할 수 있다`() {
+        onboard(signupAndGetAccessToken(), onboardingBody(nickname = "노을")).andExpect { status { isOk() } }
+        val token = signupAndGetAccessToken("other@example.com")
+
+        onboard(token, onboardingBody(nickname = "노을")).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("DUPLICATE_NICKNAME") }
+        }
+        me(token).andExpect {
+            jsonPath("$.nickname") { value(null) }
+            jsonPath("$.avatarId") { value(null) }
+        }
+        onboard(token, onboardingBody(nickname = "수달")).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `같은 닉네임을 동시에 보내면 한 회원만 가진다`() {
+        val tokens = (1..4).map { signupAndGetAccessToken("same$it@example.com") }
+        val ready = CountDownLatch(tokens.size)
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(tokens.size)
+        val results =
+            try {
+                tokens
+                    .map { token ->
+                        pool.submit(
+                            Callable {
+                                ready.countDown()
+                                start.await()
+                                val response = onboard(token, onboardingBody(nickname = "노을")).andReturn().response
+                                response.status to response.contentAsString
+                            },
+                        )
+                    }.also {
+                        ready.await()
+                        start.countDown()
+                    }.map { it.get(30, TimeUnit.SECONDS) }
+            } finally {
+                pool.shutdownNow()
+            }
+
+        assertThat(results.count { it.first == 200 }).isEqualTo(1)
+        assertThat(results.filter { it.first != 200 }).hasSize(tokens.size - 1).allSatisfy {
+            assertThat(it.first).isEqualTo(409)
+            assertThat(it.second).contains("\"code\":\"DUPLICATE_NICKNAME\"")
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member WHERE nickname = '노을'", Int::class.java)).isEqualTo(1)
+    }
+
+    @Test
+    fun `탈퇴한 회원의 닉네임은 다시 쓸 수 있다`() {
+        val first = signupAndGetAccessToken()
+        onboard(first, onboardingBody(nickname = "노을")).andExpect { status { isOk() } }
+        mockMvc.delete(ME) { header(HttpHeaders.AUTHORIZATION, "Bearer $first") }.andExpect { status { isNoContent() } }
+
+        onboard(signupAndGetAccessToken("other@example.com"), onboardingBody(nickname = "노을")).andExpect { status { isOk() } }
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [
@@ -197,7 +256,7 @@ class MemberApiTest {
             jsonPath("$.avatarId") { value(1) }
             jsonPath("$.careerLevel") { value(null) }
         }
-        onboard(signupAndGetAccessToken("second@example.com"), """{"nickname":"노을","avatarId":1,"careerLevel":null}""")
+        onboard(signupAndGetAccessToken("second@example.com"), """{"nickname":"수달","avatarId":1,"careerLevel":null}""")
             .andExpect {
                 status { isOk() }
                 jsonPath("$.careerLevel") { value(null) }
