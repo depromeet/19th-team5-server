@@ -276,7 +276,7 @@ func (s *stack) reserveNewMember(ctx context.Context, t *testing.T, roomID int64
 	m := &member{email: fmt.Sprintf("e2e-%d@example.com", time.Now().UnixNano())}
 	m.token = signupMember(ctx, t, s.coreURL, m.email)
 	doJSON(ctx, t, http.MethodPost, s.coreURL+"/api/v1/members/me/onboarding", m.token,
-		map[string]any{"nickname": "이투이", "avatarId": 1}, nil)
+		map[string]any{"nickname": fmt.Sprintf("e%05d", time.Now().UnixNano()/1000%100000), "avatarId": 1}, nil)
 	if role == "INTERVIEWEE" {
 		doJSON(ctx, t, http.MethodPost, s.coreURL+"/api/v1/members/me/experiences", m.token, map[string]string{
 			"title": "E2E", "role": "개발", "description": "E2E 시험 서류", "startMonth": "2024-01",

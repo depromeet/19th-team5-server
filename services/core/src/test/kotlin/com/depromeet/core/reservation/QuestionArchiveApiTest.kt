@@ -84,7 +84,7 @@ class QuestionArchiveApiTest {
     fun `면접자의 닉네임과 이메일과 회원 ID는 내리지 않는다`() {
         val room = insertRoom(daysAgo(1))
         val mine = insertReservation(room, me, "INTERVIEWER")
-        val target = insertReservation(room, insertMember("a@example.com"), "INTERVIEWEE")
+        val target = insertReservation(room, insertMember("a@example.com", "조용한 고래"), "INTERVIEWEE")
         insertQuestion(mine, target, 0, "질문", "의도", null)
 
         val body =
@@ -233,7 +233,7 @@ class QuestionArchiveApiTest {
 
     private fun insertMember(
         email: String,
-        nickname: String = "조용한 고래",
+        nickname: String = email.substringBefore('@'),
     ): Long =
         jdbc.queryForObject(
             "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, career_level, created_at, updated_at) " +

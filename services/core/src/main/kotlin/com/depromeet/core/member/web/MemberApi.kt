@@ -4,6 +4,7 @@ import com.depromeet.core.auth.web.CLEAR_REFRESH_COOKIE
 import com.depromeet.core.auth.web.SET_REFRESH_COOKIE
 import com.depromeet.core.auth.web.TokenResponse
 import com.depromeet.core.global.error.ErrorCode.ALREADY_ONBOARDED
+import com.depromeet.core.global.error.ErrorCode.DUPLICATE_NICKNAME
 import com.depromeet.core.global.error.ErrorCode.INTERNAL_ERROR
 import com.depromeet.core.global.error.ErrorCode.INVALID_PASSWORD_FORMAT
 import com.depromeet.core.global.error.ErrorCode.INVALID_REQUEST
@@ -40,10 +41,10 @@ interface MemberApi {
         description =
             "가입 뒤 한 번만 부른다. 닉네임은 나중에 바꿀 수 없다.\n\n" +
                 "- `nickname`: 1~6글자(화면에 보이는 글자 기준). 한글 완성형·자모, 영문·숫자·특수문자, 이모지. " +
-                "공백은 글자 사이 1칸만. 중복 허용\n" +
+                "공백은 글자 사이 1칸만. 다른 회원과 겹칠 수 없음\n" +
                 "- `avatarId`: 1 또는 2",
     )
-    @ApiErrorCodes(INVALID_REQUEST, ALREADY_ONBOARDED)
+    @ApiErrorCodes(INVALID_REQUEST, ALREADY_ONBOARDED, DUPLICATE_NICKNAME)
     fun onboard(
         jwt: Jwt,
         request: OnboardingRequest,

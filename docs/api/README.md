@@ -164,6 +164,7 @@ Authorization: Bearer eyJhbGciOi...
 | --- | --- | --- | --- |
 | `PASSWORD_MISMATCH` | 400 | 현재 비밀번호가 틀림 | 현재 비밀번호 칸에 오류 표시 |
 | `ALREADY_ONBOARDED` | 409 | 이미 온보딩을 마침 | 메인 화면으로 |
+| `DUPLICATE_NICKNAME` | 409 | 다른 회원이 쓰는 닉네임으로 온보딩 | 닉네임 칸에 오류를 표시하고 다시 입력 |
 | `NOT_ONBOARDED` | 409 | 온보딩 전에 프로필·예약·개설 요청을 시도 | 온보딩 화면으로 |
 
 #### 면접방·예약·평가

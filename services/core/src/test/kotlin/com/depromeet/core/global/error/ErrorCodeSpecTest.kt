@@ -36,6 +36,7 @@ class ErrorCodeSpecTest {
             // 회원 (docs/design/member.md 「API」)
             "PASSWORD_MISMATCH" to 400,
             "ALREADY_ONBOARDED" to 409,
+            "DUPLICATE_NICKNAME" to 409,
             "NOT_ONBOARDED" to 409,
             // 면접방 (노션 운영자 API 명세 「면접방 취소」, docs/design/reservation.md 「API」)
             "RESERVATION_LOCKED" to 409,

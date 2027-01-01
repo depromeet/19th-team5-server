@@ -366,9 +366,10 @@ class InterviewLifecycleServiceTest {
         jdbc
             .queryForObject(
                 "INSERT INTO member (email, password_hash, role, status, nickname, avatar_id, created_at, updated_at) " +
-                    "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', '회원', 1, now(), now()) RETURNING id",
+                    "VALUES (?, '{bcrypt}h', 'MEMBER', 'ACTIVE', ?, 1, now(), now()) RETURNING id",
                 Long::class.java,
                 "m${++sequence}@example.com",
+                "회원$sequence",
             )!!
             .also(jdbc::insertSignupTickets)
 

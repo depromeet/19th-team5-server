@@ -67,7 +67,7 @@
 
 | 필드 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| `nickname` | string | O | 1~6글자(화면에 보이는 글자 기준). 한글 완성형·자모, 영문·숫자·특수문자, 이모지. 공백은 글자 사이 1칸만. 중복 허용 |
+| `nickname` | string | O | 1~6글자(화면에 보이는 글자 기준). 한글 완성형·자모, 영문·숫자·특수문자, 이모지. 공백은 글자 사이 1칸만. 다른 회원이 쓰는 닉네임은 불가 |
 | `avatarId` | number | O | 1 또는 2 |
 | `careerLevel` | string | | `UNDER_1Y` `Y1_TO_3` `OVER_3Y`. 빼거나 `null`이면 경력 구분 없이 마친다 |
 
@@ -75,7 +75,7 @@
 { "nickname": "단단한 곰", "avatarId": 1 }
 ```
 
-**에러**: `INVALID_REQUEST`(닉네임 규칙 위반, 아바타 범위 밖, 모르는 `careerLevel`), `ALREADY_ONBOARDED`
+**에러**: `INVALID_REQUEST`(닉네임 규칙 위반, 아바타 범위 밖, 모르는 `careerLevel`), `ALREADY_ONBOARDED`, `DUPLICATE_NICKNAME`
 
 ---
 
