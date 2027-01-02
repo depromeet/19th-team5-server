@@ -20,6 +20,7 @@ const adminEmail = "admin1@moing.test"
 // an operator creates it, two members reserve and attend it, the operator starts
 // it, and the interviewee reads the evaluation after it finishes.
 func TestOnDemandInterview(t *testing.T) {
+	requireImmediateFinish(t)
 	ctx := t.Context()
 	coreURL := strings.TrimRight(envOrDefault("E2E_CORE_URL", "http://localhost:8080"), "/")
 	realtimeURL := strings.TrimRight(envOrDefault("E2E_REALTIME_URL", "ws://localhost:8081"), "/")

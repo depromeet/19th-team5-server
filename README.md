@@ -45,7 +45,7 @@ go test -v -tags=e2e ./e2e/protocol             # Go 클라이언트
 (cd e2e/browser && npm install && npm test)     # Chrome
 ```
 
-음성 시나리오는 시연방 ID(`E2E_DEMO_INTERVIEW_ID`)가 있어야 돈다. 대상 주소와 변수는 [인프라 설계](docs/design/infra.md) "백엔드 전체 스택 E2E 구조"를 본다.
+자유방과 수명 주기 시나리오는 면접을 바로 끝내므로 `REALTIME_EARLY_FINISH_AFTER=0 docker compose up -d --build --wait`로 띄운 스택에서 `E2E_IMMEDIATE_FINISH=1`을 줘야 돈다. 음성 시나리오는 시연방 ID(`E2E_DEMO_INTERVIEW_ID`)가 있어야 돈다. 대상 주소와 변수는 [인프라 설계](docs/design/infra.md) "백엔드 전체 스택 E2E 구조"를 본다.
 
 ### 하이브리드 개발 (일부 서비스만 Compose 실행)
 

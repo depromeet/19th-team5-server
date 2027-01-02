@@ -135,6 +135,8 @@ services:
       - "core:9090"
       - "-demo_interview_ids"
       - "${REALTIME_DEMO_INTERVIEW_IDS:-}"
+      - "-early_finish_after"
+      - "${REALTIME_EARLY_FINISH_AFTER:-15m}"
     ports:
       - "${BIND_HOST:-127.0.0.1}:8081:8081"
       - "${BIND_HOST:-127.0.0.1}:50000:50000/udp"

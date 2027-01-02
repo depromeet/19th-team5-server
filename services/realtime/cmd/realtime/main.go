@@ -65,6 +65,9 @@ type config struct {
 	// demoInterviewIDs are the interviews whose interviewer starts them from
 	// WAITING at any time.
 	demoInterviewIDs []string
+	// earlyFinishAfter is how long after the start an interviewer may first
+	// end an interview; zero allows it at any time.
+	earlyFinishAfter time.Duration
 }
 
 func main() {
@@ -78,6 +81,7 @@ func main() {
 	ticketAudience := flag.String("ticket_audience", "", "aud value WebSocket tickets must carry (required)")
 	coreGRPCAddr := flag.String("core_grpc_addr", "", "core gRPC address (required)")
 	demoInterviewIDs := flag.String("demo_interview_ids", "", "comma-separated IDs of demo interview rooms, whose interviewer starts the interview at any time")
+	earlyFinishAfter := flag.Duration("early_finish_after", 15*time.Minute, "how long after the start an interviewer may first end an interview (0 for any time); demo rooms ignore it")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -93,6 +97,7 @@ func main() {
 		coreToken:        os.Getenv(coreTokenEnv),
 		originPatterns:   splitList(*origins),
 		demoInterviewIDs: splitList(*demoInterviewIDs),
+		earlyFinishAfter: *earlyFinishAfter,
 	}
 	var missing []string
 	for _, f := range []struct{ name, value string }{
@@ -189,7 +194,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg config) error {
 		NewSpaceRoom: func(send func(ctx context.Context, participantID string, msg []byte)) room.SpaceRoom {
 			return space.NewRoom(send)
 		},
-		NewInterviewRoom: interviewRoomFactory(retryCtx, cfg.demoInterviewIDs, interviewCore, &coreTracker, logger),
+		NewInterviewRoom: interviewRoomFactory(retryCtx, cfg.demoInterviewIDs, cfg.earlyFinishAfter, interviewCore, &coreTracker, logger),
 	})
 	lobbySrv := lobby.NewServer(verifier, lobbyCore, lobby.Options{
 		Logger:         logger,
@@ -286,12 +291,14 @@ func (t *asyncTracker) closeAndWait() {
 // with its reserved timetable and counts the reserved interviewees. When an
 // interview finishes or is canceled, the room reports it to reporter on a
 // goroutine tracked by tracker. Questions are saved through reporter before the
-// room shares them. Rooms listed in demoInterviewIDs ignore their
-// start time, wait for an interviewer to start them, and report nothing.
+// room shares them. An interviewer cannot end an interview until
+// earlyFinishAfter has passed since its start. Rooms listed in demoInterviewIDs
+// ignore their start time and that limit, wait for an interviewer to start
+// them, and report nothing.
 //
 // A failed report is retried up to reportAttempts calls in total. Retries stop
 // when ctx is done, so that a shutdown does not wait for them.
-func interviewRoomFactory(ctx context.Context, demoInterviewIDs []string, reporter core.InterviewClient, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
+func interviewRoomFactory(ctx context.Context, demoInterviewIDs []string, earlyFinishAfter time.Duration, reporter core.InterviewClient, tracker *asyncTracker, logger *slog.Logger) room.InterviewRoomFactory {
 	report := func(roomCtx context.Context, interviewID, outcome string, call func(ctx context.Context) error) {
 		tracker.goRun(func() {
 			for attempt := 1; ; attempt++ {
@@ -329,6 +336,7 @@ func interviewRoomFactory(ctx context.Context, demoInterviewIDs []string, report
 			OnStageChange:        onStageChange,
 		}
 		if !demo {
+			opts.EarlyFinishAfter = earlyFinishAfter
 			opts.SaveQuestion = func(ctx context.Context, q interview.Question) (string, error) {
 				callCtx, cancel := context.WithTimeout(ctx, coreCallTimeout)
 				defer cancel()
