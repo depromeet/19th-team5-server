@@ -37,4 +37,26 @@ class RoomStatusTest {
             assertThat(RoomStatus.of(startsAt, at(8, 0), now)).isEqualTo(RoomStatus.CANCELED)
         }
     }
+
+    private fun room() = InterviewRoom("인성면접 A룸", RoomType.PERSONALITY, startsAt, at(8, 0), 2, 2, at(8, 0))
+
+    @Test
+    fun `일찍 끝낸 정규방은 실제 종료 시각부터 FINISHED이고 예정 종료 시각은 그대로다`() {
+        val room = room()
+        room.finish(at(20, 40), at(20, 40))
+
+        assertThat(room.status(at(20, 39, 59))).isEqualTo(RoomStatus.IN_PROGRESS)
+        assertThat(room.status(at(20, 40))).isEqualTo(RoomStatus.FINISHED)
+        assertThat(room.status(at(20, 50))).isEqualTo(RoomStatus.FINISHED)
+        assertThat(room.scheduledEndsAt).isEqualTo(at(20, 50))
+    }
+
+    @Test
+    fun `종료 알림이 있어도 취소된 방은 CANCELED다`() {
+        val room = room()
+        room.finish(at(20, 40), at(20, 40))
+        room.cancel(RoomCancelReason.OPERATOR, at(20, 41))
+
+        assertThat(room.status(at(20, 42))).isEqualTo(RoomStatus.CANCELED)
+    }
 }

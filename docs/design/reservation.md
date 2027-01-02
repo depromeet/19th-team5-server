@@ -66,7 +66,7 @@ CREATE INDEX idx_interview_room_starts_at ON interview_room (starts_at);
 ```
 
 - 아래는 정규방 기준이다. V27부터 `starts_at`은 `NULL`일 수 있다(「시연용 자유방」)
-- 방 응답의 `endsAt`은 저장하지 않고 `starts_at + 50분`(대기실 20분 + 면접 30분, RSV-05)으로 계산한다. 조기 종료(INT-08)는 realtime이 알리는 `interview_room.finished_at`에 따로 남고(「면접 수명 주기」), 결과 봉투의 `room.endedAt`·`room.durationMinutes`만 이를 반영한다
+- 방 응답의 `endsAt`은 저장하지 않고 `starts_at + 50분`(대기실 20분 + 면접 30분, RSV-05)으로 계산한다. 조기 종료(INT-08)는 realtime이 알리는 `interview_room.finished_at`에 따로 남고(「면접 수명 주기」), 방 `status`와 결과 봉투의 `room.endedAt`·`room.durationMinutes`가 이를 반영한다
 - 취소는 `canceled_at`에 시각을 넣는다. 행은 지우지 않는다. 취소된 방의 예약도 내 예약에서 `CANCELED`로 보여야 한다
 - 목록은 하루치 `starts_at` 범위로 찾으므로 `starts_at` 인덱스 하나를 둔다
 
@@ -124,7 +124,7 @@ CREATE INDEX idx_reservation_member ON reservation (member_id);
 | `LOCKED` | `now < starts_at` | 19:00 ~ 20:00 |
 | `WAITING` (대기실, 준비 20분) | `now < starts_at + 20분` | 20:00 ~ 20:20 |
 | `IN_PROGRESS` (면접 30분) | `now < starts_at + 50분` | 20:20 ~ 20:50 |
-| `FINISHED` | 그 뒤 | 20:50 ~ |
+| `FINISHED` | 그 뒤, 또는 `finished_at`이 지남(조기 종료) | 20:50 ~ |
 
 - `now`는 주입한 `Clock`으로 읽는다. 테스트에서 시각을 고정한다
 - 계산은 한 함수에 둔다. 예약(순서 2)과 권한 검사가 같은 경계를 쓴다
@@ -630,7 +630,7 @@ realtime이 알리는 사건은 `InterviewLifecycleService`가 방 행을 잠그
 | `CancelInterview` | 방 취소, `ATTENDED` → `CANCELED`/`ROOM_CANCELED`. `RESERVED`는 노쇼 확정에 남긴다 | |
 
 - 잠금은 회원 행 → 방 행 순서다 (ADR-0036). 노쇼 확정은 그 방 예약자의 회원 행을 ID 순으로 먼저 잠근다
-- `finished_at`은 평가표 제출 시작만 앞당긴다(시작 50분 뒤보다 늦어지지 않는다). 마감, 결과 공개, 예약 겹침은 그대로다
+- `finished_at`은 방 상태의 `FINISHED`와 평가표 제출 시작을 앞당긴다(시작 50분 뒤보다 늦어지지 않는다). 마감, 결과 공개, 예약 겹침은 그대로다
 - 참여 횟수는 `ATTENDED`만 센다. `NO_SHOW`인 면접자는 평가 대상과 서류 목록에서 빠지고, `NO_SHOW`인 면접관은 제출·보상 대상이 아니다. 중도 이탈한 면접관의 서류 열람만 평가 마감까지 유지한다 (`DOC-05`)
 
 ### 알려진 한계

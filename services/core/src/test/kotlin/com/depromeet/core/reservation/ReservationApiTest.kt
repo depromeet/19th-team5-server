@@ -655,6 +655,48 @@ class ReservationApiTest {
         mockMvc.get("/api/v1/interview-rooms/$mine") { bearer(ready) }.andExpect { jsonPath("$.myReservationId") { value(null) } }
     }
 
+    // 조기 종료
+
+    @Test
+    fun `일찍 끝낸 방은 예약과 면접방의 목록·상세에서 FINISHED이고 출석과 endsAt은 그대로다`() {
+        val startsAt = Instant.now().minus(Duration.ofMinutes(30)).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+        val room = insertRoom(startsAt)
+        val id =
+            jdbc.queryForObject(
+                "INSERT INTO reservation (room_id, member_id, role, status, attended_at, created_at, updated_at) " +
+                    "VALUES (?, ?, 'INTERVIEWEE', 'ATTENDED', now(), now(), now()) RETURNING id",
+                Long::class.java,
+                room,
+                readyId,
+            )!!
+        val endsAt = startsAt.plus(Duration.ofMinutes(50)).toString()
+
+        fun assertRoomStatus(expected: String) {
+            mockMvc.get(RESERVATIONS) { bearer(ready) }.andExpect {
+                jsonPath("$.items[0].room.status") { value(expected) }
+                jsonPath("$.items[0].room.endsAt") { value(endsAt) }
+            }
+            mockMvc.get("$RESERVATIONS/$id") { bearer(ready) }.andExpect {
+                jsonPath("$.status") { value("ATTENDED") }
+                jsonPath("$.room.status") { value(expected) }
+            }
+            mockMvc
+                .get("/api/v1/interview-rooms") {
+                    bearer(ready)
+                    param("role", "INTERVIEWEE")
+                    param("date", startsAt.atZone(KOREA).toLocalDate().toString())
+                }.andExpect { jsonPath("$.items[0].status") { value(expected) } }
+            mockMvc.get("/api/v1/interview-rooms/$room") { bearer(ready) }.andExpect {
+                jsonPath("$.status") { value(expected) }
+                jsonPath("$.endsAt") { value(endsAt) }
+            }
+        }
+
+        assertRoomStatus("IN_PROGRESS")
+        jdbc.update("UPDATE interview_room SET finished_at = now() WHERE id = ?", room)
+        assertRoomStatus("FINISHED")
+    }
+
     @Test
     fun `내 정보에 면접자 참여 횟수와 면접관 참여 횟수가 있고 활동 레벨은 없다`() {
         mockMvc

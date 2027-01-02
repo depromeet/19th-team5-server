@@ -118,7 +118,7 @@ class AdminInterviewRoomService(
             } else {
                 emptyList()
             }
-        val rooms = (carriedOver + ofDay).filter { status == null || it.statusForAdmin(now) == status }
+        val rooms = (carriedOver + ofDay).filter { status == null || it.status(now) == status }
         val roomIds = rooms.map { checkNotNull(it.id) }
         val participants = reservationRepository.findAllWithMember(roomIds).groupBy { it.reservation.roomId }
         val compensations = auditLogService.compensationsOf(roomIds)
@@ -187,7 +187,7 @@ class AdminInterviewRoomService(
             startsAt = room.startsAt,
             startedAt = room.startedAt,
             opensAt = room.opensAt,
-            status = room.statusForAdmin(now),
+            status = room.status(now),
             cancelReason = room.cancelReason,
             seats =
                 ReservationRole.entries.associateWith { role ->
