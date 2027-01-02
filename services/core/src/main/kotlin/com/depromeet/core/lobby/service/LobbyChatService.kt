@@ -24,6 +24,7 @@ data class SavedChatReply(
 /** 저장·조회된 월드 채팅 메시지 한 건 */
 data class SavedChatMessage(
     val messageId: Long,
+    val senderMemberId: Long,
     val senderNickname: String,
     /** 탈퇴한 발신자는 null (MEM-13) */
     val senderAvatarId: Int?,
@@ -108,6 +109,7 @@ class LobbyChatService(
                     CreateChatMessageResult.Saved(
                         SavedChatMessage(
                             messageId = insertedId,
+                            senderMemberId = memberId,
                             senderNickname = senderNickname,
                             senderAvatarId = sender.avatarId?.toInt(),
                             text = text,
@@ -168,6 +170,7 @@ class LobbyChatService(
             }
         return SavedChatMessage(
             messageId = record.id,
+            senderMemberId = record.senderMemberId,
             senderNickname = LobbyChatPolicy.displayNickname(record.senderStatus, record.senderNickname),
             senderAvatarId = record.senderAvatarId,
             text = record.text,

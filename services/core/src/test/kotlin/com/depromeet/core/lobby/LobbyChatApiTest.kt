@@ -144,6 +144,31 @@ class LobbyChatApiTest {
         }
     }
 
+    @Test
+    fun `mine은 조회한 회원이 보낸 메시지만 true다`() {
+        val aliceToken = signup("alice@example.com")
+        val bobToken = signup("bob@example.com")
+        val aliceId = memberId("alice@example.com")
+        val bobId = memberId("bob@example.com")
+        jdbc.update("UPDATE member SET nickname = '앨리스', avatar_id = 1 WHERE id = ?", aliceId)
+        jdbc.update("UPDATE member SET nickname = '밥', avatar_id = 2 WHERE id = ?", bobId)
+
+        val now = Instant.now()
+        insertMessage(aliceId, "안녕하세요", null, now.minusSeconds(10))
+        insertMessage(bobId, "반갑습니다", null, now.minusSeconds(5))
+
+        mockMvc.get("/api/v1/lobby/chat-messages") { bearer(aliceToken) }.andExpect {
+            status { isOk() }
+            jsonPath("$.items[0].mine") { value(true) }
+            jsonPath("$.items[1].mine") { value(false) }
+        }
+        mockMvc.get("/api/v1/lobby/chat-messages") { bearer(bobToken) }.andExpect {
+            status { isOk() }
+            jsonPath("$.items[0].mine") { value(false) }
+            jsonPath("$.items[1].mine") { value(true) }
+        }
+    }
+
     private fun insertMessage(
         senderId: Long,
         text: String,
