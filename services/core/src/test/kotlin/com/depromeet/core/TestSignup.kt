@@ -8,7 +8,7 @@ import org.springframework.test.web.servlet.post
 const val TEST_EMAIL_CODE = "111111"
 
 /** `terms.privacy.current`와 같아야 한다 */
-const val TEST_PRIVACY_VERSION = "2026-12-19"
+const val TEST_PRIVACY_VERSION = "2027-01-02"
 
 /**
  * 이메일 인증을 거쳐 검증 토큰을 받는다 (인증코드 발송 → 확인).
