@@ -25,9 +25,14 @@ data class LobbyChatMessageResponse(
     val sentAt: Instant,
     @field:Schema(description = "답장 원본 스냅샷 (답장이 아니거나 원본이 30일 만료된 경우 null)", nullable = true)
     val replyTarget: LobbyChatReplyResponse?,
+    @field:Schema(description = "조회한 회원이 보낸 메시지인지 (WebSocket chat.message.mine과 같은 뜻)", example = "false")
+    val mine: Boolean,
 ) {
     companion object {
-        fun from(saved: SavedChatMessage): LobbyChatMessageResponse =
+        fun from(
+            saved: SavedChatMessage,
+            viewerId: Long,
+        ): LobbyChatMessageResponse =
             LobbyChatMessageResponse(
                 messageId = saved.messageId.toString(),
                 senderNickname = saved.senderNickname,
@@ -35,6 +40,7 @@ data class LobbyChatMessageResponse(
                 text = saved.text,
                 sentAt = saved.createdAt,
                 replyTarget = saved.replyTarget?.let(LobbyChatReplyResponse::from),
+                mine = saved.senderMemberId == viewerId,
             )
     }
 }

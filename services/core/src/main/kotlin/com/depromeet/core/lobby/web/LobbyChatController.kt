@@ -26,7 +26,7 @@ class LobbyChatController(
         val memberId = jwt.memberId()
         authorizationService.check(Permission.LOBBY_CHAT_READ, AuthorizationContext(memberId, jwt.memberRoles()))
         return LobbyChatMessagesResponse(
-            items = lobbyChatService.recentMessages(memberId).map(LobbyChatMessageResponse::from),
+            items = lobbyChatService.recentMessages(memberId).map { LobbyChatMessageResponse.from(it, memberId) },
         )
     }
 }

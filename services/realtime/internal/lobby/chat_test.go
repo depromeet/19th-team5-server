@@ -173,9 +173,12 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 			"senderAvatar":   "2",
 			"text":           "안녕하세요!",
 			"createTime":     "2026-12-20T12:34:56.789Z",
+			"mine":           false,
 		},
 	}
 	for i, c := range conns {
+		// Only the sender (member 1) receives mine: true.
+		wantPlain["payload"].(map[string]any)["mine"] = i == 0
 		msgs := c.popAll(t)
 		if len(msgs) != 1 {
 			t.Fatalf("handleMessage(chat.send): member %d got %d messages, want 1", i+1, len(msgs))
@@ -197,6 +200,7 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 			"senderAvatar":   "2",
 			"text":           "답장입니다",
 			"createTime":     "2026-12-20T12:34:56.789Z",
+			"mine":           false,
 			"replyTarget": map[string]any{
 				"messageId":      "101",
 				"senderNickname": "원본닉",
@@ -207,6 +211,7 @@ func TestChatBroadcastAcrossChannelsAndReply(t *testing.T) {
 	if msgs := conns[0].popAll(t); len(msgs) != 1 || cmp.Diff(wantReply, msgs[0]) != "" {
 		t.Errorf("handleMessage(chat.send) reply: channel 1 member chat.message mismatch (-want +got):\n%s", cmp.Diff([]map[string]any{wantReply}, msgs))
 	}
+	wantReply["payload"].(map[string]any)["mine"] = true
 	if msgs := conns[10].popAll(t); len(msgs) != 1 || cmp.Diff(wantReply, msgs[0]) != "" {
 		t.Errorf("handleMessage(chat.send) reply: channel 2 member chat.message mismatch (-want +got):\n%s", cmp.Diff([]map[string]any{wantReply}, msgs))
 	}
@@ -383,6 +388,38 @@ func TestChatForbiddenClosesWith4003AndRemovesFromChannel(t *testing.T) {
 	parts := msgs[0]["payload"].(map[string]any)["participants"].([]any)
 	if len(parts) != 1 {
 		t.Errorf("handleMessage(chat.send) of a withdrawn member: remaining participants = %d, want 1", len(parts))
+	}
+}
+
+func TestChatSenderReplacedMidFlightReceivesMine(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	store := fakeChatStore{fn: func(_ context.Context, in ChatMessageInput) (ChatMessage, error) {
+		close(started)
+		<-release
+		return ChatMessage{MessageID: "10", SenderNickname: "u1", Text: in.Text}, nil
+	}}
+	h := newHub(nil, store, time.Second, slog.New(slog.DiscardHandler))
+	defer h.shutdown()
+
+	s1 := h.join(t.Context(), Member{MemberID: "1", Nickname: "u1", Avatar: "1"}, &testConn{})
+	h.handleMessage(t.Context(), s1, []byte(`{"type":"chat.send","payload":{"text":"hi"}}`))
+	<-started
+
+	// The same member reconnects while the message is still being saved.
+	replacement := &testConn{}
+	h.join(t.Context(), Member{MemberID: "1", Nickname: "u1", Avatar: "1"}, replacement)
+	replacement.popAll(t)
+
+	close(release)
+	h.chatWG.Wait()
+
+	msgs := replacement.popAll(t)
+	if len(msgs) != 1 || msgs[0]["type"] != "chat.message" {
+		t.Fatalf("handleMessage(chat.send) after reconnect: messages = %v, want 1 chat.message", msgs)
+	}
+	if got := msgs[0]["payload"].(map[string]any)["mine"]; got != true {
+		t.Errorf("handleMessage(chat.send) after reconnect: mine = %v, want true", got)
 	}
 }
 

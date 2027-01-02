@@ -110,6 +110,7 @@ type chatMessagePayload struct {
 	Text           string            `json:"text"`
 	CreateTime     string            `json:"createTime"`
 	ReplyTarget    *chatReplyPayload `json:"replyTarget,omitzero"`
+	Mine           bool              `json:"mine"` // set per recipient
 }
 
 type chatError struct {
@@ -239,9 +240,18 @@ func (h *hub) finishChat(ctx context.Context, sess *session, cancel *context.Can
 		return
 	}
 	if err == nil {
-		out := marshalServerMessage(typeChatMessage, chatMessageToPayload(msg))
-		for _, s := range h.byMember {
-			s.conn.send(out)
+		payload := chatMessageToPayload(msg)
+		others := marshalServerMessage(typeChatMessage, payload)
+		payload.Mine = true
+		own := marshalServerMessage(typeChatMessage, payload)
+		// Match by member, not session, so a connection that replaced the
+		// sender mid-flight still sees the message as its own.
+		for memberID, s := range h.byMember {
+			if memberID == sess.member.MemberID {
+				s.conn.send(own)
+			} else {
+				s.conn.send(others)
+			}
 		}
 		h.mu.Unlock()
 		return

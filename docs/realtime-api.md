@@ -647,6 +647,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `messageId` | `string` | 불가 | 저장된 메시지 ID (`GET /api/v1/lobby/chat-messages`와 동일) |
 | `senderNickname` | `string` | 불가 | 발신자 닉네임 (별도 발신자 ID 필드는 없음) |
+| `mine` | `boolean` | 불가 | 받는 회원이 보낸 메시지면 `true`. 본인 메시지는 닉네임이 아니라 이 값으로 판별 |
 | `senderAvatar` | `string` | 불가 | 발신자 아바타 번호 (`"1"`, `"2"`). `lobby.participants`의 `avatar`와 같은 형식 |
 | `text` | `string` | 불가 | 메시지 본문 |
 | `createTime` | `string` | 불가 | RFC 3339 UTC 밀리초 3자리 고정 형식 |
@@ -661,6 +662,7 @@ sequenceDiagram
     "senderAvatar": "1",
     "text": "안녕하세요!",
     "createTime": "2026-12-20T12:34:56.789Z",
+    "mine": false,
     "replyTarget": {
       "messageId": "42",
       "senderNickname": "면접러",
@@ -675,6 +677,7 @@ sequenceDiagram
 | 항목 | REST (`GET /api/v1/lobby/chat-messages`) | WebSocket (`chat.message`) |
 | --- | --- | --- |
 | 메시지 ID | `messageId` (`string`) | `messageId` (`string`, 동일) |
+| 본인 여부 | `mine` (`boolean`) | `mine` (`boolean`, 동일) |
 | 전송 시각 필드명 | `sentAt` | `createTime` |
 | 발신자 아바타 | `senderAvatarId` (`number`, 탈퇴한 회원은 `null`) | `senderAvatar` (`string`) |
 | 일반 메시지의 `replyTarget` | `null` | 키 생략 (`undefined`) |
