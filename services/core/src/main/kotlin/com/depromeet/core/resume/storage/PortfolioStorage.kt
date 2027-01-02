@@ -1,7 +1,9 @@
 package com.depromeet.core.resume.storage
 
+import com.depromeet.core.global.storage.PresignedDownload
+import com.depromeet.core.global.storage.PresignedUpload
+import com.depromeet.core.global.storage.StoredObject
 import java.time.Duration
-import java.time.Instant
 
 /**
  * 포트폴리오 PDF가 있는 저장소 (ADR-0044). 서비스는 S3를 모르고 이 인터페이스만 쓴다.
@@ -38,30 +40,7 @@ interface PortfolioStorage {
     fun deleteQuietly(objectKeys: Collection<String>)
 }
 
-/** @property headers 업로드 요청에 그대로 실어야 하는 헤더. 크기(`Content-Length`)는 브라우저가 파일 크기로 채운다 */
-data class PresignedUpload(
-    val url: String,
-    val method: String,
-    val headers: Map<String, String>,
-    val expiresAt: Instant,
-)
+val PDF_MAGIC: ByteArray = "%PDF-".toByteArray(Charsets.US_ASCII)
 
-data class PresignedDownload(
-    val url: String,
-    val expiresAt: Instant,
-)
-
-/** @property head 파일 앞 최대 5바이트. 크기가 5바이트 미만이면 있는 만큼만 */
-class StoredObject(
-    val sizeBytes: Long,
-    val head: ByteArray,
-    /** 읽은 시점의 객체 버전. 복사할 때 같은 버전인지 확인하는 데 쓴다 */
-    val etag: String,
-) {
-    /** PDF 파일의 첫 5바이트(`%PDF-`)다. 내용 검사는 이것뿐이다 */
-    val looksLikePdf: Boolean get() = head.size >= PDF_MAGIC.size && head.copyOf(PDF_MAGIC.size).contentEquals(PDF_MAGIC)
-
-    companion object {
-        val PDF_MAGIC = "%PDF-".toByteArray(Charsets.US_ASCII)
-    }
-}
+/** PDF 파일의 첫 5바이트(`%PDF-`)다. 내용 검사는 이것뿐이다 */
+val StoredObject.looksLikePdf: Boolean get() = head.size >= PDF_MAGIC.size && head.copyOf(PDF_MAGIC.size).contentEquals(PDF_MAGIC)

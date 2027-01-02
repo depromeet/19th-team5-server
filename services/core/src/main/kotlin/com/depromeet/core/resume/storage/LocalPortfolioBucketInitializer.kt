@@ -1,5 +1,7 @@
 package com.depromeet.core.resume.storage
 
+import com.depromeet.core.global.storage.PortfolioStorageProperties
+import com.depromeet.core.global.storage.ensureBucket
 import org.slf4j.LoggerFactory
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
@@ -8,9 +10,6 @@ import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
 import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.services.s3.S3Client
-import software.amazon.awssdk.services.s3.model.CORSConfiguration
-import software.amazon.awssdk.services.s3.model.CORSRule
-import software.amazon.awssdk.services.s3.model.S3Exception
 
 /**
  * 로컬 S3(SeaweedFS)에 포트폴리오 버킷과 CORS를 만든다 (ADR-0045). `local` 프로필에서만 뜬다.
@@ -35,36 +34,5 @@ class LocalPortfolioBucketInitializer(
     }
 
     /** 버킷이 없으면 만들고, 허용 origin이 있으면 CORS를 설정한다. 여러 번 불러도 같다 */
-    fun ensure() {
-        if (!bucketExists()) {
-            s3.createBucket { it.bucket(properties.bucket) }
-            log.info("로컬 S3 버킷 {}을 만들었습니다.", properties.bucket)
-        }
-        if (properties.corsAllowedOrigins.isNotEmpty()) {
-            s3.putBucketCors {
-                it.bucket(properties.bucket).corsConfiguration(
-                    CORSConfiguration
-                        .builder()
-                        .corsRules(
-                            CORSRule
-                                .builder()
-                                .allowedOrigins(properties.corsAllowedOrigins)
-                                .allowedMethods("PUT", "GET")
-                                .allowedHeaders("*")
-                                .exposeHeaders("ETag")
-                                .maxAgeSeconds(3000)
-                                .build(),
-                        ).build(),
-                )
-            }
-        }
-    }
-
-    private fun bucketExists(): Boolean =
-        try {
-            s3.headBucket { it.bucket(properties.bucket) }
-            true
-        } catch (e: S3Exception) {
-            if (e.statusCode() == 404) false else throw e
-        }
+    fun ensure() = ensureBucket(s3, properties.bucket, properties.corsAllowedOrigins)
 }

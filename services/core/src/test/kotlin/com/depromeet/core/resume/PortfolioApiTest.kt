@@ -1,8 +1,8 @@
 package com.depromeet.core.resume
 
 import com.depromeet.core.TestcontainersConfiguration
+import com.depromeet.core.global.storage.PortfolioStorageProperties
 import com.depromeet.core.resume.storage.LocalPortfolioBucketInitializer
-import com.depromeet.core.resume.storage.PortfolioStorageProperties
 import com.depromeet.core.resume.storage.SeaweedFsContainer
 import com.depromeet.core.signupBody
 import org.assertj.core.api.Assertions.assertThat

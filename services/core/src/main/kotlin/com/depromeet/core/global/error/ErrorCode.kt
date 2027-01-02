@@ -68,4 +68,11 @@ enum class ErrorCode(
     PORTFOLIO_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "파일이 너무 큽니다."),
     PORTFOLIO_LIMIT_REACHED(HttpStatus.CONFLICT, "포트폴리오를 더 올릴 수 없습니다. 기존 파일을 지워 주세요."),
     PORTFOLIO_UPLOAD_INCOMPLETE(HttpStatus.CONFLICT, "파일이 아직 올라오지 않았습니다. 업로드가 끝난 뒤 다시 시도해 주세요."),
+
+    // 답변 녹음 (docs/design/answer-recording.md)
+    INVALID_RECORDING_TYPE(HttpStatus.BAD_REQUEST, "webm 또는 mp4 음성만 올릴 수 있습니다."),
+    RECORDING_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "녹음 파일이 너무 큽니다."),
+    RECORDING_ALREADY_UPLOADED(HttpStatus.CONFLICT, "이미 녹음을 올린 질문입니다."),
+    RECORDING_UPLOAD_CLOSED(HttpStatus.CONFLICT, "녹음을 올릴 수 있는 시간이 지났습니다."),
+    RECORDING_UPLOAD_INCOMPLETE(HttpStatus.CONFLICT, "녹음이 아직 올라오지 않았습니다. 업로드가 끝난 뒤 다시 시도해 주세요."),
 }

@@ -83,12 +83,15 @@ REALTIME_DEMO_INTERVIEW_IDS=<시연방 ID>,<시연방 ID>   # 아래 "시연방"
 S3_ENDPOINT=                 # 빈 값으로 정의한다. 지우면 SeaweedFS 주소가 기본값으로 쓰인다
 S3_PUBLIC_ENDPOINT=          # 위와 같다
 S3_BUCKET=moing-portfolio-dev
+S3_RECORDING_BUCKET=moing-recording-dev
 S3_REGION=ap-southeast-2
 S3_PATH_STYLE=false
 S3_ACCESS_KEY=<IAM 사용자 moing-dev-portfolio-s3의 액세스 키 ID>
 S3_SECRET_KEY=<위 키의 시크릿>
 COMPOSE_FILE=compose.yaml:compose.server.yaml   # 실제 S3를 쓰므로 로컬 S3(SeaweedFS) 컨테이너를 띄우지 않는다
 ```
+
+답변 녹음 버킷은 따로 만든다. 비공개로 만들고 같은 IAM 사용자에게 `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `s3:ListBucket`을 주고, 포트폴리오 버킷과 같은 CORS를 건 뒤, `recording-uploads/`를 1일 뒤 지우는 수명 규칙을 건다. `portfolios/`와 마찬가지로 `recordings/`에는 수명 규칙을 걸지 않는다.
 
 `COMPOSE_FILE`은 [`compose.server.yaml`](compose.server.yaml)을 겹쳐 SeaweedFS를 꺼 두고 core가 그것을 기다리지 않게 한다. 이 줄이 없으면 쓰지 않는 SeaweedFS 컨테이너가 서버 메모리를 차지하고, `BIND_HOST=0.0.0.0`이라 8333 포트도 열린다. `required: false`가 Compose 2.20 이상을 요구하므로 서버에서 `docker compose version`으로 확인한다. 이후 모든 `docker compose` 명령은 이 줄을 `.env`에서 읽어 같은 구성으로 동작한다.
 

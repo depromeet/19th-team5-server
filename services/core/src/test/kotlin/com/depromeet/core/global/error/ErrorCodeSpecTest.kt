@@ -64,6 +64,12 @@ class ErrorCodeSpecTest {
             "PORTFOLIO_TOO_LARGE" to 413,
             "PORTFOLIO_LIMIT_REACHED" to 409,
             "PORTFOLIO_UPLOAD_INCOMPLETE" to 409,
+            // 답변 녹음 (docs/design/answer-recording.md, docs/api/recording.md)
+            "INVALID_RECORDING_TYPE" to 400,
+            "RECORDING_TOO_LARGE" to 413,
+            "RECORDING_ALREADY_UPLOADED" to 409,
+            "RECORDING_UPLOAD_CLOSED" to 409,
+            "RECORDING_UPLOAD_INCOMPLETE" to 409,
         )
 
     @Test
