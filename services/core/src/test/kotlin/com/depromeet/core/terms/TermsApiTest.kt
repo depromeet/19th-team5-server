@@ -27,7 +27,7 @@ class TermsApiTest {
     fun `토큰 없이 처리방침의 현재 버전과 본문을 받는다`() {
         mockMvc.get("/api/v1/terms/privacy").andExpect {
             status { isOk() }
-            jsonPath("$.version") { value("2026-12-19") }
+            jsonPath("$.version") { value("2027-01-02") }
             jsonPath("$.content") { value(containsString("개인정보")) }
         }
     }
