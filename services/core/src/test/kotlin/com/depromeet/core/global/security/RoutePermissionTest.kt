@@ -125,6 +125,8 @@ class RoutePermissionTest {
                 "POST /api/v1/members/me/portfolios/{portfolioId}/complete" to "resume:write",
                 "GET /api/v1/members/me/portfolios/{portfolioId}/file" to "resume:read",
                 "DELETE /api/v1/members/me/portfolios/{portfolioId}" to "resume:write",
+                "POST /api/v1/reservations/{reservationId}/questions/{questionId}/recording" to "recording:upload",
+                "POST /api/v1/reservations/{reservationId}/questions/{questionId}/recording/complete" to "recording:upload",
                 "GET /api/v1/interview-rooms" to "room:list",
                 "GET /api/v1/interview-rooms/{roomId}" to "room:read",
                 "POST /api/v1/admin/interview-rooms" to "room:create",

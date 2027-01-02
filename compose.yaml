@@ -71,6 +71,8 @@ services:
       PORTFOLIO_STORAGE_SECRET_KEY: ${S3_SECRET_KEY:-testtesttest}
       # 실제 S3에서는 false. 켜 두면 core가 시작할 때 버킷 CORS를 local 설정값으로 덮어쓴다
       PORTFOLIO_STORAGE_INIT_BUCKET: ${S3_INIT_BUCKET:-true}
+      # 답변 녹음 버킷 (ADR-0071). 연결 설정은 위 포트폴리오 값을 함께 쓴다
+      RECORDING_BUCKET: ${S3_RECORDING_BUCKET:-recording}
       # 서명 키 보관소 (ADR-0010). 기본값 ephemeral은 local·dev 프로필의 임시 키다.
       # 공용 서버는 .env에서 SIGNING_KEY_SOURCE=secretsmanager와 아래 값들을 채운다 (DEPLOY.md "서명 키")
       AUTH_JWT_SIGNING_KEY_SOURCE: ${SIGNING_KEY_SOURCE:-ephemeral}

@@ -1,5 +1,7 @@
 package com.depromeet.core.resume.storage
 
+import com.depromeet.core.global.storage.PortfolioStorageProperties
+import com.depromeet.core.global.storage.PresignedUpload
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll

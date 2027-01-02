@@ -2,14 +2,15 @@ package com.depromeet.core.resume.service
 
 import com.depromeet.core.global.error.BusinessException
 import com.depromeet.core.global.error.ErrorCode
+import com.depromeet.core.global.storage.PresignedDownload
+import com.depromeet.core.global.storage.PresignedUpload
 import com.depromeet.core.member.service.MemberService
 import com.depromeet.core.resume.domain.Portfolio
 import com.depromeet.core.resume.domain.PortfolioPolicy
 import com.depromeet.core.resume.repository.PortfolioRepository
 import com.depromeet.core.resume.storage.PortfolioProperties
 import com.depromeet.core.resume.storage.PortfolioStorage
-import com.depromeet.core.resume.storage.PresignedDownload
-import com.depromeet.core.resume.storage.PresignedUpload
+import com.depromeet.core.resume.storage.looksLikePdf
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager

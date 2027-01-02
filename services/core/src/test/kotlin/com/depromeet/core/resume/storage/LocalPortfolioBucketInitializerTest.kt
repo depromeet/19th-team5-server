@@ -1,5 +1,6 @@
 package com.depromeet.core.resume.storage
 
+import com.depromeet.core.global.storage.PortfolioStorageProperties
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.junit.jupiter.api.AfterAll

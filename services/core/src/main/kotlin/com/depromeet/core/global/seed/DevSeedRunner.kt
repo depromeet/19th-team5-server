@@ -79,6 +79,10 @@ class DevSeedRunner(
                 "OR interviewee_reservation_id IN ($seedReservations)",
         )
         jdbc.update(
+            "DELETE FROM answer_recording WHERE asked_question_id IN (SELECT id FROM asked_question " +
+                "WHERE interviewer_reservation_id IN ($seedReservations) OR interviewee_reservation_id IN ($seedReservations))",
+        )
+        jdbc.update(
             "DELETE FROM asked_question WHERE interviewer_reservation_id IN ($seedReservations) " +
                 "OR interviewee_reservation_id IN ($seedReservations)",
         )

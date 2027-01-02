@@ -57,6 +57,7 @@ enum class Permission(
     FEEDBACK_READ("feedback:read", AuthorizationRule.SELF),
     SERVICE_REVIEW_WRITE("service-review:write", AuthorizationRule.MEMBER),
     INTERVIEW_RECORD_READ("interview-record:read", AuthorizationRule.SELF),
+    RECORDING_UPLOAD("recording:upload", AuthorizationRule.SELF),
     NOTIFICATION_READ("notification:read", AuthorizationRule.SELF),
     NOTIFICATION_UPDATE("notification:update", AuthorizationRule.SELF),
     LOBBY_CHAT_READ("lobby-chat:read", AuthorizationRule.AUTHENTICATED),

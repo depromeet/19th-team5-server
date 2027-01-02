@@ -1,5 +1,6 @@
 package com.depromeet.core.resume.storage
 
+import com.depromeet.core.global.storage.S3Config
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.runner.ApplicationContextRunner

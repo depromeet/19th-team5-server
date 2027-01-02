@@ -246,7 +246,7 @@ PDF 파일을 S3에 두고 DB에는 메타데이터만 둔다. 업로드는 시�
 - 권한: core의 IAM 역할에 그 버킷의 `s3:PutObject`(업로드 URL 서명과 복사), `s3:GetObject`, `s3:DeleteObject`, `s3:ListBucket`을 준다. 액세스 키를 환경 변수(`PORTFOLIO_STORAGE_ACCESS_KEY`, `PORTFOLIO_STORAGE_SECRET_KEY`)로 넣는 방식도 되지만 역할을 쓴다
 - 버킷 CORS: 프론트 origin에서 `PUT`, `GET`을 허용하고 `ETag`를 노출한다
 - 수명 규칙(필수): `portfolio-uploads/` 경로의 객체를 1일 뒤 지우도록 건다. 업로드 URL은 만료(5분)까지 다시 쓸 수 있어서, 완료·삭제·탈퇴 뒤에 같은 URL로 올리면 `portfolio-uploads/`에 읽을 수 없는 객체가 다시 생긴다. 이 객체는 DB 행이 없어 코드가 찾아 지우지 못하므로 수명 규칙이 유일한 정리 수단이다. `portfolios/`는 완료된 객체라 수명 규칙을 걸지 않는다(정책이 정하면 그때 정한다)
-- S3 설정은 포트폴리오 전용이다. 녹음 등 다른 용도가 생기면 `S3Config`를 `global`로 옮기고 버킷을 용도별로 나눈다
+- S3 연결 설정은 `global.storage`에 있고 답변 녹음이 함께 쓴다. 버킷은 용도별로 나눈다 ([답변 녹음 설계](answer-recording.md))
 
 ## API
 

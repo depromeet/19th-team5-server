@@ -1,8 +1,8 @@
 package com.depromeet.core.resume.web
 
+import com.depromeet.core.global.storage.PresignedDownload
 import com.depromeet.core.resume.domain.Portfolio
 import com.depromeet.core.resume.service.PortfolioStart
-import com.depromeet.core.resume.storage.PresignedDownload
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotNull
 import java.time.Instant
