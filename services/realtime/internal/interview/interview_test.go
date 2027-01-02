@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -1149,4 +1150,72 @@ func TestDropoutManualStartDoesNotCancel(t *testing.T) {
 			t.Errorf("Dropout(p2) in ManualStart room: sent messages diff (-want +got):\n%s", diff)
 		}
 	})
+}
+
+func TestEarlyFinishAfter(t *testing.T) {
+	finish := []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"INTERVIEWING"}}`)
+	for _, onDemand := range []bool{false, true} {
+		t.Run(fmt.Sprintf("onDemand=%t", onDemand), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				f := &fakeSender{}
+				schedule := Schedule{Duration: 30 * time.Minute}
+				if !onDemand {
+					schedule.StartTime = time.Now()
+				}
+				r := NewRoom(f.send, Options{
+					Schedule:             schedule,
+					ExpectedInterviewees: 1,
+					OnDemand:             onDemand,
+					EarlyFinishAfter:     15 * time.Minute,
+				})
+				defer r.Close()
+				r.Join(ctx, "p1", "m1", roleInterviewer)
+				r.Join(ctx, "p2", "m2", roleInterviewer)
+				r.Join(ctx, "p3", "m3", roleInterviewee)
+				if onDemand {
+					r.Start(ctx, time.Now())
+				}
+				// The limit counts from the start of SEATING, not of INTERVIEWING.
+				time.Sleep(30 * time.Second)
+				r.Receive(ctx, "p3", []byte(`{"type":"interview.sit"}`))
+				synctest.Wait()
+				f.take()
+
+				tooEarly := to(wantError(t, reasonFailedPrecondition, causeTooEarlyToFinish, ""), "p1")
+				notAllowed := to(wantError(t, reasonPermissionDenied, causeRoleNotAllowed, ""), "p3")
+				// 12:00, then 14:59 after the start.
+				for _, sleep := range []time.Duration{11*time.Minute + 30*time.Second, 2*time.Minute + 59*time.Second} {
+					time.Sleep(sleep)
+					r.Receive(ctx, "p1", finish)
+					r.Receive(ctx, "p3", finish)
+					synctest.Wait()
+					if diff := cmp.Diff(append(slices.Clone(tooEarly), notAllowed...), f.take(), sentCmp); diff != "" {
+						t.Errorf("advanceStage(INTERVIEWING) before 15m: sent messages diff (-want +got):\n%s", diff)
+					}
+				}
+
+				time.Sleep(time.Second)
+				r.Receive(ctx, "p3", finish)
+				synctest.Wait()
+				if diff := cmp.Diff(notAllowed, f.take(), sentCmp); diff != "" {
+					t.Errorf("interviewee advanceStage(INTERVIEWING) at 15m: sent messages diff (-want +got):\n%s", diff)
+				}
+
+				r.Receive(ctx, "p1", finish)
+				r.Receive(ctx, "p2", finish)
+				synctest.Wait()
+				finished := wantState(t, statePayload{
+					Stage:                stageFinished,
+					ServerTime:           at("00:15:00"),
+					StageStartTime:       at("00:15:00"),
+					SeatedParticipantIDs: []string{"p1", "p2", "p3"},
+				})
+				want := append(to(finished, "p1", "p2", "p3"), to(wantError(t, reasonFailedPrecondition, causeStageMismatch, ""), "p2")...)
+				if diff := cmp.Diff(want, f.take(), sentCmp); diff != "" {
+					t.Errorf("two advanceStage(INTERVIEWING) at 15m: sent messages diff (-want +got):\n%s", diff)
+				}
+			})
+		})
+	}
 }

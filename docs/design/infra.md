@@ -112,6 +112,7 @@ flowchart LR
 | `SIGNING_KEY_REGION` | (비어 있음) | `core` (`AUTH_JWT_SIGNING_KEY_REGION`) | 시크릿이 있는 리전. `secretsmanager`면 필수 |
 | `SIGNING_KEY_AWS_ACCESS_KEY`, `SIGNING_KEY_AWS_SECRET_KEY` | (비어 있음) | `core` (`AUTH_JWT_SIGNING_KEY_ACCESS_KEY`, `..._SECRET_KEY`) | 시크릿 하나만 읽는 IAM 사용자의 키. 서명 키가 아니다. 함께 주거나 함께 비운다(비우면 AWS 기본 체인). 서버 `.env`에만 둔다 |
 | `REALTIME_DEMO_INTERVIEW_IDS` | (비어 있음) | `realtime` (`-demo_interview_ids`) | 시연방으로 쓸 면접방 ID 목록(쉼표로 구분). 절차는 [`DEPLOY.md`](../../DEPLOY.md) "시연방" |
+| `REALTIME_EARLY_FINISH_AFTER` | `15m` | `realtime` (`-early_finish_after`) | 면접 시작 후 이 시간이 지나야 면접관이 조기 종료할 수 있다(`INT-08`). `0`은 E2E용이며 공용 개발 서버에는 적지 않는다 |
 
 ## 개발·시연 워크플로
 
@@ -153,6 +154,7 @@ flowchart LR
 | `E2E_SEED_PASSWORD` | `1234` | 시험 계정 비밀번호. `DEV_SEED_PASSWORD`와 같은 값이어야 한다 |
 | `E2E_APP_ORIGIN` | `http://localhost:3000` | 브라우저 테스트의 페이지 출처. realtime의 `REALTIME_ORIGINS`에 들어 있어야 한다. 포트폴리오 E2E에서는 설정했을 때만 S3 응답의 CORS 헤더를 확인한다(기본값 없음) |
 | `E2E_LIFECYCLE` | (비어 있음) | 설정하면 시연방이 아닌 방의 수명 주기 시나리오를 돌린다. 로컬 Compose 전용이다 |
+| `E2E_IMMEDIATE_FINISH` | (비어 있음) | `1`이면 면접을 시작하자마자 끝내는 시나리오(자유방, 수명 주기의 `protocol`)를 돌린다. 스택을 `REALTIME_EARLY_FINISH_AFTER=0`으로 띄워야 한다 |
 | `E2E_EXPECT_UPLOAD_HOST` | (확인 안 함) | 포트폴리오 E2E 전용. 업로드 URL의 호스트가 이 값과 같은지 확인해 서버가 실제 S3를 쓰는지 본다 |
 
 **시나리오**

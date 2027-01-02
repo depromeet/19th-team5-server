@@ -71,7 +71,7 @@ func TestInterviewRoomFactory(t *testing.T) {
 				if tt.onDemand {
 					startTime = time.Time{}
 				}
-				ir := interviewRoomFactory(t.Context(), demoIDs, core.NewInterviewClient(&fakeInterviewServiceClient{}), &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
+				ir := interviewRoomFactory(t.Context(), demoIDs, 0, core.NewInterviewClient(&fakeInterviewServiceClient{}), &asyncTracker{}, slog.New(slog.DiscardHandler))(send, nil, tt.interviewID, room.Reservation{
 					Members: []room.Member{
 						{MemberID: "m1", Role: room.RoleInterviewer},
 						{MemberID: "m2", Role: room.RoleInterviewee},
@@ -449,7 +449,7 @@ func TestInterviewRoomFactoryReportsOutcomes(t *testing.T) {
 			logs strings.Builder
 		)
 		fake := &fakeInterviewServiceClient{okFrom: 2}
-		factory := interviewRoomFactory(t.Context(), []string{"7"}, core.NewInterviewClient(fake), &tr, slog.New(slog.NewTextHandler(&logs, nil)))
+		factory := interviewRoomFactory(t.Context(), []string{"7"}, 0, core.NewInterviewClient(fake), &tr, slog.New(slog.NewTextHandler(&logs, nil)))
 		open := time.Now()
 		resCancel := room.Reservation{
 			Members: []room.Member{{MemberID: "m1", Role: room.RoleInterviewer}},
@@ -535,7 +535,7 @@ func TestInterviewRoomFactoryStopsRetryingReports(t *testing.T) {
 				defer cancel()
 				var tr asyncTracker
 				fake := &fakeInterviewServiceClient{}
-				factory := interviewRoomFactory(ctx, nil, core.NewInterviewClient(fake), &tr, slog.New(slog.DiscardHandler))
+				factory := interviewRoomFactory(ctx, nil, 0, core.NewInterviewClient(fake), &tr, slog.New(slog.DiscardHandler))
 				start := time.Now()
 				ir := factory(func(context.Context, string, []byte) {}, nil, "31", room.Reservation{
 					Schedule: room.Schedule{StartTime: start, Duration: 5 * time.Minute},
@@ -565,7 +565,7 @@ func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
 			logs strings.Builder
 		)
 		fake := &fakeInterviewServiceClient{}
-		factory := interviewRoomFactory(t.Context(), []string{"7"}, core.NewInterviewClient(fake), &tr, slog.New(slog.NewTextHandler(&logs, nil)))
+		factory := interviewRoomFactory(t.Context(), []string{"7"}, 0, core.NewInterviewClient(fake), &tr, slog.New(slog.NewTextHandler(&logs, nil)))
 		res := room.Reservation{
 			Members: []room.Member{
 				{MemberID: "m1", Role: room.RoleInterviewer},
@@ -594,4 +594,66 @@ func TestInterviewRoomFactorySavesQuestions(t *testing.T) {
 			t.Errorf("interviewRoomFactory rooms logged %d failed saves, want 1; logs:\n%s", got, logs.String())
 		}
 	})
+}
+
+func TestInterviewRoomFactoryLimitsEarlyFinish(t *testing.T) {
+	tests := []struct {
+		name        string
+		interviewID string
+		want        string
+	}{
+		{name: "regular_room_keeps_interviewing", interviewID: "31", want: "INTERVIEWING"},
+		{name: "demo_room_finishes", interviewID: "7", want: "FINISHED"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var tr asyncTracker
+				factory := interviewRoomFactory(t.Context(), []string{"7"}, 15*time.Minute, core.NewInterviewClient(&fakeInterviewServiceClient{}), &tr, slog.New(slog.DiscardHandler))
+				var (
+					mu    sync.Mutex
+					stage string
+				)
+				send := func(_ context.Context, _ string, msg []byte) {
+					var m struct {
+						Type    string `json:"type"`
+						Payload struct {
+							Stage string `json:"stage"`
+						} `json:"payload"`
+					}
+					if err := json.Unmarshal(msg, &m); err != nil {
+						t.Errorf("json.Unmarshal(%s) error = %v", msg, err)
+					}
+					mu.Lock()
+					defer mu.Unlock()
+					if m.Type == "interview.state" {
+						stage = m.Payload.Stage
+					}
+				}
+				ir := factory(send, nil, tt.interviewID, room.Reservation{
+					Members: []room.Member{
+						{MemberID: "m1", Role: room.RoleInterviewer},
+						{MemberID: "m2", Role: room.RoleInterviewee},
+					},
+					Schedule: room.Schedule{StartTime: time.Now(), Duration: 30 * time.Minute},
+				})
+				defer ir.Close()
+				ctx := context.WithoutCancel(t.Context())
+				ir.Join(ctx, "p1", "m1", string(room.RoleInterviewer))
+				ir.Join(ctx, "p2", "m2", string(room.RoleInterviewee))
+				// A demo room waits for its interviewer; the others refuse this.
+				ir.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"WAITING"}}`))
+				ir.Receive(ctx, "p2", []byte(`{"type":"interview.sit"}`))
+				ir.Receive(ctx, "p1", []byte(`{"type":"interview.advanceStage","payload":{"expectedStage":"INTERVIEWING"}}`))
+				synctest.Wait()
+				tr.closeAndWait()
+
+				mu.Lock()
+				defer mu.Unlock()
+				if stage != tt.want {
+					t.Errorf("room %s after an immediate early finish: stage = %q, want %q", tt.interviewID, stage, tt.want)
+				}
+			})
+		})
+	}
 }

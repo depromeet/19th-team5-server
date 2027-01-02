@@ -72,6 +72,16 @@ func requireSignup(t *testing.T) {
 	}
 }
 
+// requireImmediateFinish skips a test that ends an interview right after it
+// starts. Set E2E_IMMEDIATE_FINISH=1 for a stack whose realtime runs with
+// REALTIME_EARLY_FINISH_AFTER=0.
+func requireImmediateFinish(t *testing.T) {
+	t.Helper()
+	if os.Getenv("E2E_IMMEDIATE_FINISH") != "1" {
+		t.Skip("E2E_IMMEDIATE_FINISH is not 1: realtime refuses to end an interview this early")
+	}
+}
+
 // signupMember signs up a member with email and returns its access token.
 func signupMember(ctx context.Context, t *testing.T, coreURL, email string) string {
 	t.Helper()

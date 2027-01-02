@@ -76,6 +76,7 @@ const (
 	causeInvalidTarget     = "invalid-target"
 	causeQuestionPending   = "question-pending"
 	causeCoreUnavailable   = "core-unavailable"
+	causeTooEarlyToFinish  = "too-early-to-finish"
 )
 
 var errorMessages = map[string]string{
@@ -89,6 +90,7 @@ var errorMessages = map[string]string{
 	causeInvalidTarget:     "the target is not an interviewee in the room; check room.participants and choose another target",
 	causeQuestionPending:   "another question is being saved; wait a moment and send it again",
 	causeCoreUnavailable:   "the question could not be saved; send it again",
+	causeTooEarlyToFinish:  "it is too early to end the interview; send it again later",
 }
 
 // timeLayout is RFC 3339 in UTC with exactly three fractional digits, the
@@ -263,6 +265,9 @@ type Options struct {
 	// no no-show check, and SEATING ends early once every interviewee who was
 	// in the room when it began, or at least one, sits.
 	OnDemand bool
+	// EarlyFinishAfter is how long after Schedule.StartTime an interviewer may
+	// first end INTERVIEWING; zero allows it at any time.
+	EarlyFinishAfter time.Duration
 	// OnStageChange is called on the room goroutine whenever the interview
 	// enters a stage. It must not block.
 	OnStageChange func(ctx context.Context, stage string)
@@ -292,6 +297,7 @@ type Room struct {
 	expectedInterviewees int
 	manualStart          bool
 	onDemand             bool
+	earlyFinishAfter     time.Duration
 	onStageChange        func(ctx context.Context, stage string)
 	onFinish             func(ctx context.Context, finishTime time.Time)
 	onCancel             func(ctx context.Context, reason CancelReason, cancelTime time.Time)
@@ -330,6 +336,7 @@ func NewRoom(send func(ctx context.Context, participantID string, msg []byte), o
 		expectedInterviewees: opts.ExpectedInterviewees,
 		manualStart:          opts.ManualStart,
 		onDemand:             opts.OnDemand,
+		earlyFinishAfter:     opts.EarlyFinishAfter,
 		onStageChange:        opts.OnStageChange,
 		onFinish:             opts.OnFinish,
 		onCancel:             opts.OnCancel,
@@ -523,6 +530,9 @@ func (r *Room) advanceStage(ctx context.Context, participantID string, payload j
 	allowed := r.stage == stageInterviewing || (r.manualStart && r.stage == stageWaiting)
 	if !allowed {
 		return &messageError{reason: reasonFailedPrecondition, cause: causeInvalidStage}
+	}
+	if r.stage == stageInterviewing && time.Since(r.schedule.StartTime) < r.earlyFinishAfter {
+		return &messageError{reason: reasonFailedPrecondition, cause: causeTooEarlyToFinish}
 	}
 	r.enter(ctx, nextStage[r.stage])
 	r.broadcastState(ctx)

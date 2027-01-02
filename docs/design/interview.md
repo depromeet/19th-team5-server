@@ -111,7 +111,8 @@ sequenceDiagram
 
 1. 면접관(`INTERVIEWER`)은 `INTERVIEWING` 단계에서 `interview.advanceStage`로 면접을 일찍 마칠 수 있다(`INTERVIEWING → FINISHED`, [ADR-0041](../adr/0041-interview-merge-parts-into-one-stage.md)). 시연방에서는 `WAITING`에서도 보내 면접을 시작할 수 있다(`WAITING → SEATING`).
 2. `interview.advanceStage`는 `expectedStage`를 필수로 받는다. `expectedStage`가 현재 서버 단계와 다르면 동시 클릭 경합이나 오래된 상태 기반 요청으로 보고 전이하지 않으며, 보낸 참가자에게 `interview.error`(`FAILED_PRECONDITION`)를 단건 전송한다.
-3. 전이에 성공하면 서버 타이머를 취소하고 방 전체에 `interview.state`를 브로드캐스트한다.
+3. 면접 시작 시각(`SEATING`이 시작되는 예약 시작 시각, 자유방은 운영자가 시작한 시각)부터 15분이 지나기 전의 조기 종료는 `too-early-to-finish`로 거절하고 면접을 계속 진행한다(`INT-08`). 착석이 일찍 끝나도 기준은 바뀌지 않는다. 최소 시간은 실시간 서버 설정 `-early_finish_after`(기본 `15m`)이고, 0은 E2E에서만 쓴다. 시연방에는 적용하지 않는다.
+4. 전이에 성공하면 서버 타이머를 취소하고 방 전체에 `interview.state`를 브로드캐스트한다.
 
 ### 질문 출제
 
@@ -186,7 +187,7 @@ sequenceDiagram
 
 ### 에러 (`interview.error`)
 
-클라이언트 메시지는 **메시지 타입 확인(`INVALID_MESSAGE`, `unknown-type`) → 권한 검사(`PERMISSION_DENIED`) → payload 검사(`INVALID_MESSAGE`) → `expectedStage` 비교 → 현재 단계에서 허용되는 동작인지 검사 → 대상 검사(셋 다 `FAILED_PRECONDITION`) → 저장 중인 질문 검사(`FAILED_PRECONDITION`)** 순서로 검증한다. `expectedStage`는 `interview.advanceStage`에만, 대상은 `interview.askQuestion`에만 있다. 메시지 타입은 면접방이 봉투에서 이미 읽어 두므로, 권한을 payload보다 먼저 검사한다. 모르는 타입은 권한을 따질 동작이 없으므로 권한보다 먼저 거절한다. `expectedStage`를 먼저 비교하므로 면접관 두 명이 동시에 누르면 두 번째 요청은 다음 단계가 무엇이든 `stage-mismatch`를 받는다. 같은 `reason`은 항상 같은 `metadata` 키 집합을 가진다.
+클라이언트 메시지는 **메시지 타입 확인(`INVALID_MESSAGE`, `unknown-type`) → 권한 검사(`PERMISSION_DENIED`) → payload 검사(`INVALID_MESSAGE`) → `expectedStage` 비교 → 현재 단계에서 허용되는 동작인지 검사 → 조기 종료 시점 검사 또는 대상 검사(모두 `FAILED_PRECONDITION`) → 저장 중인 질문 검사(`FAILED_PRECONDITION`)** 순서로 검증한다. `expectedStage`는 `interview.advanceStage`에만, 대상은 `interview.askQuestion`에만 있다. 메시지 타입은 면접방이 봉투에서 이미 읽어 두므로, 권한을 payload보다 먼저 검사한다. 모르는 타입은 권한을 따질 동작이 없으므로 권한보다 먼저 거절한다. `expectedStage`를 먼저 비교하므로 면접관 두 명이 동시에 누르면 두 번째 요청은 다음 단계가 무엇이든 `stage-mismatch`를 받는다. 같은 `reason`은 항상 같은 `metadata` 키 집합을 가진다.
 
 봉투 단계의 오류(JSON 형식 오류, 잘못된 UTF-8, 같은 필드 이름 중복, 객체가 아닌 `payload`)는 면접방이 봉투를 파싱하며 먼저 걸러 `room.error`로 답하므로 `interview.error`로는 나가지 않는다.
 
@@ -199,6 +200,7 @@ sequenceDiagram
 | `PERMISSION_DENIED` | `cause` | `role-not-allowed` | 허용되지 않은 역할이 메시지를 보냄(`INTERVIEWER`가 `interview.sit`, `INTERVIEWEE`가 `interview.advanceStage`·`interview.askQuestion`) |
 | `FAILED_PRECONDITION` | `cause` | `stage-mismatch` | `expectedStage`가 현재 서버 단계와 다름(동시 클릭 경합 등) |
 | `FAILED_PRECONDITION` | `cause` | `invalid-stage` | 현재 단계에서 허용되지 않는 동작(`SEATING` 외에서 `interview.sit`, `WAITING`(시연방 제외)/`SEATING`/`FINISHED`/`CANCELED`에서 `interview.advanceStage`, `WAITING`/`SEATING`/`FINISHED`/`CANCELED`에서 `interview.askQuestion`) |
+| `FAILED_PRECONDITION` | `cause` | `too-early-to-finish` | 면접 시작 15분 전에 면접관이 `INTERVIEWING`의 `interview.advanceStage`를 보냄(시연방 제외) |
 | `FAILED_PRECONDITION` | `cause` | `invalid-target` | `targetParticipantId`가 지금 방 멤버인 면접자가 아님(나갔거나, 없는 ID이거나, 면접관) |
 | `FAILED_PRECONDITION` | `cause` | `question-pending` | 방에 저장 중인 질문이 있음 |
 | `UNAVAILABLE` | `cause` | `core-unavailable` | 질문을 저장하지 못함. 다시 보낼 수 있음 |

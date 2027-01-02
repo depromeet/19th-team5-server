@@ -339,7 +339,7 @@ sequenceDiagram
 | 타입 | 방향 | 권한 | 수신 대상 | payload | 요약 |
 | --- | --- | --- | --- | --- | --- |
 | `interview.sit` | C → S | `INTERVIEWEE` | - | 없음 | `SEATING` 단계 착석 보고 (중복 무시) |
-| `interview.advanceStage` | C → S | `INTERVIEWER` | - | `{ expectedStage: string }` (필수) | 조기 종료(`INTERVIEWING` → `FINISHED`), 시연방 시작(`WAITING` → `SEATING`). 자유방은 운영자가 시작한다 |
+| `interview.advanceStage` | C → S | `INTERVIEWER` | - | `{ expectedStage: string }` (필수) | 조기 종료(`INTERVIEWING` → `FINISHED`, 면접 시작 15분부터), 시연방 시작(`WAITING` → `SEATING`). 자유방은 운영자가 시작한다 |
 | `interview.askQuestion` | C → S | `INTERVIEWER` | - | `{ targetParticipantId, text }` (필수) | `INTERVIEWING` 단계 질문 출제 |
 | `interview.state` | S → C | - | 입장 시 단건<br>변경 시 방 전체 | 아래 스키마 | 현재 진행 상태 스냅샷 |
 | `interview.error` | S → C | - | 본인 단건 | 공통 에러 | 검증·권한·단계·저장 오류 |
@@ -348,7 +348,7 @@ sequenceDiagram
 
 | 메시지 | 필드 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- | --- |
-| `advanceStage` | `expectedStage` | `string` | O | 현재 `stage`와 동일 값 (`"WAITING"`, `"SEATING"`, `"INTERVIEWING"`, `"FINISHED"`, `"CANCELED"`). 일반 방과 자유방은 `INTERVIEWING → FINISHED`만, 시연방은 `WAITING → SEATING`도 허용 |
+| `advanceStage` | `expectedStage` | `string` | O | 현재 `stage`와 동일 값 (`"WAITING"`, `"SEATING"`, `"INTERVIEWING"`, `"FINISHED"`, `"CANCELED"`). 일반 방과 자유방은 `INTERVIEWING → FINISHED`만, 시연방은 `WAITING → SEATING`도 허용. 일반 방과 자유방의 `INTERVIEWING → FINISHED`는 면접 시작(`SEATING` 시작) 15분 정각부터 허용 |
 | `askQuestion` | `targetParticipantId` | `string` | O | 방에 남아 있는(`RECONNECTING` 포함) `INTERVIEWEE`의 `participantId` |
 | `askQuestion` | `text` | `string` | O | 빈 값·공백만 불가. 일반 방은 REST API 서버가 제어문자 불가·보이는 글자 200자 이하(글자당 최대 10 코드 포인트) 검증. 시연방은 빈 값/공백만 검사하고 저장 생략 |
 
@@ -426,6 +426,7 @@ sequenceDiagram
 | `PERMISSION_DENIED` | `role-not-allowed` | 권한 없는 역할이 요청 | 버튼 비활성 확인 |
 | `FAILED_PRECONDITION` | `stage-mismatch` | `expectedStage`와 서버 현재 단계 불일치 | 최신 `interview.state` 확인 후 필요 시 재요청 |
 | `FAILED_PRECONDITION` | `invalid-stage` | 현재 단계에서 허용되지 않은 요청 | `SEATING` 만료 직후 `interview.sit`이면 무시 |
+| `FAILED_PRECONDITION` | `too-early-to-finish` | 면접 시작 15분 전의 조기 종료 요청(시연방 제외) | 15분 이후에 종료할 수 있다고 안내. 면접은 계속 진행 |
 | `FAILED_PRECONDITION` | `invalid-target` | 방에 없거나 `INTERVIEWEE`가 아닌 대상 | 대상 선택 목록 갱신 |
 | `FAILED_PRECONDITION` | `question-pending` | 이전 질문 저장 진행 중 | 저장 완료(`interview.state`)까지 전송 버튼 잠금 |
 | `UNAVAILABLE` | `core-unavailable` | REST API 서버 질문 저장 실패 | 재시도 안내 |

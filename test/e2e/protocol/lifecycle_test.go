@@ -19,14 +19,16 @@ import (
 // understaffed room, then a dropout, the finish and an evaluation right after
 // it. It moves the rooms' start times with psql, so it needs the local compose
 // stack. The no-show deadline and the dropout grace period are not
-// configurable, so it takes about 17 minutes:
+// configurable, so it takes about 17 minutes. It ends an interview right after
+// it starts, so the stack needs REALTIME_EARLY_FINISH_AFTER=0:
 //
-//	E2E_LIFECYCLE=1 go test -tags=e2e -run TestInterviewLifecycle -timeout 30m ./e2e/protocol
+//	E2E_LIFECYCLE=1 E2E_IMMEDIATE_FINISH=1 go test -tags=e2e -run TestInterviewLifecycle -timeout 30m ./e2e/protocol
 func TestInterviewLifecycle(t *testing.T) {
 	requireSignup(t)
 	if os.Getenv("E2E_LIFECYCLE") == "" {
 		t.Skip("E2E_LIFECYCLE is not set")
 	}
+	requireImmediateFinish(t)
 	s := &stack{
 		coreURL:     strings.TrimRight(envOrDefault("E2E_CORE_URL", "http://localhost:8080"), "/"),
 		realtimeURL: strings.TrimRight(envOrDefault("E2E_REALTIME_URL", "ws://localhost:8081"), "/"),
